@@ -94,13 +94,21 @@ jobs:
           python3 tools/asset_pipeline.py status
 
   export-builds:
-    name: Multi-Platform Export (Linux & Web)
+    name: Multi-Platform Export (Android APK, Linux & Web) + Release
     needs: validate-and-test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 18
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Setup Java 17 for Android APK signing
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
       - name: Cache Godot 4.8-stable binary
         uses: actions/cache@v4
@@ -119,14 +127,55 @@ jobs:
           chmod +x tools/setup_godot.sh
           INSTALL_TEMPLATES=1 ./tools/setup_godot.sh
 
+      - name: Configure Android SDK & release signing keystore
+        run: |
+          mkdir -p ~/.config/godot /tmp/android-signing
+          SDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          JDK_PATH="${JAVA_HOME}"
+          keytool -genkeypair -v \
+            -keystore /tmp/android-signing/release.keystore \
+            -alias snowcleaners \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass snowcleaners123 -keypass snowcleaners123 \
+            -dname "CN=Snow Cleaners, OU=Dev, O=Dizhuen, L=Chisinau, S=MD, C=MD"
+          cat > ~/.config/godot/editor_settings-4.8.tres << EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${SDK_PATH}"
+          export/android/java_sdk_path = "${JDK_PATH}"
+          export/android/debug_keystore = "/tmp/android-signing/release.keystore"
+          export/android/debug_keystore_user = "snowcleaners"
+          export/android/debug_keystore_pass = "snowcleaners123"
+          EOF
+
       - name: Import project resources
         run: |
           timeout 120 .godot-bin/godot --headless --path godot --import --quit
 
+      - name: Export Android APK (arm64-v8a release)
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: "/tmp/android-signing/release.keystore"
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: "snowcleaners"
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: "snowcleaners123"
+        run: |
+          mkdir -p build/android
+          SHORT_SHA="${GITHUB_SHA::7}"
+          APK_NAME="snow-cleaners-rev${GITHUB_RUN_NUMBER}-${SHORT_SHA}.apk"
+          timeout 240 .godot-bin/godot --headless --path godot --export-release "Android" "../build/android/${APK_NAME}"
+          test -s "build/android/${APK_NAME}"
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "${APKSIGNER}" ]; then
+            "${APKSIGNER}" verify --verbose "build/android/${APK_NAME}"
+          fi
+          ls -lh build/android/
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
+
       - name: Export Linux x86_64 build
         run: |
           mkdir -p build/linux
-          timeout 180 .godot-bin/godot --headless --path godot --export-release "Linux" ../build/linux/godot-dev-studio.x86_64
+          timeout 180 .godot-bin/godot --headless --path godot --export-release "Linux" ../build/linux/snow-cleaners.x86_64
           ls -lh build/linux/
 
       - name: Export Web HTML5 build
@@ -135,16 +184,35 @@ jobs:
           timeout 180 .godot-bin/godot --headless --path godot --export-release "Web" ../build/web/index.html
           ls -lh build/web/
 
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: snow-cleaners-android-apk
+          path: build/android/
+          retention-days: 30
+
       - name: Upload Linux build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: godot-dev-studio-linux-x86_64
+          name: snow-cleaners-linux-x86_64
           path: build/linux/
           retention-days: 14
 
       - name: Upload Web build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: godot-dev-studio-web-html5
+          name: snow-cleaners-web-html5
           path: build/web/
           retention-days: 14
+
+      - name: Publish Android APK to GitHub Releases (every main revision)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="rev-${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          gh release create "${TAG}" "build/android/${APK_NAME}" \
+            --title "Snow Cleaners ${TAG}" \
+            --notes "Automated Android APK build (arm64-v8a, GL Compatibility, Sensor Landscape) for commit \`${SHORT_SHA}\`: ${COMMIT_MSG}" \
+            --target "${GITHUB_SHA}"
