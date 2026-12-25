@@ -58,6 +58,8 @@ func _setup_lighting_and_camera() -> void:
 	sun.rotation_degrees = Vector3(-52.0, -32.0, 0.0)
 	sun.light_energy = 1.15
 	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 45.0
 	add_child(sun)
 
 	var env := Environment.new()
@@ -97,5 +99,6 @@ func _setup_asphalt_floor() -> void:
 	floor_node.name = "AsphaltFloor"
 	floor_node.mesh = floor_mesh
 	floor_node.material_override = floor_mat
+	floor_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	floor_node.position = Vector3(0.0, -0.1, 0.0)
 	add_child(floor_node)

@@ -21,7 +21,7 @@ static func _test_grid_initialization_3000_cells(t: TestFramework) -> void:
 	t.assert_eq(grid.get_total_snow_cells(), 3000, "M0 grid initializes 3,000 snow cells")
 	t.assert_eq(grid.get_remaining_snow_cells(), 3000, "M0 grid starts with 3,000 remaining cells")
 	t.assert_eq(grid.get_chunk_count(), 16, "60x50 grid with 16x16 chunks uses 16 chunks (<= 20)")
-	t.assert_almost_eq(grid.get_clear_ratio(), 0.0, 0.0001, "Initial clear ratio is 0.0")
+	t.assert_approx(grid.get_clear_ratio(), 0.0, 0.0001, "Initial clear ratio is 0.0")
 
 
 static func _test_crust_and_shovel_vs_blower(t: TestFramework) -> void:
@@ -38,18 +38,18 @@ static func _test_crust_and_shovel_vs_blower(t: TestFramework) -> void:
 	# Snowblower (is_shovel = false) must NOT damage dense crust
 	var blower_res: Dictionary = grid.damage_cell(1, 1, 2.0, false)
 	t.assert_eq(grid.types[idx], SnowGridData.CELL_CRUST, "Snowblower cannot break dense crust")
-	t.assert_almost_eq(float(blower_res["collected"]), 0.0, 0.0001, "Snowblower collects 0 from crust")
+	t.assert_approx(float(blower_res["collected"]), 0.0, 0.0001, "Snowblower collects 0 from crust")
 
 	# Shovel (is_shovel = true) breaks crust into loose snow with x1.5 height
 	var shovel_res: Dictionary = grid.damage_cell(1, 1, 1.0, true)
 	t.assert_true(bool(shovel_res["crust_broken"]), "Shovel breaks dense crust")
 	t.assert_eq(grid.types[idx], SnowGridData.CELL_LOOSE, "Broken crust becomes loose snow")
-	t.assert_almost_eq(grid.heights[idx], cfg.crust_to_loose_ratio, 0.0001, "Broken crust yields x1.5 loose snow")
+	t.assert_approx(grid.heights[idx], cfg.crust_to_loose_ratio, 0.0001, "Broken crust yields x1.5 loose snow")
 
 	# Snowblower can now collect the converted loose snow
 	var collect_res: Dictionary = grid.damage_cell(1, 1, 2.0, false)
 	t.assert_true(bool(collect_res["cell_cleared"]), "Snowblower clears converted loose snow")
-	t.assert_almost_eq(float(collect_res["collected"]), 1.5, 0.0001, "Collected full 1.5 loose snow units")
+	t.assert_approx(float(collect_res["collected"]), 1.5, 0.0001, "Collected full 1.5 loose snow units")
 
 
 static func _test_auto_finish_and_last_five_threshold(t: TestFramework) -> void:
@@ -63,18 +63,18 @@ static func _test_auto_finish_and_last_five_threshold(t: TestFramework) -> void:
 	grid.heights[idx] = 1.0
 	var res: Dictionary = grid.damage_cell(0, 0, 0.90, false)
 	t.assert_true(bool(res["cell_cleared"]), "Auto-finish clears cell when remaining < 0.15")
-	t.assert_almost_eq(grid.heights[idx], 0.0, 0.0001, "Cleared cell height is 0.0")
+	t.assert_approx(grid.heights[idx], 0.0, 0.0001, "Cleared cell height is 0.0")
 
 	# Clear 18 more cells -> 19/20 = 95% -> last-5% highlight activates
 	for i in range(1, 19):
 		grid.damage_cell(i % 10, i / 10, 2.0, false)
-	t.assert_almost_eq(grid.get_clear_ratio(), 0.95, 0.0001, "Clear ratio reaches 0.95 at 19/20 cells")
+	t.assert_approx(grid.get_clear_ratio(), 0.95, 0.0001, "Clear ratio reaches 0.95 at 19/20 cells")
 	t.assert_true(grid.is_last_five_active(), "Last-5% highlight activates at 95% cleared")
 
 	# Clear final cell -> 100% cleared, highlight turns off
 	grid.damage_cell(9, 1, 2.0, false)
-	t.assert_almost_eq(grid.get_clear_ratio(), 1.0, 0.0001, "Clear ratio reaches 1.0 at 20/20 cells")
-	t.assert_false(grid.is_last_five_active(), "Last-5% highlight turns off at 100% cleared")
+	t.assert_approx(grid.get_clear_ratio(), 1.0, 0.0001, "Clear ratio reaches 1.0 at 20/20 cells")
+	t.assert_true(not grid.is_last_five_active(), "Last-5% highlight turns off at 100% cleared")
 
 
 static func _test_chunk_renderer_and_dirty_sync(t: TestFramework, host: Node) -> void:

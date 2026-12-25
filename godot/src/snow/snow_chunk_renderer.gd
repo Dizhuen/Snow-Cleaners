@@ -46,6 +46,8 @@ func build(grid_data: SnowGridData, custom_mesh: Mesh = null) -> void:
 		mmi.name = "SnowChunk_%d" % ch_idx
 		mmi.multimesh = mm
 		mmi.material_override = _cell_material
+		# Receive shadows from props/characters without duplicating 3,000 cells into shadow maps
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
 		_chunks[ch_idx] = mmi
 
