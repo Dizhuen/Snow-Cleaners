@@ -9,7 +9,7 @@ func _ready() -> void:
 
 func _run() -> void:
 	var ver: Dictionary = Engine.get_version_info()
-	print("Running Godot Dev Studio unit tests on Godot %d.%d-%s..." % [
+	print("Running Snow Cleaners unit tests on Godot %d.%d-%s..." % [
 		int(ver.get("major", 0)),
 		int(ver.get("minor", 0)),
 		String(ver.get("status", "unknown")),
@@ -17,6 +17,7 @@ func _run() -> void:
 
 	var t := TestFramework.new()
 	TestCoreSystems.run_all(t, self)
+	TestSnowGrid.run_all(t, self)
 
 	# Verify main scene loads and instantiates cleanly
 	var main_packed: PackedScene = load("res://src/scenes/main.tscn")

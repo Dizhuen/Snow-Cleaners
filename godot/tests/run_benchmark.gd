@@ -2,6 +2,7 @@ extends Node
 ## Frame-time & telemetry benchmark runner (works under Xvfb + Mesa llvmpipe or GPU).
 ## Run: LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a godot --path godot --rendering-driver opengl3 res://tests/benchmark_runner.tscn
 
+const BENCHMARK_SCENE: String = "res://src/scenes/m0_snow_spike.tscn"
 const WARMUP_FRAMES: int = 15
 const MEASURE_FRAMES: int = 60
 
@@ -12,9 +13,9 @@ var _done: bool = false
 
 
 func _ready() -> void:
-	var packed: PackedScene = load("res://src/scenes/main.tscn")
+	var packed: PackedScene = load(BENCHMARK_SCENE)
 	if packed == null:
-		printerr("Benchmark FAILED: unable to load res://src/scenes/main.tscn")
+		printerr("Benchmark FAILED: unable to load %s" % BENCHMARK_SCENE)
 		get_tree().quit(1)
 		return
 	var scene_inst: Node = packed.instantiate()
@@ -50,14 +51,17 @@ func _report_and_quit() -> void:
 	var max_ms: float = sorted[sorted.size() - 1]
 	var fps: float = 1000.0 / maxf(avg_ms, 0.001)
 	var nodes: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	var draw_calls: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	var mem_mb: float = Performance.get_monitor(Performance.MEMORY_STATIC) / (1024.0 * 1024.0)
 
 	var result: Dictionary = {
+		"scene": BENCHMARK_SCENE,
 		"frames": sorted.size(),
 		"avg_ms": snappedf(avg_ms, 0.01),
 		"p95_ms": snappedf(p95_ms, 0.01),
 		"max_ms": snappedf(max_ms, 0.01),
 		"fps": snappedf(fps, 0.1),
+		"draw_calls": draw_calls,
 		"nodes": nodes,
 		"static_mem_mb": snappedf(mem_mb, 0.01),
 		"renderer": RenderingServer.get_current_rendering_method(),
