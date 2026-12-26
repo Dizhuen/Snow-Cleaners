@@ -24,8 +24,8 @@ from craft_helpers import (  # type: ignore
 
 
 def build() -> None:
-    scene.clear_scene()
-    col = scene.ensure_collection("Asset")
+    scene.reset_scene()
+    col = bpy.context.scene.collection
 
     mat_stone = make_pbr_material("MAT_Town_Stone", srgb("#C8C2B8"), roughness=0.85)
     mat_granite = make_pbr_material("MAT_Town_Granite", srgb("#737B88"), roughness=0.88)
@@ -45,7 +45,7 @@ def build() -> None:
     # Front grand portico
     parts.append(make_beveled_box("PorticoDeck", (4.4, 1.8, 0.70), (0.0, -4.1, 0.35), col, mat_granite, bevel=0.025, segments=1))
     for px in (-1.75, 1.75):
-        parts.append(make_beveled_cylinder("Col", 0.24, 3.8, (px, -4.45, 2.60), col, mat_stone, vertices=10, bevel=0.015, segments=1))
+        parts.append(make_beveled_cylinder("Col", 0.24, 3.8, (px, -4.45, 2.60), col, mat_stone, segments=10, bevel=0.015, bevel_segments=1))
     parts.append(make_beveled_box("PorticoRoof", (4.8, 2.2, 0.55), (0.0, -4.15, 4.75), col, mat_roof, bevel=0.025, segments=1, taper_top=(0.85, 0.85)))
     parts.append(make_snow_pillow("PorticoSnow", (4.6, 2.0, 0.25), (0.0, -4.15, 5.05), col, mat_snow, segments=10, ring_count=4))
     parts.append(make_beveled_box("GrandDoor", (1.8, 0.22, 2.7), (0.0, -3.60, 2.2), col, mat_timber, bevel=0.02, segments=1))
@@ -62,14 +62,14 @@ def build() -> None:
     parts.append(make_snow_pillow("CorniceSnow", (4.0, 4.0, 0.24), (0.0, -0.3, 12.35), col, mat_snow, segments=10, ring_count=4))
 
     # 4 glowing clock faces
-    parts.append(make_beveled_cylinder("ClockS", 0.95, 0.18, (0.0, -2.14, 10.6), col, mat_clock, vertices=14, rot_euler=(math.pi * 0.5, 0.0, 0.0)))
-    parts.append(make_beveled_cylinder("ClockN", 0.95, 0.18, (0.0, 1.54, 10.6), col, mat_clock, vertices=14, rot_euler=(math.pi * 0.5, 0.0, 0.0)))
-    parts.append(make_beveled_cylinder("ClockW", 0.95, 0.18, (-1.84, -0.3, 10.6), col, mat_clock, vertices=14, rot_euler=(0.0, math.pi * 0.5, 0.0)))
-    parts.append(make_beveled_cylinder("ClockE", 0.95, 0.18, (1.84, -0.3, 10.6), col, mat_clock, vertices=14, rot_euler=(0.0, math.pi * 0.5, 0.0)))
+    parts.append(make_beveled_cylinder("ClockS", 0.95, 0.18, (0.0, -2.14, 10.6), col, mat_clock, segments=14, rotation=(math.pi * 0.5, 0.0, 0.0)))
+    parts.append(make_beveled_cylinder("ClockN", 0.95, 0.18, (0.0, 1.54, 10.6), col, mat_clock, segments=14, rotation=(math.pi * 0.5, 0.0, 0.0)))
+    parts.append(make_beveled_cylinder("ClockW", 0.95, 0.18, (-1.84, -0.3, 10.6), col, mat_clock, segments=14, rotation=(0.0, math.pi * 0.5, 0.0)))
+    parts.append(make_beveled_cylinder("ClockE", 0.95, 0.18, (1.84, -0.3, 10.6), col, mat_clock, segments=14, rotation=(0.0, math.pi * 0.5, 0.0)))
 
     # Spire
     parts.append(make_beveled_box("SpireBase", (3.2, 3.2, 1.7), (0.0, -0.3, 13.1), col, mat_roof, bevel=0.025, segments=1, taper_top=(0.32, 0.32)))
-    parts.append(make_beveled_cylinder("SpireTip", 0.42, 2.0, (0.0, -0.3, 14.8), col, mat_roof, vertices=8, radius_top=0.04))
+    parts.append(make_beveled_cylinder("SpireTip", 0.42, 2.0, (0.0, -0.3, 14.8), col, mat_roof, segments=8, radius_top=0.04))
 
     merged = join_mesh_objects(parts, "clocktower_town_hall")
     ground_bottom_center([merged], center_xy=True)

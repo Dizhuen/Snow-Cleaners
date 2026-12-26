@@ -24,8 +24,8 @@ from craft_helpers import (  # type: ignore
 
 
 def build() -> None:
-    scene.clear_scene()
-    col = scene.ensure_collection("Asset")
+    scene.reset_scene()
+    col = bpy.context.scene.collection
 
     mat_stone = make_pbr_material("MAT_Town_Stone", srgb("#77808C"), roughness=0.88)
     mat_red = make_pbr_material("MAT_Gate_Red", srgb("#C93B32"), roughness=0.60)
@@ -39,7 +39,7 @@ def build() -> None:
     for sx in (-2.85, 2.85):
         parts.append(make_beveled_box("PillarBase", (0.72, 0.72, 1.65), (sx, 0.0, 0.825), col, mat_stone, bevel=0.025, segments=1))
         parts.append(make_beveled_box("PillarTop", (0.82, 0.82, 0.24), (sx, 0.0, 1.75), col, mat_timber, bevel=0.02, segments=1))
-        parts.append(make_beveled_cylinder("Beacon", 0.18, 0.34, (sx, 0.0, 2.15), col, mat_beacon, vertices=10))
+        parts.append(make_beveled_cylinder("Beacon", 0.18, 0.34, (sx, 0.0, 2.15), col, mat_beacon, segments=10))
         parts.append(make_snow_pillow("PillarSnow", (0.86, 0.86, 0.18), (sx, 0.0, 2.42), col, mat_snow, segments=8, ring_count=4))
 
     # Striped horizontal barrier arm across the road

@@ -24,8 +24,8 @@ from craft_helpers import (  # type: ignore
 
 
 def build() -> None:
-    scene.clear_scene()
-    col = scene.ensure_collection("Asset")
+    scene.reset_scene()
+    col = bpy.context.scene.collection
 
     mat_stone = make_pbr_material("MAT_Town_Stone", srgb("#828A96"), roughness=0.88)
     mat_cobble = make_pbr_material("MAT_Town_Cobble", srgb("#666E7A"), roughness=0.86)
@@ -43,7 +43,7 @@ def build() -> None:
         # Corner lantern bollards
         for sy in (-4.6, 4.6):
             parts.append(make_beveled_box("Bollard", (0.64, 0.64, 1.45), (sx, sy, 0.78), col, mat_stone, bevel=0.02, segments=1))
-            parts.append(make_beveled_cylinder("LampPost", 0.08, 0.72, (sx, sy, 1.85), col, mat_timber, vertices=8))
+            parts.append(make_beveled_cylinder("LampPost", 0.08, 0.72, (sx, sy, 1.85), col, mat_timber, segments=8))
             parts.append(make_beveled_box("LampGlobe", (0.34, 0.34, 0.42), (sx, sy, 2.38), col, mat_lamp, bevel=0.03, segments=1))
             parts.append(make_snow_pillow("LampCap", (0.42, 0.42, 0.14), (sx, sy, 2.66), col, mat_snow, segments=8, ring_count=4))
 

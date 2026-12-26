@@ -24,8 +24,8 @@ from craft_helpers import (  # type: ignore
 
 
 def build() -> None:
-    scene.clear_scene()
-    col = scene.ensure_collection("Asset")
+    scene.reset_scene()
+    col = bpy.context.scene.collection
 
     mat_steel = make_pbr_material("MAT_Town_Steel", srgb("#5B6E82"), roughness=0.68, metallic=0.22)
     mat_concrete = make_pbr_material("MAT_Town_Concrete", srgb("#8A9099"), roughness=0.88)
@@ -54,7 +54,7 @@ def build() -> None:
     parts.append(make_beveled_box("Roof", (13.9, 9.3, 0.72), (0.0, 0.0, 5.32), col, mat_door, bevel=0.03, segments=1, taper_top=(0.98, 0.72)))
     parts.append(make_snow_pillow("RoofSnow", (13.7, 8.9, 0.42), (0.0, 0.0, 5.75), col, mat_snow, segments=12, ring_count=6))
     for vx in (-3.2, 3.2):
-        parts.append(make_beveled_cylinder("Vent", 0.58, 0.85, (vx, 0.8, 5.88), col, mat_concrete, vertices=12))
+        parts.append(make_beveled_cylinder("Vent", 0.58, 0.85, (vx, 0.8, 5.88), col, mat_concrete, segments=12))
 
     merged = join_mesh_objects(parts, "municipal_depot_garage")
     ground_bottom_center([merged], center_xy=True)

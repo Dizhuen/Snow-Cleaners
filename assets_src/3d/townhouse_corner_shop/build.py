@@ -24,8 +24,8 @@ from craft_helpers import (  # type: ignore
 
 
 def build() -> None:
-    scene.clear_scene()
-    col = scene.ensure_collection("Asset")
+    scene.reset_scene()
+    col = bpy.context.scene.collection
 
     mat_plaster = make_pbr_material("MAT_Town_Plaster", srgb("#D9C5AD"), roughness=0.84)
     mat_brick = make_pbr_material("MAT_Town_Brick", srgb("#9A503E"), roughness=0.86)
