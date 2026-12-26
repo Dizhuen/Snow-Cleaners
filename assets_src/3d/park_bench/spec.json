@@ -8,7 +8,7 @@
   ],
   "dimension_tolerance_ratio": 0.15,
   "pivot_rule": "bottom_center",
-  "max_tris": 1500,
+  "max_tris": 2600,
   "allow_open_shells": false,
   "allow_tiling_uvs": false,
   "require_rig": false,

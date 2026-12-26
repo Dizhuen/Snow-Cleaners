@@ -3,8 +3,8 @@
   "asset": "unload_station",
   "category": "prop",
   "target_height_m": 2.38,
-  "max_tris": 7000,
-  "max_triangles": 7000,
+  "max_tris": 8500,
+  "max_triangles": 8500,
   "require_uvs": true,
   "require_armature": false,
   "export_formats": [

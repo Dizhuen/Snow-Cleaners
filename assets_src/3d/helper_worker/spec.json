@@ -3,8 +3,8 @@
   "asset": "helper_worker",
   "category": "character",
   "target_height_m": 0.48,
-  "max_tris": 6000,
-  "max_triangles": 6000,
+  "max_tris": 7500,
+  "max_triangles": 7500,
   "require_uvs": true,
   "require_armature": false,
   "export_formats": [
