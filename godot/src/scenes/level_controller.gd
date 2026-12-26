@@ -703,7 +703,7 @@ func _setup_open_world_live_systems() -> void:
 	atmosphere_rig.name = "AtmosphereRig3D"
 	add_child(atmosphere_rig)
 	for f in FurnaceFastTravel.get_all_furnaces():
-		atmosphere_rig.register_light_anchor(Vector2i(99, 99), (f["pos"] as Vector3) + Vector3(0.0, 2.2, 0.0), &"furnace")
+		atmosphere_rig.register_light_anchor(Vector2i(99, 99), (f["world_pos"] as Vector3) + Vector3(0.0, 2.2, 0.0), &"furnace")
 	for lp in [Vector3(-10.25, 3.2, -8.1), Vector3(10.25, 3.2, -8.1), Vector3(-9.2, 3.2, 8.55), Vector3(10.25, 3.2, 8.1)]:
 		atmosphere_rig.register_light_anchor(Vector2i(0, 0), lp, &"lamp")
 
@@ -876,7 +876,7 @@ func _tick_open_world_live(delta: float) -> void:
 				var heated: Array[Vector3] = []
 				if furnace_fast_travel != null:
 					for f in furnace_fast_travel.get_unlocked_furnaces():
-						heated.append(f["pos"] as Vector3)
+						heated.append(f["world_pos"] as Vector3)
 				var drift_pos := player.global_position + Vector3(randf_range(-10.0, 10.0), 0.0, randf_range(-10.0, 10.0))
 				if grid != null and absf(drift_pos.x) <= 9.5 and absf(drift_pos.z) <= 7.5:
 					grid.add_snow_drift(drift_pos, 1.35, regrowth * 1.4, heated, 4.5, 0.35)
@@ -905,7 +905,8 @@ func _tick_open_world_live(delta: float) -> void:
 						)
 						var outer_vol: float = float(outer_res.get("cleared_volume", 0.0))
 						if outer_vol > 0.001:
-							district_progression.add_cleared_snow(district_progression.current_district_id, outer_vol)
+							var cur_cr: float = district_progression.get_district_clear_ratio(district_progression.current_district_id)
+							district_progression.set_district_clear_ratio(district_progression.current_district_id, clampf(cur_cr + outer_vol * 0.002, 0.0, 1.0))
 							snow_chunk_pool.flush_gpu_uploads(sparse_snow_world)
 
 	# Step live physical 3D helper bots (<= 55m) and statistical off-screen fleet (> 60m)

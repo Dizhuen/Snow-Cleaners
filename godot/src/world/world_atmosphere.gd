@@ -24,6 +24,7 @@ const WEATHER_PHASES: Array[Dictionary] = [
 		"id": WEATHER_CALM,
 		"name": "Штиль",
 		"duration_sec": 240.0,
+		"intensity": 0.15,
 		"snow_particle_scale": 0.45,
 		"fog_distance_mult": 1.15,
 		"fog_density": 0.0065,
@@ -34,7 +35,8 @@ const WEATHER_PHASES: Array[Dictionary] = [
 	{
 		"id": WEATHER_FLURRY,
 		"name": "Снегопад",
-		"duration_sec": 210.0,
+		"duration_sec": 240.0,
+		"intensity": 0.55,
 		"snow_particle_scale": 1.0,
 		"fog_distance_mult": 0.90,
 		"fog_density": 0.0125,
@@ -46,6 +48,7 @@ const WEATHER_PHASES: Array[Dictionary] = [
 		"id": WEATHER_BLIZZARD,
 		"name": "Метель",
 		"duration_sec": 180.0,
+		"intensity": 1.0,
 		"snow_particle_scale": 1.95,
 		"fog_distance_mult": 0.56,
 		"fog_density": 0.026,
@@ -56,7 +59,8 @@ const WEATHER_PHASES: Array[Dictionary] = [
 	{
 		"id": WEATHER_SUNNY_THAW,
 		"name": "Солнечная оттепель",
-		"duration_sec": 210.0,
+		"duration_sec": 180.0,
+		"intensity": 0.10,
 		"snow_particle_scale": 0.15,
 		"fog_distance_mult": 1.35,
 		"fog_density": 0.0042,
@@ -137,6 +141,10 @@ static func get_weather_phases() -> Array[Dictionary]:
 
 
 static func get_tod_presets() -> Array[Dictionary]:
+	return TOD_PRESETS
+
+
+static func get_day_night_presets() -> Array[Dictionary]:
 	return TOD_PRESETS
 
 
@@ -224,14 +232,14 @@ func set_weather_phase(weather_id: StringName) -> bool:
 	return false
 
 
-func cycle_weather_next() -> StringName:
+func cycle_weather_next() -> Dictionary:
 	var cur: StringName = get_current_weather_id()
 	for i in range(WEATHER_PHASES.size()):
 		if WEATHER_PHASES[i]["id"] == cur:
 			var next_id: StringName = WEATHER_PHASES[(i + 1) % WEATHER_PHASES.size()]["id"] as StringName
 			set_weather_phase(next_id)
-			return next_id
-	return cur
+			return get_current_weather()
+	return get_current_weather()
 
 
 func set_tod_preset(tod_id: StringName) -> bool:
@@ -244,14 +252,14 @@ func set_tod_preset(tod_id: StringName) -> bool:
 	return false
 
 
-func cycle_tod_next() -> StringName:
+func cycle_tod_next() -> Dictionary:
 	var cur: StringName = get_current_tod_id()
 	for i in range(TOD_PRESETS.size()):
 		if TOD_PRESETS[i]["id"] == cur:
 			var next_id: StringName = TOD_PRESETS[(i + 1) % TOD_PRESETS.size()]["id"] as StringName
 			set_tod_preset(next_id)
-			return next_id
-	return cur
+			return get_current_tod_blended()
+	return get_current_tod_blended()
 
 
 func get_current_tod_blended() -> Dictionary:

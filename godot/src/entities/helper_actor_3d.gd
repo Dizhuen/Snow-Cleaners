@@ -60,7 +60,7 @@ func setup(
 	level = int(entry.get("level", 1))
 	carried_snow = float(entry.get("carried_snow", 0.0))
 	state = entry.get("state", &"patrol") as StringName
-	_spec = HelperFleetManager.get_helper_spec(type_id)
+	_spec = HelperFleetManager.get_archetype(type_id)
 
 	_grid = grid
 	_sparse_snow = sparse_snow
@@ -151,7 +151,8 @@ func _perform_physical_snow_work(dt: float, melt_mult: float) -> bool:
 	if cleared_vol > 0.001:
 		carried_snow += cleared_vol * 2.2
 		if _progression != null:
-			_progression.add_cleared_snow(district_id, cleared_vol * 0.6)
+			var cur_r: float = _progression.get_district_clear_ratio(district_id)
+			_progression.set_district_clear_ratio(district_id, clampf(cur_r + cleared_vol * 0.002, 0.0, 1.0))
 		return true
 	return false
 
@@ -196,7 +197,7 @@ func _get_nearest_furnace_pos() -> Vector3:
 		var best_pos: Vector3 = Vector3(-2.6, 0.0, -5.2)
 		var best_d: float = 1e12
 		for f in _furnace_ft.get_unlocked_furnaces():
-			var fp: Vector3 = f["pos"] as Vector3
+			var fp: Vector3 = f["world_pos"] as Vector3
 			var d: float = fp.distance_squared_to(global_position)
 			if d < best_d:
 				best_d = d
