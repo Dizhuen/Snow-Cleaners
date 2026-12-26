@@ -2,25 +2,25 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "unload_station",
-  "timestamp_utc": "2026-12-26T01:49:00Z",
+  "timestamp_utc": "2026-12-26T12:39:13Z",
   "overall_status": "PASS",
   "summary": {
-    "pass": 16,
+    "pass": 18,
     "warn": 0,
     "fail": 0
   },
   "metrics": {
     "geometry": {
-      "object_count": 24,
-      "vertices": 484,
-      "edges": 726,
-      "faces": 290,
-      "triangles": 872,
+      "object_count": 1,
+      "vertices": 3804,
+      "edges": 7778,
+      "faces": 4098,
+      "triangles": 7360,
       "face_types": {
-        "quads": 252,
-        "tris": 0,
-        "ngons": 38,
-        "quad_ratio": 0.869
+        "quads": 3262,
+        "tris": 836,
+        "ngons": 0,
+        "quad_ratio": 0.796
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.75,
-        -0.75,
+        -0.7466,
+        -0.7466,
         0.0
       ],
       "world_bbox_max_m": [
-        0.75,
-        0.75,
-        2.33
+        0.7466,
+        0.7466,
+        2.3425
       ],
       "dimensions_m": [
-        1.5,
-        1.5,
-        2.33
+        1.4932,
+        1.4932,
+        2.3425
       ],
       "bottom_center_m": [
         0.0,
@@ -66,23 +66,24 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 6,
+      "slot_count": 7,
       "names": [
-        "Station_ConcreteBase",
-        "Station_DarkSteel",
-        "Station_IndustrialTeal",
-        "Station_SafetyYellow",
-        "Station_StatusBeacon",
-        "Station_ThermalCore"
+        "Station_CobaltBody",
+        "Station_Concrete",
+        "Station_DarkIron",
+        "Station_HazardYellow",
+        "Station_StatusCyan",
+        "Station_Steel",
+        "Station_WarmBeacon"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
       "missing_image_textures": []
     },
     "rigging": {
-      "is_rigged": false,
-      "armature_count": 0,
-      "bone_count": 0,
+      "is_rigged": true,
+      "armature_count": 1,
+      "bone_count": 4,
       "unweighted_vertices": 0,
       "orphan_armature_modifiers": []
     }
@@ -91,14 +92,14 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 24,
+      "value": 1,
       "threshold": "> 0"
     },
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 872,
-      "threshold": "<= 1600"
+      "value": 7360,
+      "threshold": "<= 11500"
     },
     {
       "id": "non_manifold_edges",
@@ -183,6 +184,18 @@
       "status": "PASS",
       "value": [],
       "threshold": "[]"
+    },
+    {
+      "id": "armature_present",
+      "status": "PASS",
+      "value": 1,
+      "threshold": "> 0"
+    },
+    {
+      "id": "unweighted_vertices",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
     }
   ]
 }

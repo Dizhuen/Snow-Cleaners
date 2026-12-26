@@ -25,6 +25,8 @@ var _beacon_mesh: MeshInstance3D = null
 var _zone_ring: MeshInstance3D = null
 var _label_3d: Label3D = null
 var _pick_body: StaticBody3D = null
+var _anim_player: AnimationPlayer = null
+var _current_clip: StringName = &""
 
 var _pipe_mat: StandardMaterial3D = null
 var _beacon_mat: StandardMaterial3D = null
@@ -38,6 +40,10 @@ var _deny_shake_timer: float = 0.0
 func _ready() -> void:
 	_build_visuals()
 	_apply_state_visuals(0)
+
+
+func get_animation_player() -> AnimationPlayer:
+	return _anim_player
 
 
 func setup(
@@ -159,8 +165,34 @@ func update_visuals(delta: float, player_pos: Vector3, player_coins: int, unload
 			_beacon_mat.emission_energy_multiplier = 0.12
 
 
+func _setup_model_animation_player(root_node: Node) -> AnimationPlayer:
+	if root_node == null:
+		return null
+	var players: Array[Node] = root_node.find_children("*", "AnimationPlayer", true, false)
+	if players.is_empty():
+		return null
+	var ap: AnimationPlayer = players[0] as AnimationPlayer
+	if ap == null:
+		return null
+	for anim_name: StringName in ap.get_animation_list():
+		var anim: Animation = ap.get_animation(anim_name)
+		if anim != null:
+			anim.loop_mode = Animation.LOOP_LINEAR
+	return ap
+
+
+func _update_station_animation() -> void:
+	if _anim_player == null:
+		return
+	var target_clip: StringName = &"Active" if (is_unlocked and is_player_unloading) else &"Idle"
+	if _current_clip != target_clip and _anim_player.has_animation(target_clip):
+		_anim_player.play(target_clip, 0.15)
+		_current_clip = target_clip
+
+
 func _apply_state_visuals(player_coins: int) -> void:
 	_update_ring_scale()
+	_update_station_animation()
 	if _locked_cap != null:
 		_locked_cap.visible = not is_unlocked
 
@@ -234,6 +266,7 @@ func _build_visuals() -> void:
 		if model != null:
 			model.name = "StationModel"
 			_visual_root.add_child(model)
+			_anim_player = _setup_model_animation_player(model)
 			_beacon_mesh = model.find_child("Station_StatusBeacon", true, false) as MeshInstance3D
 			_pipe_mesh = model.find_child("Station_PipeColumn", true, false) as MeshInstance3D
 

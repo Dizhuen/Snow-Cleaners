@@ -2,25 +2,25 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "player_cleaner",
-  "timestamp_utc": "2026-12-26T01:50:25Z",
+  "timestamp_utc": "2026-12-26T12:44:56Z",
   "overall_status": "PASS",
   "summary": {
-    "pass": 16,
+    "pass": 18,
     "warn": 0,
     "fail": 0
   },
   "metrics": {
     "geometry": {
-      "object_count": 23,
-      "vertices": 982,
-      "edges": 1876,
-      "faces": 940,
-      "triangles": 1872,
+      "object_count": 1,
+      "vertices": 5368,
+      "edges": 11046,
+      "faces": 5824,
+      "triangles": 10444,
       "face_types": {
-        "quads": 754,
-        "tris": 168,
-        "ngons": 18,
-        "quad_ratio": 0.8021
+        "quads": 4620,
+        "tris": 1204,
+        "ngons": 0,
+        "quad_ratio": 0.7933
       }
     },
     "integrity": {
@@ -39,23 +39,23 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.355,
-        -0.339,
+        -0.4377,
+        -0.2374,
         0.0
       ],
       "world_bbox_max_m": [
-        0.355,
-        0.339,
-        1.705
+        0.4377,
+        0.423,
+        1.698
       ],
       "dimensions_m": [
-        0.71,
-        0.678,
-        1.705
+        0.8755,
+        0.6604,
+        1.698
       ],
       "bottom_center_m": [
         0.0,
-        0.0,
+        0.0928,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -66,25 +66,28 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 8,
+      "slot_count": 11,
       "names": [
-        "Cleaner_BackpackMetal",
-        "Cleaner_DarkPants",
-        "Cleaner_GogglesLens",
-        "Cleaner_OrangeParka",
-        "Cleaner_ReflectiveStripe",
-        "Cleaner_Skin",
-        "Cleaner_TealBeanie",
-        "Cleaner_WinterBoots"
+        "Hero_BootSole",
+        "Hero_BrushedSteel",
+        "Hero_CobaltBeanie",
+        "Hero_CrimsonScarf",
+        "Hero_DarkTrim",
+        "Hero_FurTrim",
+        "Hero_GoggleCyan",
+        "Hero_NavyPants",
+        "Hero_OrangeParka",
+        "Hero_Skin",
+        "Hero_WinterBoot"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
       "missing_image_textures": []
     },
     "rigging": {
-      "is_rigged": false,
-      "armature_count": 0,
-      "bone_count": 0,
+      "is_rigged": true,
+      "armature_count": 1,
+      "bone_count": 9,
       "unweighted_vertices": 0,
       "orphan_armature_modifiers": []
     }
@@ -93,14 +96,14 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 23,
+      "value": 1,
       "threshold": "> 0"
     },
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 1872,
-      "threshold": "<= 2500"
+      "value": 10444,
+      "threshold": "<= 14500"
     },
     {
       "id": "non_manifold_edges",
@@ -185,6 +188,18 @@
       "status": "PASS",
       "value": [],
       "threshold": "[]"
+    },
+    {
+      "id": "armature_present",
+      "status": "PASS",
+      "value": 1,
+      "threshold": "> 0"
+    },
+    {
+      "id": "unweighted_vertices",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
     }
   ]
 }

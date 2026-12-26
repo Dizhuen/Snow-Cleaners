@@ -2,25 +2,25 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "helper_worker",
-  "timestamp_utc": "2026-12-26T01:51:09Z",
+  "timestamp_utc": "2026-12-26T12:44:21Z",
   "overall_status": "PASS",
   "summary": {
-    "pass": 16,
+    "pass": 18,
     "warn": 0,
     "fail": 0
   },
   "metrics": {
     "geometry": {
-      "object_count": 20,
-      "vertices": 820,
-      "edges": 1564,
-      "faces": 784,
-      "triangles": 1560,
+      "object_count": 1,
+      "vertices": 4290,
+      "edges": 8818,
+      "faces": 4644,
+      "triangles": 8348,
       "face_types": {
-        "quads": 624,
-        "tris": 144,
-        "ngons": 16,
-        "quad_ratio": 0.7959
+        "quads": 3704,
+        "tris": 940,
+        "ngons": 0,
+        "quad_ratio": 0.7976
       }
     },
     "integrity": {
@@ -39,23 +39,23 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.312,
-        -0.294,
+        -0.4036,
+        -0.2815,
         0.0
       ],
       "world_bbox_max_m": [
-        0.312,
-        0.294,
-        1.4925
+        0.4036,
+        0.352,
+        1.5005
       ],
       "dimensions_m": [
-        0.624,
-        0.588,
-        1.4925
+        0.8072,
+        0.6335,
+        1.5005
       ],
       "bottom_center_m": [
-        -0.0,
         0.0,
+        0.0352,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -66,23 +66,26 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 6,
+      "slot_count": 9,
       "names": [
-        "Helper_Boots",
-        "Helper_CobaltJacket",
-        "Helper_DarkPants",
-        "Helper_PackBody",
-        "Helper_SafetyYellow",
-        "Helper_Skin"
+        "Helper_AmberHat",
+        "Helper_BootSole",
+        "Helper_BrownBoot",
+        "Helper_BrushedSteel",
+        "Helper_DarkGear",
+        "Helper_ReflectWhite",
+        "Helper_Skin",
+        "Helper_SlatePants",
+        "Helper_TealParka"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
       "missing_image_textures": []
     },
     "rigging": {
-      "is_rigged": false,
-      "armature_count": 0,
-      "bone_count": 0,
+      "is_rigged": true,
+      "armature_count": 1,
+      "bone_count": 9,
       "unweighted_vertices": 0,
       "orphan_armature_modifiers": []
     }
@@ -91,14 +94,14 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 20,
+      "value": 1,
       "threshold": "> 0"
     },
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 1560,
-      "threshold": "<= 2000"
+      "value": 8348,
+      "threshold": "<= 13000"
     },
     {
       "id": "non_manifold_edges",
@@ -183,6 +186,18 @@
       "status": "PASS",
       "value": [],
       "threshold": "[]"
+    },
+    {
+      "id": "armature_present",
+      "status": "PASS",
+      "value": 1,
+      "threshold": "> 0"
+    },
+    {
+      "id": "unweighted_vertices",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
     }
   ]
 }

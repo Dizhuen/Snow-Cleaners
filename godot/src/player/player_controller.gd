@@ -1,6 +1,6 @@
 class_name PlayerController
 extends CharacterBody3D
-## 2.5D top-down XZ character controller with fixed 54-deg FOV-28 camera and 1:1 tool-width visual scaling.
+## 2.5D top-down XZ character controller with fixed 54-deg FOV-28 camera, 1:1 tool-width scaling, and GLB AnimationPlayer wiring.
 
 const BASE_SHOVEL_MESH_WIDTH: float = 0.85
 const BASE_SHOVEL_MESH_DEPTH: float = 0.6065
@@ -18,9 +18,14 @@ var _joystick_input: Vector2 = Vector2.ZERO
 var _arena_half_extents: Vector2 = Vector2(9.4, 7.4)
 var _snow_speed_scale: float = 1.0
 var _target_snow_speed_scale: float = 1.0
+var _cleaner_anim: AnimationPlayer = null
+var _blower_anim: AnimationPlayer = null
+var _current_cleaner_clip: StringName = &""
+var _current_blower_clip: StringName = &""
 
 @onready var tool_controller: ToolController = $ToolController
 @onready var visual_root: Node3D = $VisualRoot
+@onready var cleaner_model: Node3D = $VisualRoot/CleanerModel
 @onready var backpack_fill_mesh: MeshInstance3D = $VisualRoot/BackpackFill
 @onready var shovel_visual: Node3D = $VisualRoot/ShovelVisual
 @onready var shovel_blade_mesh: Node3D = $VisualRoot/ShovelVisual/ShovelBlade
@@ -39,6 +44,8 @@ func _ready() -> void:
 	if camera_3d != null:
 		camera_3d.fov = 28.0
 		camera_3d.look_at(global_position, Vector3.UP)
+	_cleaner_anim = _setup_model_animation_player(cleaner_model)
+	_blower_anim = _setup_model_animation_player(blower_body_mesh)
 	if tool_controller != null:
 		tool_controller.active_tool_changed.connect(_on_active_tool_changed)
 		tool_controller.backpack_changed.connect(_on_backpack_changed)
@@ -46,12 +53,21 @@ func _ready() -> void:
 		_on_active_tool_changed(tool_controller.active_tool)
 		_on_backpack_changed(tool_controller.backpack_snow, tool_controller.get_backpack_capacity())
 		_update_tool_visual_scale()
+	_update_animations()
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_joystick_input = Vector2.ZERO
 		velocity = Vector3.ZERO
+
+
+func get_cleaner_animation_player() -> AnimationPlayer:
+	return _cleaner_anim
+
+
+func get_blower_animation_player() -> AnimationPlayer:
+	return _blower_anim
 
 
 func set_joystick_direction(dir: Vector2) -> void:
@@ -122,6 +138,55 @@ func _physics_process(delta: float) -> void:
 		if camera_3d != null:
 			camera_3d.look_at(global_position, Vector3.UP)
 
+	_update_animations()
+
+
+func _setup_model_animation_player(root_node: Node) -> AnimationPlayer:
+	if root_node == null:
+		return null
+	var players: Array[Node] = root_node.find_children("*", "AnimationPlayer", true, false)
+	if players.is_empty():
+		return null
+	var ap: AnimationPlayer = players[0] as AnimationPlayer
+	if ap == null:
+		return null
+	for anim_name: StringName in ap.get_animation_list():
+		var anim: Animation = ap.get_animation(anim_name)
+		if anim != null:
+			anim.loop_mode = Animation.LOOP_LINEAR
+	return ap
+
+
+func _update_animations() -> void:
+	var is_moving: bool = velocity.length_squared() > 0.04
+	var is_blower: bool = (
+		tool_controller != null
+		and tool_controller.active_tool == ToolController.ToolType.BLOWER
+	)
+	var is_full: bool = (
+		tool_controller != null
+		and tool_controller.backpack_snow >= tool_controller.get_backpack_capacity() - 0.05
+	)
+
+	if _cleaner_anim != null:
+		var target_clip: StringName = &"Idle"
+		if is_moving:
+			if is_blower:
+				target_clip = &"PushBlower"
+			elif is_full:
+				target_clip = &"Walk"
+			else:
+				target_clip = &"PushShovel"
+		if _current_cleaner_clip != target_clip and _cleaner_anim.has_animation(target_clip):
+			_cleaner_anim.play(target_clip, 0.14)
+			_current_cleaner_clip = target_clip
+
+	if _blower_anim != null:
+		var target_blower_clip: StringName = &"Run" if (is_blower and is_moving) else &"Idle"
+		if _current_blower_clip != target_blower_clip and _blower_anim.has_animation(target_blower_clip):
+			_blower_anim.play(target_blower_clip, 0.12)
+			_current_blower_clip = target_blower_clip
+
 
 func _on_active_tool_changed(tool_id: int) -> void:
 	if shovel_visual != null:
@@ -129,6 +194,7 @@ func _on_active_tool_changed(tool_id: int) -> void:
 	if blower_visual != null:
 		blower_visual.visible = (tool_id == ToolController.ToolType.BLOWER)
 	_update_tool_visual_scale()
+	_update_animations()
 
 
 func _update_tool_visual_scale() -> void:

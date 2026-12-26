@@ -2,25 +2,25 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "snow_blower",
-  "timestamp_utc": "2026-12-26T01:48:13Z",
+  "timestamp_utc": "2026-12-26T12:38:31Z",
   "overall_status": "PASS",
   "summary": {
-    "pass": 16,
+    "pass": 18,
     "warn": 0,
     "fail": 0
   },
   "metrics": {
     "geometry": {
-      "object_count": 29,
-      "vertices": 420,
-      "edges": 630,
-      "faces": 268,
-      "triangles": 724,
+      "object_count": 1,
+      "vertices": 4092,
+      "edges": 8142,
+      "faces": 4208,
+      "triangles": 7868,
       "face_types": {
-        "quads": 244,
-        "tris": 0,
-        "ngons": 24,
-        "quad_ratio": 0.9104
+        "quads": 3660,
+        "tris": 548,
+        "ngons": 0,
+        "quad_ratio": 0.8698
       }
     },
     "integrity": {
@@ -39,26 +39,26 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.625,
-        -0.3589,
-        0.0
+        -0.665,
+        -0.3625,
+        -0.002
       ],
       "world_bbox_max_m": [
-        0.625,
-        0.3589,
-        0.9599
+        0.665,
+        0.4495,
+        0.9865
       ],
       "dimensions_m": [
-        1.25,
-        0.7178,
-        0.9599
+        1.33,
+        0.812,
+        0.9885
       ],
       "bottom_center_m": [
         0.0,
-        0.0,
-        0.0
+        0.0435,
+        -0.002
       ],
-      "ground_z_error_m": 0.0
+      "ground_z_error_m": 0.002
     },
     "uvs": {
       "objects_missing_uv": [],
@@ -66,22 +66,23 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 5,
+      "slot_count": 6,
       "names": [
-        "Blower_AugerSteel",
-        "Blower_CharcoalMetal",
-        "Blower_CrimsonSteel",
-        "Blower_SafetyYellow",
-        "Blower_TireRubber"
+        "Blower_AccentYellow",
+        "Blower_DarkMetal",
+        "Blower_LED",
+        "Blower_Orange",
+        "Blower_Steel",
+        "Blower_Tire"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
       "missing_image_textures": []
     },
     "rigging": {
-      "is_rigged": false,
-      "armature_count": 0,
-      "bone_count": 0,
+      "is_rigged": true,
+      "armature_count": 1,
+      "bone_count": 6,
       "unweighted_vertices": 0,
       "orphan_armature_modifiers": []
     }
@@ -90,14 +91,14 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 29,
+      "value": 1,
       "threshold": "> 0"
     },
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 724,
-      "threshold": "<= 1800"
+      "value": 7868,
+      "threshold": "<= 11500"
     },
     {
       "id": "non_manifold_edges",
@@ -156,7 +157,7 @@
     {
       "id": "ground_z_error_m",
       "status": "PASS",
-      "value": 0.0,
+      "value": 0.002,
       "threshold": "<= 0.005 m"
     },
     {
@@ -182,6 +183,18 @@
       "status": "PASS",
       "value": [],
       "threshold": "[]"
+    },
+    {
+      "id": "armature_present",
+      "status": "PASS",
+      "value": 1,
+      "threshold": "> 0"
+    },
+    {
+      "id": "unweighted_vertices",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
     }
   ]
 }

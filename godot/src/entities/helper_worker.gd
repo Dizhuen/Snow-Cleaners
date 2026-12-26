@@ -25,6 +25,8 @@ var _fsm: StateMachine = null
 var _arena_half_extents: Vector2 = Vector2(9.4, 7.4)
 var _particle_cooldown: float = 0.0
 var _clump_cooldown: float = 0.0
+var _anim_player: AnimationPlayer = null
+var _current_clip: StringName = &""
 
 
 class SeekSnowState extends State:
@@ -126,6 +128,15 @@ class IdleState extends State:
 func _ready() -> void:
 	_build_visuals()
 	_build_fsm()
+	_update_animation()
+
+
+func _physics_process(_delta: float) -> void:
+	_update_animation()
+
+
+func get_animation_player() -> AnimationPlayer:
+	return _anim_player
 
 
 func setup(
@@ -150,6 +161,7 @@ func setup(
 		_arena_half_extents = Vector2(maxf(ext.x - 0.55, 1.0), maxf(ext.y - 0.55, 1.0))
 	if _fsm != null:
 		_fsm.transition_to(STATE_SEEK)
+	_update_animation()
 
 
 func set_helper_level(new_level: int) -> void:
@@ -231,6 +243,37 @@ func try_spawn_unload_clump(station: UnloadStation, delta: float) -> void:
 func step_simulation(delta: float) -> void:
 	if _fsm != null and _fsm.current_state != null:
 		_fsm.current_state.physics_update(delta)
+	_update_animation()
+
+
+func _setup_model_animation_player(root_node: Node) -> AnimationPlayer:
+	if root_node == null:
+		return null
+	var players: Array[Node] = root_node.find_children("*", "AnimationPlayer", true, false)
+	if players.is_empty():
+		return null
+	var ap: AnimationPlayer = players[0] as AnimationPlayer
+	if ap == null:
+		return null
+	for anim_name: StringName in ap.get_animation_list():
+		var anim: Animation = ap.get_animation(anim_name)
+		if anim != null:
+			anim.loop_mode = Animation.LOOP_LINEAR
+	return ap
+
+
+func _update_animation() -> void:
+	if _anim_player == null:
+		return
+	var state_name: StringName = get_state_name()
+	var target_clip: StringName = &"Idle"
+	if state_name == STATE_CLEAR:
+		target_clip = &"Work"
+	elif state_name == STATE_SEEK or state_name == STATE_RETURN:
+		target_clip = &"Walk"
+	if _current_clip != target_clip and _anim_player.has_animation(target_clip):
+		_anim_player.play(target_clip, 0.14)
+		_current_clip = target_clip
 
 
 func _build_fsm() -> void:
@@ -268,6 +311,7 @@ func _build_visuals() -> void:
 		if model != null:
 			model.name = "HelperModel"
 			add_child(model)
+			_anim_player = _setup_model_animation_player(model)
 		var shovel_scene: PackedScene = load("res://assets/models/snow_shovel/snow_shovel.glb") as PackedScene
 		if shovel_scene != null:
 			var shovel: Node3D = shovel_scene.instantiate() as Node3D
