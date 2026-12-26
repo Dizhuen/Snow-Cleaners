@@ -1,6 +1,6 @@
 class_name TestM2GlbAssets
 extends RefCounted
-## Verifies all 10 Blender 5.3.1 verified GLB assets load, use zero Skeleton3D skinning overhead,
+## Verifies all 18 Blender 5.3.1 verified GLB assets load, use zero Skeleton3D skinning overhead,
 ## and expose their exact rigid articulated/mechanical sub-nodes for procedural animation in Godot 4.8.
 
 const EXPECTED_MODELS: PackedStringArray = [
@@ -14,6 +14,14 @@ const EXPECTED_MODELS: PackedStringArray = [
 	"parked_car_lowpoly",
 	"winter_planter",
 	"courtyard_porch",
+	"winter_pine_tree",
+	"snow_bush",
+	"stone_wall_seg",
+	"wooden_fence_seg",
+	"winter_cottage_facade",
+	"cozy_snowman",
+	"garden_archway",
+	"sculpted_snowbank",
 ]
 
 const EXPECTED_RIGID_PARTS: Dictionary = {

@@ -43,6 +43,7 @@ var _last_auto_select: bool = true
 @onready var stations_root: Node3D = $Stations
 @onready var mounds_root: Node3D = $Mounds
 @onready var helpers_root: Node3D = $Helpers
+@onready var ambient_snowfall: CPUParticles3D = get_node_or_null("AmbientSnowfall") as CPUParticles3D
 
 @onready var virtual_joystick: TouchJoystick = $GameHUD/RootControl/VirtualJoystick
 @onready var touch_controls: TouchControls = $GameHUD/RootControl/TouchControls
@@ -210,6 +211,8 @@ func _physics_process(delta: float) -> void:
 	_chunk_stream_timer = maxf(_chunk_stream_timer - delta, 0.0)
 	if snow_renderer != null and _chunk_stream_timer <= 0.0:
 		snow_renderer.update_streaming_focus(player.global_position)
+		if ambient_snowfall != null:
+			ambient_snowfall.global_position = Vector3(player.global_position.x, 9.0, player.global_position.z)
 		_chunk_stream_timer = 0.20
 	_snow_sync_timer = maxf(_snow_sync_timer - delta, 0.0)
 	_last_five_timer = maxf(_last_five_timer - delta, 0.0)

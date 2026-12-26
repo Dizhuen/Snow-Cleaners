@@ -1,0 +1,12 @@
+{
+  "asset": "winter_cottage_facade",
+  "category": "architectural_piece",
+  "target_dimensions_m": [9.0, 3.5, 5.5],
+  "dimension_tolerance_ratio": 0.15,
+  "pivot_rule": "bottom_center",
+  "max_tris": 4000,
+  "allow_open_shells": false,
+  "allow_tiling_uvs": false,
+  "require_rig": false,
+  "export_formats": ["glb"]
+}
