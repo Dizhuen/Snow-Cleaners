@@ -1,4 +1,4 @@
-"""Slimmed cozy stone winter planter with tiered snow-capped pine (Blender 5.3.1)."""
+"""Slimmed cozy stone winter planter with soft rounded snow-capped pine (Blender 5.3.1)."""
 from __future__ import annotations
 
 import math
@@ -19,12 +19,12 @@ from craft_helpers import (  # type: ignore
     ground_bottom_center,
     join_mesh_objects,
     make_beveled_box,
-    make_beveled_cylinder,
+    make_lathe_profile,
     make_pbr_material,
 )
 
 
-def make_scalloped_tier_and_snow(
+def make_rounded_tier_and_snow(
     parts: list[bpy.types.Object],
     prefix: str,
     z_bot: float,
@@ -38,41 +38,45 @@ def make_scalloped_tier_and_snow(
     *,
     rot_offset: float = 0.0,
 ) -> None:
-    """Create one stylized pine bough tier plus a thick scalloped matte snow cap on top."""
-    segs = lobes * 2
+    """Create one plump rounded scalloped clay bough tier plus snow cap exposing green rim underneath."""
+    segs = lobes * 4
 
-    # Pine cone tier with gentle scalloped skirt
     bm_p = bmesh.new()
     bot_ring = []
+    mid_ring = []
     top_ring = []
     for s in range(segs):
         ang = rot_offset + 2.0 * math.pi * s / segs
-        sc = 1.0 + 0.14 * (1.0 if s % 2 == 0 else -0.55)
+        lobe_wave = math.sin(lobes * (ang - rot_offset))
+        sc = 1.0 + 0.095 * lobe_wave
         r_b = radius_bot * sc
-        z_drop = -0.025 if s % 2 == 0 else 0.015
+        r_m = (radius_bot * 0.62 + radius_top * 0.38) * (1.0 + 0.045 * lobe_wave)
+        z_drop = -0.020 * lobe_wave
         bot_ring.append(bm_p.verts.new(Vector((math.cos(ang) * r_b, math.sin(ang) * r_b, z_bot + z_drop))))
+        mid_ring.append(bm_p.verts.new(Vector((math.cos(ang) * r_m, math.sin(ang) * r_m, z_bot + height * 0.42))))
         top_ring.append(bm_p.verts.new(Vector((math.cos(ang) * radius_top, math.sin(ang) * radius_top, z_bot + height))))
     for s in range(segs):
         sn = (s + 1) % segs
-        bm_p.faces.new((bot_ring[s], bot_ring[sn], top_ring[sn], top_ring[s]))
+        bm_p.faces.new((bot_ring[s], bot_ring[sn], mid_ring[sn], mid_ring[s]))
+        bm_p.faces.new((mid_ring[s], mid_ring[sn], top_ring[sn], top_ring[s]))
     bm_p.faces.new(list(reversed(bot_ring)))
     bm_p.faces.new(top_ring)
+    bmesh.ops.recalc_face_normals(bm_p, faces=bm_p.faces)
     parts.append(finalize_bmesh(f"{prefix}_Pine", bm_p, col, mat_pine, smooth=True))
 
-    # Thick scalloped snow pillow hugging the upper slope of the tier
     bm_s = bmesh.new()
     s_bot = []
     s_mid = []
     s_top = []
     for s in range(segs):
         ang = rot_offset + 2.0 * math.pi * s / segs
-        sc = 1.0 + 0.15 * (1.0 if s % 2 == 0 else -0.50)
-        r0 = radius_bot * 0.90 * sc
-        r1 = (radius_bot * 0.50 + radius_top * 0.50) * (0.98 + 0.05 * (1.0 if s % 2 == 0 else -1.0))
-        r2 = max(0.018, radius_top * 0.92)
-        z0 = z_bot + height * 0.24 - (0.032 if s % 2 == 0 else 0.0)
-        z1 = z_bot + height * 0.66
-        z2 = z_bot + height + 0.045
+        lobe_wave = math.sin(lobes * (ang - rot_offset))
+        r0 = radius_bot * 0.80 * (1.0 + 0.095 * lobe_wave)
+        r1 = (radius_bot * 0.46 + radius_top * 0.54) * (1.0 + 0.04 * lobe_wave)
+        r2 = max(0.020, radius_top * 0.96)
+        z0 = z_bot + height * 0.34 - 0.024 * lobe_wave
+        z1 = z_bot + height * 0.72
+        z2 = z_bot + height + 0.042
         s_bot.append(bm_s.verts.new(Vector((math.cos(ang) * r0, math.sin(ang) * r0, z0))))
         s_mid.append(bm_s.verts.new(Vector((math.cos(ang) * r1, math.sin(ang) * r1, z1))))
         s_top.append(bm_s.verts.new(Vector((math.cos(ang) * r2, math.sin(ang) * r2, z2))))
@@ -82,6 +86,7 @@ def make_scalloped_tier_and_snow(
         bm_s.faces.new((s_mid[s], s_mid[sn], s_top[sn], s_top[s]))
     bm_s.faces.new(list(reversed(s_bot)))
     bm_s.faces.new(s_top)
+    bmesh.ops.recalc_face_normals(bm_s, faces=bm_s.faces)
     parts.append(finalize_bmesh(f"{prefix}_Snow", bm_s, col, mat_snow, smooth=True))
 
 
@@ -101,20 +106,24 @@ def build() -> None:
     parts.append(make_beveled_box("PlanterBase", (0.92, 0.92, 0.10), (0.0, 0.0, 0.05), col, mat_stone, bevel=0.02, segments=1))
     parts.append(make_beveled_box("PlanterBody", (0.82, 0.82, 0.40), (0.0, 0.0, 0.30), col, mat_stone, bevel=0.025, segments=1, taper_top=(1.06, 1.06)))
     parts.append(make_beveled_box("PlanterRim", (0.98, 0.98, 0.11), (0.0, 0.0, 0.555), col, mat_stone, bevel=0.022, segments=1))
-    # Pillowy snow bed inside planter rim
     parts.append(make_beveled_box("PlanterSnowBed", (0.84, 0.84, 0.09), (0.0, 0.0, 0.61), col, mat_snow, bevel=0.032, segments=1))
 
-    # 2. Short warm brown pine trunk
-    parts.append(make_beveled_cylinder("PineTrunk", 0.085, 0.34, (0.0, 0.0, 0.76), col, mat_trunk, radius_top=0.068, segments=8, bevel=0.008, bevel_segments=1))
+    # 2. Smooth flared pine trunk emerging from planter snow bed
+    trunk_profile = [
+        (0.115, 0.60),
+        (0.088, 0.72),
+        (0.070, 0.94),
+    ]
+    parts.append(make_lathe_profile("PineTrunk", trunk_profile, (0.0, 0.0, 0.0), col, mat_trunk, segments=10, smooth=True))
 
-    # 3. 3 stylized tiered winter pine boughs with thick scalloped #F4F8FF snow caps on ALL tiers
+    # 3. 3 plump rounded scalloped winter pine tiers with exposed green rim underneath snow caps
     tiers = [
-        ("Tier0", 0.80, 0.58, 0.16, 0.54, 7, 0.0),
-        ("Tier1", 1.24, 0.46, 0.12, 0.49, 7, math.pi / 7.0),
-        ("Tier2", 1.63, 0.34, 0.03, 0.50, 6, 0.25),
+        ("Tier0", 0.80, 0.58, 0.16, 0.54, 6, 0.0),
+        ("Tier1", 1.24, 0.46, 0.12, 0.49, 6, math.pi / 6.0),
+        ("Tier2", 1.63, 0.34, 0.03, 0.50, 5, 0.25),
     ]
     for prefix, zb, rb, rt, h, lobes, ro in tiers:
-        make_scalloped_tier_and_snow(parts, prefix, zb, rb, rt, h, lobes, col, mat_pine, mat_snow, rot_offset=ro)
+        make_rounded_tier_and_snow(parts, prefix, zb, rb, rt, h, lobes, col, mat_pine, mat_snow, rot_offset=ro)
 
     merged = join_mesh_objects(parts, "winter_planter")
     ground_bottom_center([merged], center_xy=True)
