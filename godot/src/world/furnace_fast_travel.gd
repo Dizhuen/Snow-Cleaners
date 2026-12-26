@@ -121,6 +121,39 @@ static func get_all_furnaces() -> Array[Dictionary]:
 			"unlock_cost": 1480,
 			"default_unlocked": false,
 		},
+		# D5 — Municipal Depot & Fleet Yard (4 furnaces)
+		{
+			"id": &"furnace_d5_west",
+			"district_id": &"D5",
+			"name": "Печь западного бокса депо",
+			"world_pos": Vector3(-78.0, 0.0, 60.0),
+			"unlock_cost": 1800,
+			"default_unlocked": false,
+		},
+		{
+			"id": &"furnace_d5_garage",
+			"district_id": &"D5",
+			"name": "Печь главного гаража депо",
+			"world_pos": Vector3(-34.0, 0.0, 62.0),
+			"unlock_cost": 2200,
+			"default_unlocked": false,
+		},
+		{
+			"id": &"furnace_d5_yard",
+			"district_id": &"D5",
+			"name": "Печь автопарка",
+			"world_pos": Vector3(8.0, 0.0, 56.0),
+			"unlock_cost": 2600,
+			"default_unlocked": false,
+		},
+		{
+			"id": &"furnace_d5_east",
+			"district_id": &"D5",
+			"name": "Печь восточных ворот депо",
+			"world_pos": Vector3(38.0, 0.0, 64.0),
+			"unlock_cost": 3100,
+			"default_unlocked": false,
+		},
 	]
 
 

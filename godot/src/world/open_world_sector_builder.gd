@@ -35,7 +35,7 @@ static func get_sector_blueprint(sector_coord: Vector2i) -> Dictionary:
 	var props: Dictionary = {} # model_key (StringName) -> Array[Transform3D]
 	var districts_covered: Array[StringName] = []
 
-	for d_id in [&"D0b", &"D1", &"D2"]:
+	for d_id in [&"D0b", &"D1", &"D2", &"D5"]:
 		var d_info: Dictionary = WorldDistricts.get_district_by_id(d_id)
 		var d_rect: Rect2 = d_info["bounds"] as Rect2
 		if sector_rect.intersects(d_rect):
@@ -115,6 +115,16 @@ static func _get_m2_master_placements() -> Array[Dictionary]:
 	list.append({"model": &"snowman", "pos": Vector3(-42.0, 0.0, -32.0), "rot_y": 140.0, "scale": 1.05})
 	list.append({"model": &"wood_fence", "pos": Vector3(-11.2, 0.0, 14.0), "rot_y": 90.0, "scale": 1.0})
 	list.append({"model": &"wood_fence", "pos": Vector3(-11.2, 0.0, 28.0), "rot_y": 90.0, "scale": 1.0})
+
+	# === D5: Муниципальное депо и автопарк (X[-96..48], Z[44..80]) ===
+	for x in [-84.0, -60.0, -36.0, -12.0, 12.0, 36.0]:
+		list.append({"model": &"cottage", "pos": Vector3(x, 0.0, 74.0), "rot_y": 180.0, "scale": 1.15})
+		list.append({"model": &"street_lamp", "pos": Vector3(x + 4.0, 0.0, 56.0), "rot_y": 0.0, "scale": 1.0})
+		list.append({"model": &"parked_car", "pos": Vector3(x - 4.0, 0.0, 62.0), "rot_y": 0.0, "scale": 1.08})
+	for x in [-90.0, -72.0, -54.0, -36.0, -18.0, 0.0, 18.0, 36.0]:
+		list.append({"model": &"stone_wall", "pos": Vector3(x, 0.0, 78.8), "rot_y": 0.0, "scale": 1.0})
+		list.append({"model": &"snowbank", "pos": Vector3(x + 6.0, 0.0, 47.0), "rot_y": 180.0, "scale": 1.10})
+	list.append({"model": &"archway", "pos": Vector3(12.0, 0.0, 45.2), "rot_y": 0.0, "scale": 1.15})
 
 	return list
 
