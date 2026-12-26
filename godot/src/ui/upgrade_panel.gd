@@ -11,6 +11,7 @@ const BRANCH_ORDER: Array[StringName] = [
 	UpgradeConfig.BRANCH_BACKPACK,
 	UpgradeConfig.BRANCH_STATION_RADIUS,
 	UpgradeConfig.BRANCH_HELPER_HIRE,
+	UpgradeConfig.BRANCH_HELPER_UPGRADE,
 ]
 
 const BRANCH_TITLES: Dictionary = {

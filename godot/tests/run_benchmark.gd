@@ -2,7 +2,7 @@ extends Node
 ## Frame-time & telemetry benchmark runner (works under Xvfb + Mesa llvmpipe or GPU).
 ## Run: LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a godot --path godot --rendering-driver opengl3 res://tests/benchmark_runner.tscn
 
-const BENCHMARK_SCENE: String = "res://src/scenes/m0_snow_spike.tscn"
+const BENCHMARK_SCENE: String = "res://src/scenes/courtyard_level.tscn"
 const WARMUP_FRAMES: int = 15
 const MEASURE_FRAMES: int = 60
 
