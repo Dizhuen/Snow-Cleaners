@@ -25,6 +25,7 @@ var _coin_remainder: float = 0.0
 var _unload_clump_cooldown: float = 0.0
 var _snow_sync_timer: float = 0.0
 var _last_five_timer: float = 0.0
+var _chunk_stream_timer: float = 0.0
 var _last_clear_ratio: float = -1.0
 var _last_remaining_cells: int = -1
 var _last_backpack_snow: float = -1.0
@@ -79,6 +80,7 @@ func restart_level() -> void:
 	_unload_clump_cooldown = 0.0
 	_snow_sync_timer = 0.0
 	_last_five_timer = 0.0
+	_chunk_stream_timer = 0.0
 	income_multiplier = 1.0
 	speed_multiplier = 1.0
 	_reset_upgrade_levels()
@@ -112,6 +114,8 @@ func restart_level() -> void:
 		player.set_arena_bounds(half_ext)
 		if player.has_method("reset_procedural_pose"):
 			player.reset_procedural_pose()
+		if snow_renderer != null:
+			snow_renderer.update_streaming_focus(player.global_position)
 		if player.tool_controller != null:
 			player.tool_controller.setup(upgrade_config)
 
@@ -202,7 +206,11 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(st):
 			st.update_visuals(delta, player.global_position, coins, unloading_now and st == active_station)
 
-	# 4. Throttled heightmap snow blanket upload (~30 Hz) & last-5% highlight markers (~3 Hz)
+	# 4. Open-world chunk streaming (~5 Hz), localized O(1) chunk upload (~30 Hz) & last-5% highlight (~3 Hz)
+	_chunk_stream_timer = maxf(_chunk_stream_timer - delta, 0.0)
+	if snow_renderer != null and _chunk_stream_timer <= 0.0:
+		snow_renderer.update_streaming_focus(player.global_position)
+		_chunk_stream_timer = 0.20
 	_snow_sync_timer = maxf(_snow_sync_timer - delta, 0.0)
 	_last_five_timer = maxf(_last_five_timer - delta, 0.0)
 	if snow_renderer != null and _snow_sync_timer <= 0.0:

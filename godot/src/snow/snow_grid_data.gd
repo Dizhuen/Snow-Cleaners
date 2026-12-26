@@ -7,6 +7,7 @@ const CELL_LOOSE: int = 1
 const CELL_CRUST: int = 2
 const CELL_BLOCKED: int = 3
 const REFERENCE_CELL_SIZE: float = 0.25
+const CHUNK_SIZE_CELLS: int = 32
 
 var width: int = 0
 var height: int = 0
@@ -25,6 +26,10 @@ var _dirty_min_x: int = 0
 var _dirty_min_z: int = 0
 var _dirty_max_x: int = 0
 var _dirty_max_z: int = 0
+var _chunks_x: int = 1
+var _chunks_z: int = 1
+var _dirty_chunks: Dictionary = {}
+var _all_chunks_dirty: bool = false
 
 
 func setup(grid_width: int, grid_height: int, snow_config: SnowConfig) -> void:
@@ -44,6 +49,8 @@ func setup(grid_width: int, grid_height: int, snow_config: SnowConfig) -> void:
 		-float(width) * config.cell_size * 0.5,
 		-float(height) * config.cell_size * 0.5
 	)
+	_chunks_x = maxi(int(ceil(float(width) / float(CHUNK_SIZE_CELLS))), 1)
+	_chunks_z = maxi(int(ceil(float(height) / float(CHUNK_SIZE_CELLS))), 1)
 	_total_snow_cells = 0
 	_remaining_snow_cells = 0
 	mark_all_dirty()
@@ -191,12 +198,34 @@ func get_dirty_rect() -> Rect2i:
 	)
 
 
+func get_chunk_grid_size() -> Vector2i:
+	return Vector2i(_chunks_x, _chunks_z)
+
+
+func get_dirty_chunks() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if not _is_dirty:
+		return out
+	if _all_chunks_dirty:
+		for cz in range(_chunks_z):
+			for cx in range(_chunks_x):
+				out.append(Vector2i(cx, cz))
+		return out
+	for coord in _dirty_chunks.keys():
+		out.append(coord as Vector2i)
+	return out
+
+
 func clear_dirty() -> void:
 	_is_dirty = false
+	_all_chunks_dirty = false
+	_dirty_chunks.clear()
 
 
 func mark_all_dirty() -> void:
 	_is_dirty = true
+	_all_chunks_dirty = true
+	_dirty_chunks.clear()
 	_dirty_min_x = 0
 	_dirty_min_z = 0
 	_dirty_max_x = maxi(width - 1, 0)
@@ -716,3 +745,30 @@ func _mark_cell_dirty(cx: int, cz: int) -> void:
 			_dirty_min_z = cz
 		if cz > _dirty_max_z:
 			_dirty_max_z = cz
+	if _all_chunks_dirty:
+		return
+	var ch_x: int = cx / CHUNK_SIZE_CELLS
+	var ch_z: int = cz / CHUNK_SIZE_CELLS
+	var lx: int = cx - ch_x * CHUNK_SIZE_CELLS
+	var lz: int = cz - ch_z * CHUNK_SIZE_CELLS
+	_dirty_chunks[Vector2i(ch_x, ch_z)] = true
+	var left_edge: bool = (lx == 0 and ch_x > 0)
+	var right_edge: bool = (lx == CHUNK_SIZE_CELLS - 1 and ch_x + 1 < _chunks_x)
+	var top_edge: bool = (lz == 0 and ch_z > 0)
+	var bottom_edge: bool = (lz == CHUNK_SIZE_CELLS - 1 and ch_z + 1 < _chunks_z)
+	if left_edge:
+		_dirty_chunks[Vector2i(ch_x - 1, ch_z)] = true
+	if right_edge:
+		_dirty_chunks[Vector2i(ch_x + 1, ch_z)] = true
+	if top_edge:
+		_dirty_chunks[Vector2i(ch_x, ch_z - 1)] = true
+	if bottom_edge:
+		_dirty_chunks[Vector2i(ch_x, ch_z + 1)] = true
+	if left_edge and top_edge:
+		_dirty_chunks[Vector2i(ch_x - 1, ch_z - 1)] = true
+	if right_edge and top_edge:
+		_dirty_chunks[Vector2i(ch_x + 1, ch_z - 1)] = true
+	if left_edge and bottom_edge:
+		_dirty_chunks[Vector2i(ch_x - 1, ch_z + 1)] = true
+	if right_edge and bottom_edge:
+		_dirty_chunks[Vector2i(ch_x + 1, ch_z + 1)] = true

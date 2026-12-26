@@ -261,10 +261,10 @@ func _physics_process(delta: float) -> void:
 	if hit_wall and _wall_bump_timer <= 0.08:
 		_wall_bump_timer = 0.30
 		# Direct roly-poly spring velocity impulse on wall impact
-		_pelvis_tilt_vel.x -= 4.2
-		_pelvis_tilt_vel.y += _wall_bump_side * 3.8
-		_head_tilt_vel.x -= 5.8
-		_pelvis_bob_vel -= 1.25
+		_pelvis_tilt_vel.x -= 2.9
+		_pelvis_tilt_vel.y += _wall_bump_side * 2.6
+		_head_tilt_vel.x -= 3.9
+		_pelvis_bob_vel -= 0.85
 
 	var prev_yaw: float = visual_root.rotation.y if visual_root != null else 0.0
 	if input_dir.length_squared() > 0.01:
@@ -494,33 +494,33 @@ func _update_procedural_animations(delta: float, moved_dist: float) -> void:
 		step_side = -sin(_step_progress_r * PI)
 
 	# 2. Pelvis: roly-poly (неваляшка) 2nd-order spring-damper tilt & bounce
-	var target_pelvis_pitch: float = clampf(-local_accel.z * 0.022 + (0.09 if is_blower else 0.14) * snow_effort, -0.36, 0.36)
-	var target_pelvis_roll: float = clampf(-local_accel.x * 0.028 - _turn_rate * 0.036 + step_side * 0.085, -0.38, 0.38)
-	var sp_px: Vector2 = _spring_step(_pelvis_tilt.x, _pelvis_tilt_vel.x, target_pelvis_pitch, 115.0, 9.5, dt)
-	var sp_pz: Vector2 = _spring_step(_pelvis_tilt.y, _pelvis_tilt_vel.y, target_pelvis_roll, 115.0, 9.5, dt)
+	var target_pelvis_pitch: float = clampf(-local_accel.z * 0.015 + (0.065 if is_blower else 0.10) * snow_effort, -0.24, 0.24)
+	var target_pelvis_roll: float = clampf(-local_accel.x * 0.019 - _turn_rate * 0.024 + step_side * 0.056, -0.25, 0.25)
+	var sp_px: Vector2 = _spring_step(_pelvis_tilt.x, _pelvis_tilt_vel.x, target_pelvis_pitch, 128.0, 12.2, dt)
+	var sp_pz: Vector2 = _spring_step(_pelvis_tilt.y, _pelvis_tilt_vel.y, target_pelvis_roll, 128.0, 12.2, dt)
 	_pelvis_tilt = Vector2(sp_px.x, sp_pz.x)
 	_pelvis_tilt_vel = Vector2(sp_px.y, sp_pz.y)
 
-	var target_bob: float = step_lift * (0.055 + snow_effort * 0.022) + sin(_anim_time * 2.5) * 0.010 * (1.0 - speed_norm)
-	var sp_bob: Vector2 = _spring_step(_pelvis_bob, _pelvis_bob_vel, target_bob, 175.0, 12.5, dt)
+	var target_bob: float = step_lift * (0.036 + snow_effort * 0.015) + sin(_anim_time * 2.5) * 0.007 * (1.0 - speed_norm)
+	var sp_bob: Vector2 = _spring_step(_pelvis_bob, _pelvis_bob_vel, target_bob, 185.0, 15.0, dt)
 	_pelvis_bob = sp_bob.x
 	_pelvis_bob_vel = sp_bob.y
 
 	if _pelvis != null:
 		var rest_p: Vector3 = _rest_pos.get(_pelvis.name, _pelvis.position)
-		_pelvis.position = rest_p + Vector3(-_pelvis_tilt.y * 0.08, _pelvis_bob, -bump_wave * 0.06)
+		_pelvis.position = rest_p + Vector3(-_pelvis_tilt.y * 0.055, _pelvis_bob, -bump_wave * 0.042)
 		_pelvis.rotation.x = _pelvis_tilt.x
 		_pelvis.rotation.z = _pelvis_tilt.y
 		_pelvis.rotation.y = lerpf(_pelvis.rotation.y, step_side * 0.11, minf(14.0 * dt, 1.0))
-		var squash_y: float = clampf(1.0 + _pelvis_bob * 1.15 - bump_wave * 0.12, 0.84, 1.14)
+		var squash_y: float = clampf(1.0 + _pelvis_bob * 0.85 - bump_wave * 0.085, 0.89, 1.10)
 		var squash_xz: float = 1.0 / sqrt(squash_y)
 		_pelvis.scale = Vector3(squash_xz, squash_y, squash_xz)
 
 	# 3. Torso: secondary roly-poly spring lag on top of pelvis
-	var target_torso_pitch: float = (0.10 if is_blower else 0.17) * speed_norm + snow_effort * 0.20 + _pelvis_tilt.x * 0.35 + sin(_anim_time * 2.5) * 0.025 * (1.0 - speed_norm)
-	var target_torso_roll: float = _pelvis_tilt.y * 0.45 + bump_wave * _wall_bump_side * 0.18
-	var sp_tx: Vector2 = _spring_step(_torso_tilt.x, _torso_tilt_vel.x, target_torso_pitch, 135.0, 10.5, dt)
-	var sp_tz: Vector2 = _spring_step(_torso_tilt.y, _torso_tilt_vel.y, target_torso_roll, 135.0, 10.5, dt)
+	var target_torso_pitch: float = (0.075 if is_blower else 0.125) * speed_norm + snow_effort * 0.145 + _pelvis_tilt.x * 0.28 + sin(_anim_time * 2.5) * 0.018 * (1.0 - speed_norm)
+	var target_torso_roll: float = _pelvis_tilt.y * 0.36 + bump_wave * _wall_bump_side * 0.12
+	var sp_tx: Vector2 = _spring_step(_torso_tilt.x, _torso_tilt_vel.x, target_torso_pitch, 148.0, 13.0, dt)
+	var sp_tz: Vector2 = _spring_step(_torso_tilt.y, _torso_tilt_vel.y, target_torso_roll, 148.0, 13.0, dt)
 	_torso_tilt = Vector2(sp_tx.x, sp_tz.x)
 	_torso_tilt_vel = Vector2(sp_tx.y, sp_tz.y)
 
@@ -530,10 +530,10 @@ func _update_procedural_animations(delta: float, moved_dist: float) -> void:
 		_torso.rotation.y = lerpf(_torso.rotation.y, -step_side * (0.05 if is_blower else 0.11), minf(14.0 * dt, 1.0))
 
 	# 4. Head: bouncy bobblehead spring lag + turn anticipation
-	var target_head_pitch: float = snow_effort * 0.18 - _pelvis_tilt.x * 0.25 + _pelvis_bob * 1.2
-	var target_head_roll: float = -_pelvis_tilt.y * 0.55 + bump_wave * _wall_bump_side * 0.24
-	var sp_hx: Vector2 = _spring_step(_head_tilt.x, _head_tilt_vel.x, target_head_pitch, 90.0, 7.2, dt)
-	var sp_hz: Vector2 = _spring_step(_head_tilt.y, _head_tilt_vel.y, target_head_roll, 90.0, 7.2, dt)
+	var target_head_pitch: float = snow_effort * 0.13 - _pelvis_tilt.x * 0.18 + _pelvis_bob * 0.85
+	var target_head_roll: float = -_pelvis_tilt.y * 0.40 + bump_wave * _wall_bump_side * 0.16
+	var sp_hx: Vector2 = _spring_step(_head_tilt.x, _head_tilt_vel.x, target_head_pitch, 108.0, 9.6, dt)
+	var sp_hz: Vector2 = _spring_step(_head_tilt.y, _head_tilt_vel.y, target_head_roll, 108.0, 9.6, dt)
 	_head_tilt = Vector2(sp_hx.x, sp_hz.x)
 	_head_tilt_vel = Vector2(sp_hx.y, sp_hz.y)
 
@@ -604,7 +604,7 @@ func _update_procedural_feet(dt: float, flat_vel: Vector3, speed_norm: float, sn
 
 	var trigger_dist: float = STEP_TRIGGER_MOVING if speed_norm > 0.08 else STEP_TRIGGER_IDLE
 	var step_dur: float = clampf(STEP_DURATION_BASE / maxf(0.85 + speed_norm * 0.55, 0.8), 0.095, 0.19)
-	var step_h: float = 0.16 + snow_effort * 0.08
+	var step_h: float = 0.115 + snow_effort * 0.055
 
 	var l_stepping: bool = _step_progress_l < 1.0
 	var r_stepping: bool = _step_progress_r < 1.0
@@ -659,8 +659,8 @@ func _solve_leg_ik_visuals(vis_basis: Basis) -> void:
 	_place_limb_segment(_shin_r, knee_r, _foot_pos_r)
 
 	var boot_yaw: float = visual_root.rotation.y if visual_root != null else 0.0
-	var pitch_l: float = -sin(_step_progress_l * PI) * 0.35 if _step_progress_l < 1.0 else 0.0
-	var pitch_r: float = -sin(_step_progress_r * PI) * 0.35 if _step_progress_r < 1.0 else 0.0
+	var pitch_l: float = -sin(_step_progress_l * PI) * 0.24 if _step_progress_l < 1.0 else 0.0
+	var pitch_r: float = -sin(_step_progress_r * PI) * 0.24 if _step_progress_r < 1.0 else 0.0
 	if _boot_l != null:
 		_boot_l.global_position = _foot_pos_l + Vector3(0.0, 0.0, 0.0)
 		_boot_l.global_rotation = Vector3(pitch_l, boot_yaw, 0.0)
