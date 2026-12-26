@@ -1,127 +1,196 @@
-#!/usr/bin/env python3
-"""Snow Cleaners 3D Asset: winter_planter (concrete planter + snow-dusted spruce)."""
-
+"""High-craft stylized winter stone planter with Nordic spruce for Snow Cleaners (Blender 5.3.1)."""
 from __future__ import annotations
 
-import argparse
+import math
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
 from mathutils import Vector
 
-from blender_kit import export, materials, mesh, placement, scene, uv
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "assets_src" / "3d"))
+sys.path.insert(0, str(ROOT / ".blender-studio"))
+
+from blender_kit import export, scene  # type: ignore
+from craft_helpers import (  # type: ignore
+    finalize_bmesh,
+    ground_bottom_center,
+    join_mesh_objects,
+    make_beveled_box,
+    make_beveled_cylinder,
+    make_pbr_material,
+    make_sphere_sculpt,
+)
 
 
-def build(out_dir: Path) -> None:
-    col = scene.reset_scene(seed=42, collection_name="Asset")
+def make_star_spruce_tier(
+    name: str,
+    z_bottom: float,
+    height: float,
+    r_bottom: float,
+    r_top: float,
+    lobes: int,
+    phase_rad: float,
+    col,
+    mat,
+) -> bpy.types.Object:
+    """Closed star-fluted stylized Nordic spruce bough tier."""
+    bm = bmesh.new()
+    segs = lobes * 4
+    rings_n = 5
+    rings = []
+    for ri in range(rings_n):
+        t = ri / (rings_n - 1)
+        z = z_bottom + height * t
+        # Graceful bough flare near bottom
+        r_base = r_bottom * ((1.0 - t) ** 0.85) + r_top * (t ** 0.85)
+        lobe_amp = 0.22 * (1.0 - 0.55 * t)
+        droop = -0.045 * (1.0 - t)
+        ring = []
+        for s in range(segs):
+            ang = 2.0 * math.pi * s / segs
+            star = 1.0 + lobe_amp * math.cos(lobes * ang + phase_rad)
+            r = max(0.015, r_base * star)
+            z_v = z + droop * max(0.0, math.cos(lobes * ang + phase_rad))
+            ring.append(bm.verts.new(Vector((math.cos(ang) * r, math.sin(ang) * r, z_v))))
+        rings.append(ring)
 
-    mat_stone = materials.make_pbr_material(
-        "Planter_ConcreteStone",
-        base_color=(0.46, 0.48, 0.51, 1.0),
-        metallic=0.0,
-        roughness=0.84,
-    )
-    mat_rim = materials.make_pbr_material(
-        "Planter_StoneRim",
-        base_color=(0.56, 0.58, 0.61, 1.0),
-        metallic=0.0,
-        roughness=0.78,
-    )
-    mat_bark = materials.make_pbr_material(
-        "Planter_TreeBark",
-        base_color=(0.28, 0.17, 0.10, 1.0),
-        metallic=0.0,
-        roughness=0.86,
-    )
-    mat_pine = materials.make_pbr_material(
-        "Planter_SprucePine",
-        base_color=(0.10, 0.30, 0.18, 1.0),
-        metallic=0.0,
-        roughness=0.74,
-    )
-    mat_snow = materials.make_pbr_material(
-        "Planter_SnowCap",
-        base_color=(0.91, 0.95, 0.99, 1.0),
-        metallic=0.0,
-        roughness=0.82,
-    )
+    for ri in range(rings_n - 1):
+        r0, r1 = rings[ri], rings[ri + 1]
+        for s in range(segs):
+            sn = (s + 1) % segs
+            bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
+
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    return finalize_bmesh(name, bm, col, mat, smooth=True)
+
+
+def make_spruce_snow_cap(
+    name: str,
+    z_bottom: float,
+    height: float,
+    r_bottom: float,
+    lobes: int,
+    phase_rad: float,
+    col,
+    mat,
+) -> bpy.types.Object:
+    """Fitted star-conformal snow cap draping over a spruce tier."""
+    bm = bmesh.new()
+    segs = lobes * 4
+    rings_n = 5
+    rings = []
+    for ri in range(rings_n):
+        t = ri / (rings_n - 1)
+        z = z_bottom + height * t
+        r_base = r_bottom * (1.0 - 0.88 * t)
+        lobe_amp = 0.20 * (1.0 - 0.5 * t)
+        ring = []
+        for s in range(segs):
+            ang = 2.0 * math.pi * s / segs
+            star = 1.0 + lobe_amp * math.cos(lobes * ang + phase_rad)
+            r = max(0.010, r_base * star)
+            z_wave = -0.025 * (1.0 - t) * max(0.0, math.cos(lobes * ang + phase_rad))
+            ring.append(bm.verts.new(Vector((math.cos(ang) * r, math.sin(ang) * r, z + z_wave))))
+        rings.append(ring)
+
+    for ri in range(rings_n - 1):
+        r0, r1 = rings[ri], rings[ri + 1]
+        for s in range(segs):
+            sn = (s + 1) % segs
+            bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
+
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    return finalize_bmesh(name, bm, col, mat, smooth=True)
+
+
+def build() -> None:
+    scene.reset_scene()
+    col = bpy.context.scene.collection
+
+    mat_limestone = make_pbr_material("Planter_Limestone", (0.76, 0.70, 0.59), roughness=0.68)
+    mat_granite = make_pbr_material("Planter_Granite", (0.24, 0.27, 0.31), roughness=0.58)
+    mat_bronze = make_pbr_material("Planter_Bronze", (0.64, 0.45, 0.18), metallic=0.88, roughness=0.30)
+    mat_bark = make_pbr_material("Planter_Bark", (0.20, 0.12, 0.07), roughness=0.82)
+    mat_pine = make_pbr_material("Planter_NordicPine", (0.025, 0.155, 0.065), roughness=0.64)
+    mat_snow = make_pbr_material("Planter_Snow", (0.88, 0.93, 0.98), roughness=0.60, coat_weight=0.14)
 
     parts: list[bpy.types.Object] = []
 
-    # 1. Concrete planter box + stepped plinth & rim
-    plinth = mesh.make_box("Planter_BasePlinth", (1.26, 1.26, 0.10), col)
-    plinth.location = Vector((0.0, 0.0, 0.05))
-    materials.assign_material(plinth, mat_rim)
-    parts.append(plinth)
+    # 1. Dark slate-granite chamfered plinth base (1.28 x 1.28 x 0.14)
+    parts.append(make_beveled_box("Plinth", (1.26, 1.26, 0.14), (0.0, 0.0, 0.07), col, mat_granite, bevel=0.024, segments=2))
 
-    body = mesh.make_box("Planter_Body", (1.16, 1.16, 0.42), col)
-    body.location = Vector((0.0, 0.0, 0.30))
-    materials.assign_material(body, mat_stone)
-    parts.append(body)
+    # 2. Warm ochre-cream limestone main planter body (1.14 x 1.14 x 0.44)
+    parts.append(make_beveled_box("PlanterBody", (1.14, 1.14, 0.44), (0.0, 0.0, 0.34), col, mat_limestone, bevel=0.020, segments=2))
 
-    rim = mesh.make_box("Planter_Rim", (1.30, 1.30, 0.09), col)
-    rim.location = Vector((0.0, 0.0, 0.54))
-    materials.assign_material(rim, mat_rim)
-    parts.append(rim)
+    # 3. Four corner granite pilasters
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            parts.append(
+                make_beveled_box(
+                    f"Pilaster_{sx}_{sy}",
+                    (0.16, 0.16, 0.46),
+                    (sx * 0.52, sy * 0.52, 0.35),
+                    col,
+                    mat_granite,
+                    bevel=0.016,
+                    segments=2,
+                )
+            )
 
-    snow_bed = mesh.make_box("Planter_SnowBed", (1.12, 1.12, 0.06), col)
-    snow_bed.location = Vector((0.0, 0.0, 0.575))
-    materials.assign_material(snow_bed, mat_snow)
-    parts.append(snow_bed)
+    # 4. Wide chamfered stone coping rim (1.30 x 1.30 x 0.11)
+    parts.append(make_beveled_box("CopingRim", (1.30, 1.30, 0.11), (0.0, 0.0, 0.605), col, mat_granite, bevel=0.022, segments=2))
 
-    # 2. Spruce trunk
-    trunk = mesh.make_cylinder("Planter_Trunk", radius=0.09, depth=0.52, segments=10, collection=col)
-    trunk.location = Vector((0.0, 0.0, 0.80))
-    materials.assign_material(trunk, mat_bark)
-    parts.append(trunk)
+    # 5. Large framed bronze diamond medallions on all 4 sides
+    for side_idx, (px, py, rot_z) in enumerate([
+        (0.0, -0.575, 0.0),
+        (0.0, 0.575, math.pi),
+        (-0.575, 0.0, -math.pi * 0.5),
+        (0.575, 0.0, math.pi * 0.5),
+    ]):
+        # Outer dark frame
+        parts.append(make_beveled_box(f"MedFrame_{side_idx}", (0.48, 0.045, 0.28), (px, py, 0.35), col, mat_granite, bevel=0.010, rotation=(0.0, 0.0, rot_z)))
+        # Inner bronze diamond rotated 45 deg in face plane
+        if abs(py) > 0.1:
+            rot_d = (0.0, math.pi * 0.25, rot_z)
+            d_loc = (px, py + (-0.024 if py < 0 else 0.024), 0.35)
+        else:
+            rot_d = (math.pi * 0.25, 0.0, rot_z)
+            d_loc = (px + (-0.024 if px < 0 else 0.024), py, 0.35)
+        parts.append(make_beveled_box(f"MedBronze_{side_idx}", (0.17, 0.036, 0.17), d_loc, col, mat_bronze, bevel=0.008, rotation=rot_d))
 
-    # 3. Three tiered pine cones + snow caps
+    # 6. Snow mound filling the planter top cleanly
+    parts.append(make_sphere_sculpt("PlanterSnowMound", 0.56, (0.0, 0.0, 0.63), col, mat_snow, scale=(1.0, 1.0, 0.26), segments=20, ring_count=12))
+
+    # 7. Visible dark bark trunk (Z=0.62..1.08)
+    parts.append(make_beveled_cylinder("Trunk", 0.105, 0.48, (0.0, 0.0, 0.86), col, mat_bark, radius_top=0.075, segments=12, bevel=0.008))
+
+    # 8. Four star-fluted stylized Nordic spruce tiers + crisp pointed crown spire (Z=0.92..2.18)
     tiers = [
-        (0.56, 0.08, 0.62, 1.18),
-        (0.44, 0.06, 0.56, 1.56),
-        (0.32, 0.02, 0.48, 1.92),
+        (0.92, 0.44, 0.56, 0.26, 7, 0.0),
+        (1.24, 0.40, 0.46, 0.20, 7, 0.45),
+        (1.52, 0.36, 0.35, 0.14, 6, 0.20),
+        (1.78, 0.38, 0.24, 0.018, 6, 0.65),
     ]
-    for idx, (r1, r2, h, cz) in enumerate(tiers):
-        pine = mesh.make_cone(f"Planter_PineTier_{idx}", radius1=r1, radius2=r2, depth=h, segments=8, collection=col)
-        pine.location = Vector((0.0, 0.0, cz))
-        materials.assign_material(pine, mat_pine)
-        parts.append(pine)
+    for idx, (zb, h, rb, rt, lobes, ph) in enumerate(tiers):
+        parts.append(make_star_spruce_tier(f"SpruceTier_{idx}", zb, h, rb, rt, lobes, ph, col, mat_pine))
 
-        cap = mesh.make_cone(
-            f"Planter_SnowTier_{idx}",
-            radius1=r1 * 0.78,
-            radius2=max(0.015, r2 * 0.85),
-            depth=h * 0.62,
-            segments=8,
-            collection=col,
-        )
-        cap.location = Vector((0.0, 0.0, cz + h * 0.21))
-        materials.assign_material(cap, mat_snow)
-        parts.append(cap)
+    # Fitted snow caps on upper spruce tiers (tucked cleanly over boughs)
+    parts.append(make_spruce_snow_cap("SnowCap_Top", 1.94, 0.25, 0.175, 6, 0.65, col, mat_snow))
+    parts.append(make_spruce_snow_cap("SnowCap_Mid", 1.66, 0.16, 0.285, 6, 0.20, col, mat_snow))
 
-    placement.center_xy(parts)
-    placement.snap_to_ground(parts, z=0.0)
+    merged = join_mesh_objects(parts, "winter_planter")
+    ground_bottom_center([merged], center_xy=True)
 
-    for obj in parts:
-        mesh.apply_transforms(obj, location=False, rotation=True, scale=True)
-        mesh.recalc_normals(obj)
-        mesh.shade_smooth_by_angle(obj, angle_deg=35.0)
-        uv.smart_unwrap(obj)
-
+    out_dir = Path(__file__).resolve().parent / "out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    export.export_glb(out_dir / "winter_planter.glb")
     export.save_blend(out_dir / "asset.blend")
-    export.export_glb(out_dir / "asset.glb")
-    export.write_manifest(out_dir / "manifest.json", {"asset": "winter_planter", "objects": len(parts)})
-
-
-def main() -> int:
-    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", default=str(Path(__file__).resolve().parent / "out"))
-    args = parser.parse_args(argv)
-    build(Path(args.out))
-    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    build()

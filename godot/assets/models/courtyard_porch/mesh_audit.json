@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "courtyard_porch",
-  "timestamp_utc": "2026-12-26T01:55:53Z",
+  "timestamp_utc": "2026-12-26T08:46:38Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -11,16 +11,16 @@
   },
   "metrics": {
     "geometry": {
-      "object_count": 13,
-      "vertices": 104,
-      "edges": 156,
-      "faces": 78,
-      "triangles": 156,
+      "object_count": 1,
+      "vertices": 2148,
+      "edges": 4138,
+      "faces": 2092,
+      "triangles": 4092,
       "face_types": {
-        "quads": 78,
-        "tris": 0,
+        "quads": 2000,
+        "tris": 92,
         "ngons": 0,
-        "quad_ratio": 1.0
+        "quad_ratio": 0.956
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -1.8,
-        -0.8013,
+        -1.81,
+        -0.8361,
         0.0
       ],
       "world_bbox_max_m": [
-        1.8,
-        0.8013,
-        2.7367
+        1.81,
+        0.8361,
+        2.673
       ],
       "dimensions_m": [
-        3.6,
-        1.6025,
-        2.7367
+        3.62,
+        1.6723,
+        2.673
       ],
       "bottom_center_m": [
         0.0,
@@ -66,15 +66,17 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 7,
+      "slot_count": 9,
       "names": [
-        "Porch_BrassHandle",
-        "Porch_Concrete",
-        "Porch_OakDoor",
-        "Porch_RoofIron",
-        "Porch_SnowCanopy",
-        "Porch_WarmLamp",
-        "Porch_WarmPlaster"
+        "Porch_Brass",
+        "Porch_Granite",
+        "Porch_Plaster",
+        "Porch_SlateRoof",
+        "Porch_Snow",
+        "Porch_Timber",
+        "Porch_WalnutDoor",
+        "Porch_WarmWindow",
+        "Porch_WroughtIron"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -92,14 +94,14 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 13,
+      "value": 1,
       "threshold": "> 0"
     },
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 156,
-      "threshold": "<= 1200"
+      "value": 4092,
+      "threshold": "<= 8500"
     },
     {
       "id": "non_manifold_edges",

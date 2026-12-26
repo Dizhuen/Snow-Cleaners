@@ -2,13 +2,13 @@
   "asset": "street_lamp",
   "category": "environment_asset",
   "target_dimensions_m": [
-    0.55,
-    0.55,
+    0.65,
+    0.58,
     3.6
   ],
   "dimension_tolerance_ratio": 0.15,
   "pivot_rule": "bottom_center",
-  "max_tris": 800,
+  "max_tris": 6000,
   "allow_open_shells": false,
   "allow_tiling_uvs": false,
   "require_rig": false,

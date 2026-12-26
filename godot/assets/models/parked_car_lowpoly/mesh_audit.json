@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "parked_car_lowpoly",
-  "timestamp_utc": "2026-12-26T01:54:28Z",
+  "timestamp_utc": "2026-12-26T08:47:22Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -11,16 +11,16 @@
   },
   "metrics": {
     "geometry": {
-      "object_count": 24,
-      "vertices": 352,
-      "edges": 528,
-      "faces": 224,
-      "triangles": 608,
+      "object_count": 1,
+      "vertices": 3904,
+      "edges": 7728,
+      "faces": 3986,
+      "triangles": 7484,
       "face_types": {
-        "quads": 208,
-        "tris": 0,
-        "ngons": 16,
-        "quad_ratio": 0.9286
+        "quads": 3498,
+        "tris": 488,
+        "ngons": 0,
+        "quad_ratio": 0.8776
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -1.45,
-        -0.79,
+        -1.47,
+        -0.805,
         0.0
       ],
       "world_bbox_max_m": [
-        1.45,
-        0.79,
-        1.495
+        1.47,
+        0.805,
+        1.4987
       ],
       "dimensions_m": [
-        2.9,
-        1.58,
-        1.495
+        2.94,
+        1.61,
+        1.4987
       ],
       "bottom_center_m": [
         0.0,
@@ -66,14 +66,15 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 8,
+      "slot_count": 9,
       "names": [
-        "Car_AlloyRim",
-        "Car_DarkTrim",
+        "Car_AmberSignal",
+        "Car_Chrome",
+        "Car_CobaltPaint",
+        "Car_GraphiteTrim",
         "Car_Headlight",
-        "Car_SlateBluePaint",
-        "Car_SnowCap",
-        "Car_Taillight",
+        "Car_Snow",
+        "Car_TaillightRed",
         "Car_TintedGlass",
         "Car_TireRubber"
       ],
@@ -93,14 +94,14 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 24,
+      "value": 1,
       "threshold": "> 0"
     },
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 608,
-      "threshold": "<= 2000"
+      "value": 7484,
+      "threshold": "<= 10000"
     },
     {
       "id": "non_manifold_edges",

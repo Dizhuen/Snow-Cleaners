@@ -1,127 +1,202 @@
-#!/usr/bin/env python3
-"""Snow Cleaners 3D Asset: park_bench (stylized winter wood & cast-iron bench)."""
-
+"""High-craft stylized cast-iron and warm cedar park bench for Snow Cleaners (Blender 5.3.1)."""
 from __future__ import annotations
 
-import argparse
 import math
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Vector
 
-from blender_kit import export, materials, mesh, placement, scene, uv
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "assets_src" / "3d"))
+sys.path.insert(0, str(ROOT / ".blender-studio"))
+
+from blender_kit import export, scene  # type: ignore
+from craft_helpers import (  # type: ignore
+    catmull_rom_sample,
+    finalize_bmesh,
+    ground_bottom_center,
+    join_mesh_objects,
+    make_beveled_box,
+    make_beveled_cylinder,
+    make_pbr_material,
+    make_swept_tube,
+)
 
 
-def build(out_dir: Path) -> None:
-    col = scene.reset_scene(seed=42, collection_name="Asset")
+def make_organic_snow_drift(
+    name: str,
+    x_min: float,
+    x_max: float,
+    y_center: float,
+    y_half: float,
+    z_base: float,
+    thickness: float,
+    col,
+    mat,
+    *,
+    taper_right: bool = False,
+) -> bpy.types.Object:
+    """Organic, asymmetrically tapered sculpted snow drift with rounded pillowed silhouette."""
+    bm = bmesh.new()
+    nx, ny = 22, 8
+    top_grid = []
+    bot_grid = []
+    for ix in range(nx):
+        u = ix / (nx - 1)
+        x = x_min + (x_max - x_min) * u
+        # Smooth organic oval footprint along X
+        oval_x = math.sin(u * math.pi) ** 0.55
+        if taper_right:
+            asym = max(0.15, (1.0 - 0.65 * (u ** 1.15)))
+            y_shift = 0.032 * math.sin(u * math.pi * 2.0)
+        else:
+            asym = 0.85 + 0.15 * math.sin(u * math.pi * 2.5 + 0.5)
+            y_shift = 0.008 * math.sin(u * math.pi * 3.0)
+        local_y_half = max(0.014, y_half * (0.28 + 0.72 * oval_x) * (0.55 + 0.45 * asym))
+        top_row = []
+        bot_row = []
+        for iy in range(ny):
+            v = iy / (ny - 1)
+            y_local = (v - 0.5) * 2.0 * local_y_half
+            dome_y = math.sin(v * math.pi) ** 0.55
+            wave = 0.010 * math.sin(u * math.pi * 3.5 + 0.6) * dome_y
+            h = max(0.005, thickness * oval_x * dome_y * asym + wave * oval_x)
+            y = y_center + y_shift + y_local
+            top_row.append(bm.verts.new(Vector((x, y, z_base + h))))
+            bot_row.append(bm.verts.new(Vector((x, y, z_base - 0.004))))
+        top_grid.append(top_row)
+        bot_grid.append(bot_row)
 
-    mat_wood = materials.make_pbr_material(
-        "Bench_CedarWood",
-        base_color=(0.48, 0.27, 0.14, 1.0),
-        metallic=0.0,
-        roughness=0.66,
-        noise_roughness_var=0.08,
-    )
-    mat_iron = materials.make_pbr_material(
-        "Bench_CastIron",
-        base_color=(0.11, 0.13, 0.16, 1.0),
-        metallic=0.72,
-        roughness=0.46,
-    )
-    mat_snow = materials.make_pbr_material(
-        "Bench_SnowCap",
-        base_color=(0.90, 0.94, 0.98, 1.0),
-        metallic=0.0,
-        roughness=0.82,
-    )
+    for ix in range(nx - 1):
+        for iy in range(ny - 1):
+            bm.faces.new((top_grid[ix][iy], top_grid[ix + 1][iy], top_grid[ix + 1][iy + 1], top_grid[ix][iy + 1]))
+            bm.faces.new((bot_grid[ix][iy], bot_grid[ix][iy + 1], bot_grid[ix + 1][iy + 1], bot_grid[ix + 1][iy]))
+
+    for ix in range(nx - 1):
+        bm.faces.new((bot_grid[ix][0], bot_grid[ix + 1][0], top_grid[ix + 1][0], top_grid[ix][0]))
+        bm.faces.new((top_grid[ix][ny - 1], top_grid[ix + 1][ny - 1], bot_grid[ix + 1][ny - 1], bot_grid[ix][ny - 1]))
+    for iy in range(ny - 1):
+        bm.faces.new((bot_grid[0][iy], top_grid[0][iy], top_grid[0][iy + 1], bot_grid[0][iy + 1]))
+        bm.faces.new((top_grid[nx - 1][iy], bot_grid[nx - 1][iy], bot_grid[nx - 1][iy + 1], top_grid[nx - 1][iy + 1]))
+
+    return finalize_bmesh(name, bm, col, mat, smooth=True)
+
+
+def build() -> None:
+    scene.reset_scene()
+    col = bpy.context.scene.collection
+
+    mat_iron = make_pbr_material("Bench_CastIron", (0.075, 0.085, 0.100), metallic=0.82, roughness=0.38)
+    mat_cedar_a = make_pbr_material("Bench_CedarWarm", (0.52, 0.26, 0.105), roughness=0.48)
+    mat_cedar_b = make_pbr_material("Bench_CedarDeep", (0.41, 0.195, 0.075), roughness=0.54)
+    mat_bronze = make_pbr_material("Bench_BronzeBolt", (0.80, 0.60, 0.20), metallic=0.90, roughness=0.24)
+    mat_snow = make_pbr_material("Bench_Snow", (0.89, 0.94, 0.99), roughness=0.58, coat_weight=0.14)
 
     parts: list[bpy.types.Object] = []
 
-    # 1. Left & right cast-iron frames
-    for side, sx in (("L", -1.0), ("R", 1.0)):
-        lx = sx * 0.78
-        leg_f = mesh.make_box(f"Bench_LegFront_{side}", (0.065, 0.065, 0.44), col)
-        leg_f.location = Vector((lx, -0.22, 0.22))
-        materials.assign_material(leg_f, mat_iron)
-        parts.append(leg_f)
+    # Bench faces -Y (front = -Y, backrest = +Y)
+    # 1. Heavy dark graphite cast-iron side frames positioned OUTSIDE slat ends (+/-0.865 m -> zero slat clipping)
+    for side_idx, sx in enumerate((-0.865, 0.865)):
+        # Front curved leg
+        front_leg = catmull_rom_sample([
+            (sx, -0.29, 0.02),
+            (sx, -0.26, 0.20),
+            (sx, -0.24, 0.41),
+            (sx, -0.24, 0.58),
+        ], samples_per_seg=4)
+        parts.append(make_swept_tube(f"FrontLeg_{side_idx}", front_leg, 0.028, col, mat_iron, segments=12))
 
-        leg_b = mesh.make_box(f"Bench_LegBack_{side}", (0.065, 0.065, 0.44), col)
-        leg_b.location = Vector((lx, 0.20, 0.22))
-        materials.assign_material(leg_b, mat_iron)
-        parts.append(leg_b)
+        # Back curved leg rising into backrest spine
+        back_leg = catmull_rom_sample([
+            (sx, 0.26, 0.02),
+            (sx, 0.21, 0.22),
+            (sx, 0.19, 0.42),
+            (sx, 0.25, 0.65),
+            (sx, 0.30, 0.82),
+        ], samples_per_seg=4)
+        parts.append(make_swept_tube(f"BackLeg_{side_idx}", back_leg, 0.028, col, mat_iron, segments=12))
 
-        rail = mesh.make_box(f"Bench_SideRail_{side}", (0.055, 0.50, 0.06), col)
-        rail.location = Vector((lx, -0.01, 0.41))
-        materials.assign_material(rail, mat_iron)
-        parts.append(rail)
+        # Horizontal seat support rail
+        seat_rail = catmull_rom_sample([
+            (sx, -0.28, 0.39),
+            (sx, -0.05, 0.40),
+            (sx, 0.20, 0.41),
+        ], samples_per_seg=3)
+        parts.append(make_swept_tube(f"SeatRail_{side_idx}", seat_rail, 0.026, col, mat_iron, segments=12))
 
-        arm_post = mesh.make_box(f"Bench_ArmPost_{side}", (0.048, 0.048, 0.20), col)
-        arm_post.location = Vector((lx, -0.21, 0.52))
-        materials.assign_material(arm_post, mat_iron)
-        parts.append(arm_post)
+        # Scrolled armrest loop outside slats with decorative front curl
+        armrest = catmull_rom_sample([
+            (sx, -0.24, 0.54),
+            (sx, -0.29, 0.59),
+            (sx, -0.21, 0.625),
+            (sx, 0.02, 0.615),
+            (sx, 0.22, 0.59),
+        ], samples_per_seg=4)
+        parts.append(make_swept_tube(f"Armrest_{side_idx}", armrest, 0.024, col, mat_iron, segments=12))
 
-        arm_rest = mesh.make_box(f"Bench_ArmRest_{side}", (0.062, 0.46, 0.042), col)
-        arm_rest.location = Vector((lx, -0.01, 0.61))
-        materials.assign_material(arm_rest, mat_iron)
-        parts.append(arm_rest)
+        # Forged integrated S-scroll brace connecting front leg -> seat rail -> back leg
+        scroll_a = catmull_rom_sample([
+            (sx, -0.26, 0.20),
+            (sx, -0.15, 0.25),
+            (sx, -0.05, 0.37),
+            (sx, 0.06, 0.27),
+            (sx, 0.21, 0.22),
+        ], samples_per_seg=4)
+        parts.append(make_swept_tube(f"ForgedScroll_{side_idx}", scroll_a, 0.017, col, mat_iron, segments=10))
 
-        back_strut = mesh.make_box(f"Bench_BackStrut_{side}", (0.052, 0.055, 0.45), col)
-        back_strut.location = Vector((lx, 0.24, 0.63))
-        back_strut.rotation_euler = Euler((math.radians(-14.0), 0.0, 0.0), "XYZ")
-        materials.assign_material(back_strut, mat_iron)
-        parts.append(back_strut)
+        # Lower decorative cast-iron arch connecting the two legs cleanly
+        lower_arch = catmull_rom_sample([
+            (sx, -0.27, 0.14),
+            (sx, -0.03, 0.20),
+            (sx, 0.22, 0.14),
+        ], samples_per_seg=4)
+        parts.append(make_swept_tube(f"LowerArch_{side_idx}", lower_arch, 0.016, col, mat_iron, segments=10))
 
-    # Lower cross tie bar
-    tie = mesh.make_box("Bench_CrossTie", (1.50, 0.045, 0.045), col)
-    tie.location = Vector((0.0, 0.20, 0.20))
-    materials.assign_material(tie, mat_iron)
-    parts.append(tie)
+        # Ground foot pads at Z=0.0..0.035
+        parts.append(make_beveled_box(f"FootFront_{side_idx}", (0.09, 0.11, 0.035), (sx, -0.29, 0.018), col, mat_iron, bevel=0.008))
+        parts.append(make_beveled_box(f"FootBack_{side_idx}", (0.09, 0.11, 0.035), (sx, 0.26, 0.018), col, mat_iron, bevel=0.008))
 
-    # 2. Three wooden seat slats
-    for idx, sy in enumerate((-0.18, -0.02, 0.14)):
-        slat = mesh.make_box(f"Bench_SeatSlat_{idx}", (1.85, 0.125, 0.042), col)
-        slat.location = Vector((0.0, sy, 0.455))
-        materials.assign_material(slat, mat_wood)
-        parts.append(slat)
+    # Solid structural horizontal tie-bar connecting the two back legs directly (physically joined at +/-0.865)
+    parts.append(make_swept_tube("RearTieBar", [(-0.865, 0.21, 0.22), (0.865, 0.21, 0.22)], 0.016, col, mat_iron, segments=10))
+    # Central under-seat iron strap bolted flush against seat slats and rear tie-bar
+    parts.append(make_beveled_box("CenterUnderStrap", (0.045, 0.44, 0.028), (0.0, -0.03, 0.402), col, mat_iron, bevel=0.006))
+    parts.append(make_swept_tube("CenterBackBrace", [(0.0, 0.17, 0.402), (0.0, 0.21, 0.22)], 0.015, col, mat_iron, segments=10))
 
-    # 3. Two angled backrest wooden slats
-    for idx, (by, bz) in enumerate(((0.225, 0.61), (0.265, 0.77))):
-        slat = mesh.make_box(f"Bench_BackSlat_{idx}", (1.85, 0.040, 0.125), col)
-        slat.location = Vector((0.0, by, bz))
-        slat.rotation_euler = Euler((math.radians(-14.0), 0.0, 0.0), "XYZ")
-        materials.assign_material(slat, mat_wood)
-        parts.append(slat)
+    # 2. Four warm alternating cedar seat slats (width 1.66 m -> +/-0.83 m, clear of +/-0.865 frames)
+    seat_y = [-0.215, -0.095, 0.025, 0.145]
+    for i, sy in enumerate(seat_y):
+        mat_s = mat_cedar_a if i % 2 == 0 else mat_cedar_b
+        parts.append(make_beveled_box(f"SeatSlat_{i}", (1.66, 0.098, 0.034), (0.0, sy, 0.432), col, mat_s, bevel=0.010, segments=2))
+        for bx in (-0.77, 0.77):
+            parts.append(make_beveled_cylinder(f"SeatBolt_{i}_{bx}", 0.015, 0.012, (bx, sy, 0.452), col, mat_bronze, segments=10, bevel=0.003))
 
-    # 4. Subtle snow cap resting on top backrest slat
-    snow_cap = mesh.make_box("Bench_SnowCap", (1.76, 0.085, 0.048), col)
-    snow_cap.location = Vector((0.0, 0.282, 0.845))
-    materials.assign_material(snow_cap, mat_snow)
-    parts.append(snow_cap)
+    # 3. Three warm alternating cedar backrest slats angled comfortably toward -Y
+    back_specs = [
+        (0.215, 0.545),
+        (0.245, 0.665),
+        (0.275, 0.785),
+    ]
+    for i, (by, bz) in enumerate(back_specs):
+        mat_s = mat_cedar_b if i % 2 == 0 else mat_cedar_a
+        parts.append(make_beveled_box(f"BackSlat_{i}", (1.66, 0.034, 0.098), (0.0, by, bz), col, mat_s, bevel=0.010, segments=2, rotation=(math.radians(-14.0), 0.0, 0.0)))
+        for bx in (-0.77, 0.77):
+            parts.append(make_beveled_cylinder(f"BackBolt_{i}_{bx}", 0.015, 0.012, (bx, by - 0.020, bz), col, mat_bronze, segments=10, bevel=0.003, rotation=(math.radians(76.0), 0.0, 0.0)))
 
-    placement.center_xy(parts)
-    placement.snap_to_ground(parts, z=0.0)
+    # 4. Organic, asymmetrically tapered sculpted snow drifts with rounded edges
+    parts.append(make_organic_snow_drift("BackCrestSnow", -0.78, 0.78, 0.285, 0.045, 0.832, 0.044, col, mat_snow, taper_right=False))
+    parts.append(make_organic_snow_drift("SeatCreaseSnow", -0.74, 0.36, 0.095, 0.115, 0.449, 0.048, col, mat_snow, taper_right=True))
 
-    for obj in parts:
-        mesh.apply_transforms(obj, location=False, rotation=True, scale=True)
-        mesh.recalc_normals(obj)
-        mesh.shade_smooth_by_angle(obj, angle_deg=35.0)
-        uv.smart_unwrap(obj)
+    merged = join_mesh_objects(parts, "park_bench")
+    ground_bottom_center([merged], center_xy=True)
 
+    out_dir = Path(__file__).resolve().parent / "out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    export.export_glb(out_dir / "park_bench.glb")
     export.save_blend(out_dir / "asset.blend")
-    export.export_glb(out_dir / "asset.glb")
-    export.write_manifest(out_dir / "manifest.json", {"asset": "park_bench", "objects": len(parts)})
-
-
-def main() -> int:
-    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", default=str(Path(__file__).resolve().parent / "out"))
-    args = parser.parse_args(argv)
-    build(Path(args.out))
-    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    build()

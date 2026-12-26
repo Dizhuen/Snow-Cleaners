@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "winter_planter",
-  "timestamp_utc": "2026-12-26T01:55:08Z",
+  "timestamp_utc": "2026-12-26T08:41:25Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -11,16 +11,16 @@
   },
   "metrics": {
     "geometry": {
-      "object_count": 11,
-      "vertices": 148,
-      "edges": 222,
-      "faces": 96,
-      "triangles": 252,
+      "object_count": 1,
+      "vertices": 1534,
+      "edges": 3146,
+      "faces": 1658,
+      "triangles": 2976,
       "face_types": {
-        "quads": 82,
-        "tris": 0,
-        "ngons": 14,
-        "quad_ratio": 0.8542
+        "quads": 1318,
+        "tris": 340,
+        "ngons": 0,
+        "quad_ratio": 0.7949
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.65,
-        -0.65,
+        -0.6747,
+        -0.6661,
         0.0
       ],
       "world_bbox_max_m": [
-        0.65,
-        0.65,
-        2.1696
+        0.6747,
+        0.6661,
+        2.19
       ],
       "dimensions_m": [
-        1.3,
-        1.3,
-        2.1696
+        1.3494,
+        1.3321,
+        2.19
       ],
       "bottom_center_m": [
         0.0,
@@ -66,13 +66,14 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 5,
+      "slot_count": 6,
       "names": [
-        "Planter_ConcreteStone",
-        "Planter_SnowCap",
-        "Planter_SprucePine",
-        "Planter_StoneRim",
-        "Planter_TreeBark"
+        "Planter_Bark",
+        "Planter_Bronze",
+        "Planter_Granite",
+        "Planter_Limestone",
+        "Planter_NordicPine",
+        "Planter_Snow"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -90,14 +91,14 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 11,
+      "value": 1,
       "threshold": "> 0"
     },
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 252,
-      "threshold": "<= 1200"
+      "value": 2976,
+      "threshold": "<= 6500"
     },
     {
       "id": "non_manifold_edges",

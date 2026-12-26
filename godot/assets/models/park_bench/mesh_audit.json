@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "park_bench",
-  "timestamp_utc": "2026-12-26T01:52:28Z",
+  "timestamp_utc": "2026-12-26T08:46:00Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -11,16 +11,16 @@
   },
   "metrics": {
     "geometry": {
-      "object_count": 19,
-      "vertices": 152,
-      "edges": 228,
-      "faces": 114,
-      "triangles": 228,
+      "object_count": 1,
+      "vertices": 3784,
+      "edges": 7640,
+      "faces": 3940,
+      "triangles": 7400,
       "face_types": {
-        "quads": 114,
-        "tris": 0,
+        "quads": 3460,
+        "tris": 480,
         "ngons": 0,
-        "quad_ratio": 1.0
+        "quad_ratio": 0.8782
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.925,
-        -0.2923,
+        -0.91,
+        -0.3371,
         0.0
       ],
       "world_bbox_max_m": [
-        0.925,
-        0.2923,
-        0.869
+        0.91,
+        0.3371,
+        0.8715
       ],
       "dimensions_m": [
-        1.85,
-        0.5845,
-        0.869
+        1.82,
+        0.6743,
+        0.8715
       ],
       "bottom_center_m": [
         0.0,
@@ -66,11 +66,13 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 3,
+      "slot_count": 5,
       "names": [
+        "Bench_BronzeBolt",
         "Bench_CastIron",
-        "Bench_CedarWood",
-        "Bench_SnowCap"
+        "Bench_CedarDeep",
+        "Bench_CedarWarm",
+        "Bench_Snow"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -88,14 +90,14 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 19,
+      "value": 1,
       "threshold": "> 0"
     },
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 228,
-      "threshold": "<= 900"
+      "value": 7400,
+      "threshold": "<= 8500"
     },
     {
       "id": "non_manifold_edges",

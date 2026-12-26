@@ -140,7 +140,9 @@ def cmd_inspect(args: argparse.Namespace) -> int:
 def cmd_import_godot(args: argparse.Namespace) -> int:
     asset_dir = ASSETS_SRC_DIR / args.slug
     out_dir = asset_dir / "out"
-    glb_src = out_dir / "asset.glb"
+    glb_src = out_dir / f"{args.slug}.glb"
+    if not glb_src.is_file():
+        glb_src = out_dir / "asset.glb"
     audit_src = out_dir / "mesh_audit.json"
 
     if not glb_src.is_file():

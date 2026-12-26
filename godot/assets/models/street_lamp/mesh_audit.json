@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "street_lamp",
-  "timestamp_utc": "2026-12-26T01:53:14Z",
+  "timestamp_utc": "2026-12-26T08:40:51Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -11,16 +11,16 @@
   },
   "metrics": {
     "geometry": {
-      "object_count": 15,
-      "vertices": 280,
-      "edges": 462,
-      "faces": 212,
-      "triangles": 500,
+      "object_count": 1,
+      "vertices": 2034,
+      "edges": 4234,
+      "faces": 2254,
+      "triangles": 3960,
       "face_types": {
-        "quads": 172,
-        "tris": 20,
-        "ngons": 20,
-        "quad_ratio": 0.8113
+        "quads": 1706,
+        "tris": 548,
+        "ngons": 0,
+        "quad_ratio": 0.7569
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.28,
-        -0.28,
+        -0.339,
+        -0.2832,
         0.0
       ],
       "world_bbox_max_m": [
-        0.28,
-        0.28,
-        3.617
+        0.339,
+        0.2832,
+        3.601
       ],
       "dimensions_m": [
-        0.56,
-        0.56,
-        3.617
+        0.678,
+        0.5664,
+        3.601
       ],
       "bottom_center_m": [
         0.0,
@@ -66,11 +66,13 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 3,
+      "slot_count": 5,
       "names": [
+        "Lamp_Brass",
         "Lamp_CastIron",
-        "Lamp_SnowCap",
-        "Lamp_WarmGlow"
+        "Lamp_IronDark",
+        "Lamp_Snow",
+        "Lamp_WarmGlass"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -88,14 +90,14 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 15,
+      "value": 1,
       "threshold": "> 0"
     },
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 500,
-      "threshold": "<= 800"
+      "value": 3960,
+      "threshold": "<= 6000"
     },
     {
       "id": "non_manifold_edges",
