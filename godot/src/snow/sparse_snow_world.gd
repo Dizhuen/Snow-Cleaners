@@ -5,7 +5,7 @@ extends RefCounted
 ## - Three chunk states:
 ##     STATE_PRISTINE (0): 0 bytes allocated in RAM / disk (synthesized deterministically on demand).
 ##     STATE_MODIFIED (1): quantized uint8 PackedByteArray layers (heights, crust, slush, berms = 4 B/cell = 16 KB/chunk).
-##     STATE_CLEARED  (2): arrays freed; only marker stored (5 bytes on disk in SCV2).
+##     STATE_CLEARED  (2): arrays freed; only marker + cleared timestamp stored (5 bytes on disk in SCV2).
 ## - Supports multi-layer snow (loose, crust/ice, slush, lateral plow berms), heat melt zones,
 ##   lazy blizzard regrowth catch-up, and direct SaveManager v2 ZSTD delta export/import.
 
@@ -24,9 +24,10 @@ const MAX_BERM_HEIGHT_M: float = 0.32
 const AUTO_FINISH_U8: int = 20 # ~0.08 normalized height
 
 var world_seed: int = 20261226
-var _chunk_states: Dictionary = {}   # Vector2i -> int (STATE_MODIFIED or STATE_CLEARED)
-var _chunk_data: Dictionary = {}     # Vector2i -> Dictionary {heights, crust, slush, berms, remaining, last_tick}
-var _dirty_chunks: Dictionary = {}   # Vector2i -> bool (needs GPU upload)
+var _chunk_states: Dictionary = {}       # Vector2i -> int (STATE_MODIFIED or STATE_CLEARED)
+var _chunk_data: Dictionary = {}         # Vector2i -> Dictionary {heights, crust, slush, berms, remaining, last_tick}
+var _cleared_timestamps: Dictionary = {} # Vector2i -> float (timestamp when compacted to STATE_CLEARED)
+var _dirty_chunks: Dictionary = {}       # Vector2i -> bool (needs GPU upload)
 
 
 static func world_to_chunk_coord(world_pos: Vector3) -> Vector2i:
@@ -94,11 +95,14 @@ func _ensure_modified_chunk(coord: Vector2i, now_sec: float = 0.0) -> Dictionary
 	berms.resize(CELLS_PER_CHUNK)
 
 	var remaining: int = 0
+	var prev_tick: float = now_sec
 	if state == STATE_CLEARED:
 		heights.fill(0)
 		crust.fill(0)
 		slush.fill(0)
 		berms.fill(0)
+		prev_tick = float(_cleared_timestamps.get(coord, now_sec))
+		_cleared_timestamps.erase(coord)
 	else:
 		# Deterministic pristine synthesis from chunk coordinate & district crust profile
 		var center := Vector3((float(coord.x) + 0.5) * CHUNK_SIZE_M, 0.0, (float(coord.y) + 0.5) * CHUNK_SIZE_M)
@@ -121,7 +125,7 @@ func _ensure_modified_chunk(coord: Vector2i, now_sec: float = 0.0) -> Dictionary
 		"slush": slush,
 		"berms": berms,
 		"remaining": remaining,
-		"last_tick": now_sec,
+		"last_tick": prev_tick,
 	}
 	_chunk_data[coord] = rec
 	_chunk_states[coord] = STATE_MODIFIED
@@ -150,7 +154,8 @@ func _try_compact_if_cleared(coord: Vector2i) -> void:
 	for i in range(CELLS_PER_CHUNK):
 		if berms[i] > 0:
 			return
-	# Fully cleared: free 16 KB arrays and store only STATE_CLEARED marker
+	# Fully cleared: free 16 KB arrays and store only STATE_CLEARED marker + timestamp
+	_cleared_timestamps[coord] = float(rec.get("last_tick", 0.0))
 	_chunk_data.erase(coord)
 	_chunk_states[coord] = STATE_CLEARED
 	_dirty_chunks[coord] = true
@@ -189,6 +194,7 @@ func work_radius(
 			if get_chunk_state(c_coord) == STATE_CLEARED:
 				continue
 			var rec: Dictionary = _ensure_modified_chunk(c_coord, now_sec)
+			rec["last_tick"] = now_sec
 			var idx: int = int(loc["idx"])
 			var heights: PackedByteArray = rec["heights"]
 			var crust: PackedByteArray = rec["crust"]
@@ -205,7 +211,6 @@ func work_radius(
 					continue
 				crust[idx] = 0
 				crust_broken += 1
-				# Breaking crust yields extra loose snow
 				h_u8 = mini(255, h_u8 + int(float(cr_u8) * 0.5))
 				heights[idx] = h_u8
 
@@ -268,6 +273,7 @@ func apply_heat_source(world_pos: Vector3, radius_m: float, melt_strength: float
 			if get_chunk_state(c_coord) == STATE_CLEARED:
 				continue
 			var rec: Dictionary = _ensure_modified_chunk(c_coord, now_sec)
+			rec["last_tick"] = now_sec
 			var idx: int = int(loc["idx"])
 			var heights: PackedByteArray = rec["heights"]
 			var crust: PackedByteArray = rec["crust"]
@@ -385,6 +391,7 @@ func export_deltas_for_save_v2() -> Dictionary:
 func import_deltas_from_save_v2(deltas: Dictionary, now_sec: float = 0.0) -> void:
 	_chunk_states.clear()
 	_chunk_data.clear()
+	_cleared_timestamps.clear()
 	_dirty_chunks.clear()
 	for k in deltas.keys():
 		if not (k is Vector2i):
@@ -394,6 +401,7 @@ func import_deltas_from_save_v2(deltas: Dictionary, now_sec: float = 0.0) -> voi
 		var st: int = int(rec_in.get("state", 0))
 		if st == SaveManager.CHUNK_FLAG_CLEARED:
 			_chunk_states[coord] = STATE_CLEARED
+			_cleared_timestamps[coord] = now_sec
 			_dirty_chunks[coord] = true
 		elif st == SaveManager.CHUNK_FLAG_MODIFIED:
 			var packed: PackedByteArray = rec_in.get("data", PackedByteArray())
