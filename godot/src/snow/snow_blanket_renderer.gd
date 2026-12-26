@@ -8,8 +8,8 @@ extends Node3D
 
 const SHADER_PATH: String = "res://src/snow/snow_blanket.gdshader"
 const CHUNK_CELLS: int = SnowGridData.CHUNK_SIZE_CELLS
-const MESH_SUBDIV_HI: int = 24
-const MESH_SUBDIV_LOD: int = 10
+const MESH_SUBDIV_HI: int = 48
+const MESH_SUBDIV_LOD: int = 20
 
 
 class SnowChunk extends RefCounted:

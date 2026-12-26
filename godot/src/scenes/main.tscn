@@ -1,11 +1,10 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://src/scenes/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://src/world/winter_lookdev.gd" id="2_lookdev"]
 [ext_resource type="PackedScene" path="res://assets/models/winter_world/winter_world.glb" id="3_world"]
 [ext_resource type="PackedScene" path="res://src/player/player.tscn" id="4_player"]
-[ext_resource type="PackedScene" path="res://assets/models/unload_station/unload_station.glb" id="5_hearth"]
-[ext_resource type="PackedScene" path="res://src/ui/game_hud.tscn" id="6_hud"]
+[ext_resource type="PackedScene" path="res://src/ui/game_hud.tscn" id="5_hud"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_winter"]
 sky_top_color = Color(0.478431, 0.666667, 0.909804, 1)
@@ -52,10 +51,7 @@ script = ExtResource("2_lookdev")
 
 [node name="WinterWorld" parent="." instance=ExtResource("3_world")]
 
-[node name="UnloadStationVisual" parent="." instance=ExtResource("5_hearth")]
-transform = Transform3D(0.906308, 0, -0.422618, 0, 1, 0, 0.422618, 0, 0.906308, -6.2, 0, 2.2)
-
 [node name="Player" parent="." instance=ExtResource("4_player")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.25, 0.05, 1.75)
 
-[node name="GameHUD" parent="." instance=ExtResource("6_hud")]
+[node name="GameHUD" parent="." instance=ExtResource("5_hud")]
