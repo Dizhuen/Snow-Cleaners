@@ -302,6 +302,42 @@ func apply_heat_source(world_pos: Vector3, radius_m: float, melt_strength: float
 	return melted_cells
 
 
+## Deposits fresh loose snow in a circle (e.g. roof avalanches in D0b/D1).
+## Automatically uncompacts STATE_CLEARED chunks and returns count of cells that gained snow.
+func deposit_snow_circle(world_pos: Vector3, radius_m: float, add_amount_norm: float, now_sec: float = 0.0) -> int:
+	var add_u8: int = clampi(int(round(add_amount_norm * 255.0)), 1, 235)
+	var r_cells: int = int(ceil(radius_m / CELL_SIZE_M))
+	var center_cell: Vector2i = world_to_cell_global(world_pos)
+	var r_sq: float = radius_m * radius_m
+	var added_cells: int = 0
+
+	for dz in range(-r_cells, r_cells + 1):
+		for dx in range(-r_cells, r_cells + 1):
+			var gx: int = center_cell.x + dx
+			var gz: int = center_cell.y + dz
+			var cx_m: float = (float(gx) + 0.5) * CELL_SIZE_M
+			var cz_m: float = (float(gz) + 0.5) * CELL_SIZE_M
+			var dist_sq: float = (cx_m - world_pos.x) * (cx_m - world_pos.x) + (cz_m - world_pos.z) * (cz_m - world_pos.z)
+			if dist_sq > r_sq:
+				continue
+			var loc: Dictionary = cell_global_to_chunk_and_local(gx, gz)
+			var c_coord: Vector2i = loc["chunk"]
+			var rec: Dictionary = _ensure_modified_chunk(c_coord, now_sec)
+			rec["last_tick"] = now_sec
+			var idx: int = int(loc["idx"])
+			var heights: PackedByteArray = rec["heights"]
+			var prev: int = heights[idx]
+			var falloff: float = clampf(1.0 - sqrt(dist_sq) / maxf(radius_m, 0.05) * 0.45, 0.35, 1.0)
+			var nxt: int = mini(245, prev + maxi(1, int(round(float(add_u8) * falloff))))
+			if nxt > prev:
+				heights[idx] = nxt
+				if prev == 0:
+					rec["remaining"] = int(rec["remaining"]) + 1
+				added_cells += 1
+				_mark_dirty_with_border(c_coord, int(loc["lx"]), int(loc["lz"]))
+	return added_cells
+
+
 ## Lazy blizzard regrowth catch-up when a chunk becomes active again.
 func apply_lazy_blizzard_regrowth(coord: Vector2i, now_sec: float, rate_per_sec: float, storm_intensity: float, max_regrowth_u8: int = 96) -> int:
 	var state: int = get_chunk_state(coord)
