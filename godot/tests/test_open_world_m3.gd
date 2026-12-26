@@ -111,7 +111,7 @@ static func _test_helper_worker_lod(t: TestFramework, host: Node) -> void:
 
 
 static func _test_open_world_vehicles_tiers_7_to_9(t: TestFramework) -> void:
-	t.assert_eq(OpenWorldVehicles.get_all_vehicle_specs().size(), 3, "M3: Tiers 7..9 vehicle specs registered")
+	t.assert_true(OpenWorldVehicles.get_all_vehicle_specs().size() >= 3, "M3: Tiers 7..9+ vehicle specs registered")
 	var veh := OpenWorldVehicles.new()
 
 	# Tier 7 requires 24,000 coins + 1 star

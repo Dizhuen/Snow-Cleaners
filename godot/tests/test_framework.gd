@@ -15,6 +15,14 @@ func assert_true(condition: bool, message: String) -> void:
 		failures.append("FAIL [assert_true]: %s" % message)
 
 
+func assert_false(condition: bool, message: String) -> void:
+	if not condition:
+		passed += 1
+	else:
+		failed += 1
+		failures.append("FAIL [assert_false]: %s" % message)
+
+
 func assert_eq(actual: Variant, expected: Variant, message: String) -> void:
 	if actual == expected:
 		passed += 1
