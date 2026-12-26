@@ -4,7 +4,7 @@ extends Node3D
 
 const LOOSE_COLOR := Color(0.97, 0.99, 1.0, 1.0)
 const CRUST_COLOR := Color(0.58, 0.82, 0.99, 1.0)
-const HIDDEN_TRANSFORM := Transform3D(Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)), Vector3(0.0, -50.0, 0.0))
+var _hidden_transform: Transform3D = Transform3D(Basis.from_scale(Vector3(0.0001, 0.0001, 0.0001)), Vector3(0.0, -50.0, 0.0))
 
 @export var pool_size: int = 64
 @export var gravity: float = 8.5
@@ -55,7 +55,7 @@ func _ready() -> void:
 
 	for i in range(pool_size):
 		_active[i] = 0
-		_mm.set_instance_transform(i, HIDDEN_TRANSFORM)
+		_mm.set_instance_transform(i, _hidden_transform)
 		_mm.set_instance_color(i, LOOSE_COLOR)
 
 
@@ -106,7 +106,7 @@ func _physics_process(delta: float) -> void:
 		if age >= lifetime_sec:
 			_active[i] = 0
 			_active_count -= 1
-			_mm.set_instance_transform(i, HIDDEN_TRANSFORM)
+			_mm.set_instance_transform(i, _hidden_transform)
 		else:
 			_ages[i] = age
 			var vel: Vector3 = _velocities[i]
