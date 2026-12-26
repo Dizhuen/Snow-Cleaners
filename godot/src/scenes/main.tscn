@@ -1,60 +1,61 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://src/scenes/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://src/world/winter_lookdev.gd" id="2_lookdev"]
+[ext_resource type="PackedScene" path="res://assets/models/winter_world/winter_world.glb" id="3_world"]
+[ext_resource type="PackedScene" path="res://src/player/player.tscn" id="4_player"]
+[ext_resource type="PackedScene" path="res://assets/models/unload_station/unload_station.glb" id="5_hearth"]
+[ext_resource type="PackedScene" path="res://src/ui/game_hud.tscn" id="6_hud"]
 
-[node name="Main" type="Control"]
-layout_mode = 3
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_winter"]
+sky_top_color = Color(0.478431, 0.666667, 0.909804, 1)
+sky_horizon_color = Color(0.768627, 0.862745, 0.960784, 1)
+ground_bottom_color = Color(0.556863, 0.682353, 0.878431, 1)
+ground_horizon_color = Color(0.768627, 0.862745, 0.960784, 1)
+
+[sub_resource type="Sky" id="Sky_winter"]
+sky_material = SubResource("ProceduralSkyMaterial_winter")
+
+[sub_resource type="Environment" id="Environment_winter"]
+background_mode = 2
+sky = SubResource("Sky_winter")
+ambient_light_source = 2
+ambient_light_color = Color(0.564706, 0.729412, 0.941176, 1)
+ambient_light_energy = 0.62
+tonemap_mode = 2
+tonemap_exposure = 1.0
+fog_enabled = true
+fog_mode = 1
+fog_light_color = Color(0.768627, 0.862745, 0.960784, 1)
+fog_density = 0.55
+fog_depth_curve = 1.35
+fog_depth_begin = 26.0
+fog_depth_end = 165.0
+
+[node name="Main" type="Node3D"]
 script = ExtResource("1_main")
 
-[node name="Background" type="ColorRect" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-color = Color(0.086, 0.114, 0.165, 1)
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_winter")
 
-[node name="CenterContainer" type="CenterContainer" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+[node name="SunKey" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.766044, -0.446593, 0.462311, 0, 0.71934, 0.694658, -0.642788, -0.532139, 0.551046, 0, 28, 0)
+light_color = Color(1, 0.956863, 0.878431, 1)
+light_energy = 1.35
+shadow_enabled = true
+shadow_bias = 0.04
+directional_shadow_mode = 0
+directional_shadow_max_distance = 48.0
 
-[node name="Panel" type="PanelContainer" parent="CenterContainer"]
-custom_minimum_size = Vector2(540, 200)
-layout_mode = 2
+[node name="WinterLookdev" type="Node" parent="."]
+script = ExtResource("2_lookdev")
 
-[node name="MarginContainer" type="MarginContainer" parent="CenterContainer/Panel"]
-layout_mode = 2
-theme_override_constants/margin_left = 28
-theme_override_constants/margin_top = 24
-theme_override_constants/margin_right = 28
-theme_override_constants/margin_bottom = 24
+[node name="WinterWorld" parent="." instance=ExtResource("3_world")]
 
-[node name="VBox" type="VBoxContainer" parent="CenterContainer/Panel/MarginContainer"]
-layout_mode = 2
-theme_override_constants/separation = 12
+[node name="UnloadStationVisual" parent="." instance=ExtResource("5_hearth")]
+transform = Transform3D(0.906308, 0, -0.422618, 0, 1, 0, 0.422618, 0, 0.906308, -6.2, 0, 2.2)
 
-[node name="TitleLabel" type="Label" parent="CenterContainer/Panel/MarginContainer/VBox"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 28
-text = "Snow Cleaners"
-horizontal_alignment = 1
+[node name="Player" parent="." instance=ExtResource("4_player")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.25, 0.05, 1.75)
 
-[node name="StatusLabel" type="Label" parent="CenterContainer/Panel/MarginContainer/VBox"]
-layout_mode = 2
-text = "Initializing Godot 4.8..."
-horizontal_alignment = 1
-
-[node name="MetricsLabel" type="Label" parent="CenterContainer/Panel/MarginContainer/VBox"]
-layout_mode = 2
-text = "FPS: --  |  Nodes: --  |  Static RAM: -- MB"
-horizontal_alignment = 1
+[node name="GameHUD" parent="." instance=ExtResource("6_hud")]
