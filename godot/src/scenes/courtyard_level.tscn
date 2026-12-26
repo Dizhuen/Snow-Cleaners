@@ -1,4 +1,4 @@
-[gd_scene load_steps=41 format=3]
+[gd_scene load_steps=30 format=3]
 
 [ext_resource type="Script" path="res://src/scenes/level_controller.gd" id="1_lc"]
 [ext_resource type="Resource" path="res://src/snow/snow_config.tres" id="2_sc"]
@@ -10,6 +10,11 @@
 [ext_resource type="Script" path="res://src/snow/last_five_highlighter.gd" id="8_lfh"]
 [ext_resource type="PackedScene" path="res://src/player/player.tscn" id="9_pl"]
 [ext_resource type="PackedScene" path="res://src/ui/game_hud.tscn" id="10_hud"]
+[ext_resource type="PackedScene" path="res://assets/models/courtyard_porch/courtyard_porch.glb" id="11_porch"]
+[ext_resource type="PackedScene" path="res://assets/models/park_bench/park_bench.glb" id="12_bench"]
+[ext_resource type="PackedScene" path="res://assets/models/street_lamp/street_lamp.glb" id="13_lamp"]
+[ext_resource type="PackedScene" path="res://assets/models/parked_car_lowpoly/parked_car_lowpoly.glb" id="14_car"]
+[ext_resource type="PackedScene" path="res://assets/models/winter_planter/winter_planter.glb" id="15_planter"]
 
 [sub_resource type="Resource" id="LocConfig_courtyard"]
 script = ExtResource("4_lcfg")
@@ -74,69 +79,12 @@ roughness = 0.85
 [sub_resource type="BoxMesh" id="Mesh_stripe"]
 size = Vector3(0.14, 0.015, 3.2)
 
-[sub_resource type="StandardMaterial3D" id="Mat_wood"]
-albedo_color = Color(0.48, 0.31, 0.19, 1)
-roughness = 0.88
-
-[sub_resource type="StandardMaterial3D" id="Mat_iron"]
-albedo_color = Color(0.16, 0.18, 0.22, 1)
-roughness = 0.72
-metallic = 0.35
-
-[sub_resource type="StandardMaterial3D" id="Mat_lamp_glow"]
-albedo_color = Color(1, 0.9, 0.65, 1)
-emission_enabled = true
-emission = Color(1, 0.82, 0.45, 1)
-emission_energy_multiplier = 1.6
-
-[sub_resource type="StandardMaterial3D" id="Mat_car_body"]
-albedo_color = Color(0.24, 0.39, 0.56, 1)
-roughness = 0.48
-metallic = 0.2
-
-[sub_resource type="StandardMaterial3D" id="Mat_car_glass"]
-albedo_color = Color(0.14, 0.2, 0.28, 1)
-roughness = 0.25
-
 [sub_resource type="StandardMaterial3D" id="Mat_snow_decor"]
 albedo_color = Color(0.86, 0.91, 0.96, 1)
 roughness = 0.86
 
-[sub_resource type="BoxMesh" id="Mesh_bench_seat"]
-size = Vector3(1.85, 0.12, 0.52)
-
-[sub_resource type="BoxMesh" id="Mesh_bench_leg"]
-size = Vector3(0.14, 0.42, 0.46)
-
-[sub_resource type="CylinderMesh" id="Mesh_lamp_pole"]
-top_radius = 0.07
-bottom_radius = 0.11
-height = 3.6
-radial_segments = 10
-
-[sub_resource type="SphereMesh" id="Mesh_lamp_head"]
-radius = 0.24
-height = 0.48
-radial_segments = 12
-rings = 6
-
-[sub_resource type="BoxMesh" id="Mesh_car_body"]
-size = Vector3(2.9, 0.68, 1.48)
-
-[sub_resource type="BoxMesh" id="Mesh_car_cabin"]
-size = Vector3(1.55, 0.54, 1.32)
-
-[sub_resource type="BoxMesh" id="Mesh_car_snowcap"]
-size = Vector3(1.48, 0.18, 1.24)
-
 [sub_resource type="BoxShape3D" id="Shape_car"]
 size = Vector3(3.0, 1.4, 1.6)
-
-[sub_resource type="BoxMesh" id="Mesh_porch_base"]
-size = Vector3(3.6, 0.38, 1.5)
-
-[sub_resource type="BoxMesh" id="Mesh_porch_roof"]
-size = Vector3(3.8, 0.18, 1.7)
 
 [sub_resource type="SphereMesh" id="Mesh_outer_drift"]
 radius = 2.4
@@ -220,85 +168,26 @@ mesh = SubResource("Mesh_curb_v")
 
 [node name="CourtyardProps" type="Node3D" parent="."]
 
-[node name="EntrancePorch" type="Node3D" parent="CourtyardProps"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, 0, 9.15)
+[node name="EntrancePorch" parent="CourtyardProps" instance=ExtResource("11_porch")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -5.5, 0, 9.15)
 
-[node name="PorchBase" type="MeshInstance3D" parent="CourtyardProps/EntrancePorch"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.19, 0)
-material_override = SubResource("Mat_curb")
-mesh = SubResource("Mesh_porch_base")
-
-[node name="PorchRoof" type="MeshInstance3D" parent="CourtyardProps/EntrancePorch"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 0)
-material_override = SubResource("Mat_iron")
-mesh = SubResource("Mesh_porch_roof")
-
-[node name="PorchSnowCap" type="MeshInstance3D" parent="CourtyardProps/EntrancePorch"]
-transform = Transform3D(0.96, 0, 0, 0, 0.85, 0, 0, 0, 0.95, 0, 2.52, 0)
-material_override = SubResource("Mat_snow_decor")
-mesh = SubResource("Mesh_porch_roof")
-
-[node name="BenchNorth" type="Node3D" parent="CourtyardProps"]
+[node name="BenchNorth" parent="CourtyardProps" instance=ExtResource("12_bench")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.2, 0, -8.05)
 
-[node name="Seat" type="MeshInstance3D" parent="CourtyardProps/BenchNorth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.48, 0)
-material_override = SubResource("Mat_wood")
-mesh = SubResource("Mesh_bench_seat")
+[node name="BenchSouth" parent="CourtyardProps" instance=ExtResource("12_bench")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 1.8, 0, 8.05)
 
-[node name="LegL" type="MeshInstance3D" parent="CourtyardProps/BenchNorth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.72, 0.21, 0)
-material_override = SubResource("Mat_iron")
-mesh = SubResource("Mesh_bench_leg")
-
-[node name="LegR" type="MeshInstance3D" parent="CourtyardProps/BenchNorth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.72, 0.21, 0)
-material_override = SubResource("Mat_iron")
-mesh = SubResource("Mesh_bench_leg")
-
-[node name="BenchSouth" type="Node3D" parent="CourtyardProps"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.8, 0, 8.05)
-
-[node name="Seat" type="MeshInstance3D" parent="CourtyardProps/BenchSouth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.48, 0)
-material_override = SubResource("Mat_wood")
-mesh = SubResource("Mesh_bench_seat")
-
-[node name="LegL" type="MeshInstance3D" parent="CourtyardProps/BenchSouth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.72, 0.21, 0)
-material_override = SubResource("Mat_iron")
-mesh = SubResource("Mesh_bench_leg")
-
-[node name="LegR" type="MeshInstance3D" parent="CourtyardProps/BenchSouth"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.72, 0.21, 0)
-material_override = SubResource("Mat_iron")
-mesh = SubResource("Mesh_bench_leg")
-
-[node name="LampNorthWest" type="Node3D" parent="CourtyardProps"]
+[node name="LampNorthWest" parent="CourtyardProps" instance=ExtResource("13_lamp")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.25, 0, -8.1)
 
-[node name="Pole" type="MeshInstance3D" parent="CourtyardProps/LampNorthWest"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 0)
-material_override = SubResource("Mat_iron")
-mesh = SubResource("Mesh_lamp_pole")
-
-[node name="Lantern" type="MeshInstance3D" parent="CourtyardProps/LampNorthWest"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.72, 0)
-material_override = SubResource("Mat_lamp_glow")
-mesh = SubResource("Mesh_lamp_head")
-
-[node name="LampSouthEast" type="Node3D" parent="CourtyardProps"]
+[node name="LampSouthEast" parent="CourtyardProps" instance=ExtResource("13_lamp")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.25, 0, 8.1)
 
-[node name="Pole" type="MeshInstance3D" parent="CourtyardProps/LampSouthEast"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 0)
-material_override = SubResource("Mat_iron")
-mesh = SubResource("Mesh_lamp_pole")
+[node name="PlanterSouthWest" parent="CourtyardProps" instance=ExtResource("15_planter")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.9, 0, 8.2)
 
-[node name="Lantern" type="MeshInstance3D" parent="CourtyardProps/LampSouthEast"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.72, 0)
-material_override = SubResource("Mat_lamp_glow")
-mesh = SubResource("Mesh_lamp_head")
+[node name="PlanterNorthEast" parent="CourtyardProps" instance=ExtResource("15_planter")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.9, 0, -8.2)
 
 [node name="ParkedCar" type="StaticBody3D" parent="CourtyardProps"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7, 0, -6.1)
@@ -309,20 +198,7 @@ collision_mask = 0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 0)
 shape = SubResource("Shape_car")
 
-[node name="CarBody" type="MeshInstance3D" parent="CourtyardProps/ParkedCar"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.52, 0)
-material_override = SubResource("Mat_car_body")
-mesh = SubResource("Mesh_car_body")
-
-[node name="CarCabin" type="MeshInstance3D" parent="CourtyardProps/ParkedCar"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1, 1.1, 0)
-material_override = SubResource("Mat_car_glass")
-mesh = SubResource("Mesh_car_cabin")
-
-[node name="CarSnowCap" type="MeshInstance3D" parent="CourtyardProps/ParkedCar"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1, 1.44, 0)
-material_override = SubResource("Mat_snow_decor")
-mesh = SubResource("Mesh_car_snowcap")
+[node name="CarModel" parent="CourtyardProps/ParkedCar" instance=ExtResource("14_car")]
 
 [node name="OuterDriftNorth" type="MeshInstance3D" parent="CourtyardProps"]
 transform = Transform3D(2.6, 0, 0, 0, 0.85, 0, 0, 0, 1.1, 5.5, 0.25, -10.2)

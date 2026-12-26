@@ -1,0 +1,18 @@
+{
+  "asset": "helper_worker",
+  "category": "stylized_character",
+  "target_dimensions_m": [
+    0.65,
+    0.55,
+    1.5
+  ],
+  "dimension_tolerance_ratio": 0.15,
+  "pivot_rule": "bottom_center",
+  "max_tris": 2000,
+  "allow_open_shells": false,
+  "allow_tiling_uvs": false,
+  "require_rig": false,
+  "export_formats": [
+    "glb"
+  ]
+}

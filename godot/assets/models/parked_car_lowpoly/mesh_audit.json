@@ -1,0 +1,190 @@
+{
+  "schema_version": "1.0.0",
+  "blender_version": "5.3.1",
+  "asset": "parked_car_lowpoly",
+  "timestamp_utc": "2026-12-26T01:54:28Z",
+  "overall_status": "PASS",
+  "summary": {
+    "pass": 16,
+    "warn": 0,
+    "fail": 0
+  },
+  "metrics": {
+    "geometry": {
+      "object_count": 24,
+      "vertices": 352,
+      "edges": 528,
+      "faces": 224,
+      "triangles": 608,
+      "face_types": {
+        "quads": 208,
+        "tris": 0,
+        "ngons": 16,
+        "quad_ratio": 0.9286
+      }
+    },
+    "integrity": {
+      "non_manifold_edges": 0,
+      "boundary_edges": 0,
+      "loose_vertices": 0,
+      "loose_edges": 0,
+      "interior_faces": 0,
+      "degenerate_zero_area_faces": 0,
+      "inverted_normal_objects": []
+    },
+    "transforms": {
+      "unapplied_scale_objects": [],
+      "unapplied_rotation_objects": [],
+      "negative_scale_objects": []
+    },
+    "spatial": {
+      "world_bbox_min_m": [
+        -1.45,
+        -0.79,
+        0.0
+      ],
+      "world_bbox_max_m": [
+        1.45,
+        0.79,
+        1.495
+      ],
+      "dimensions_m": [
+        2.9,
+        1.58,
+        1.495
+      ],
+      "bottom_center_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ground_z_error_m": 0.0
+    },
+    "uvs": {
+      "objects_missing_uv": [],
+      "out_of_bounds_uv_faces": 0,
+      "zero_area_uv_faces": 0
+    },
+    "materials": {
+      "slot_count": 8,
+      "names": [
+        "Car_AlloyRim",
+        "Car_DarkTrim",
+        "Car_Headlight",
+        "Car_SlateBluePaint",
+        "Car_SnowCap",
+        "Car_Taillight",
+        "Car_TintedGlass",
+        "Car_TireRubber"
+      ],
+      "empty_material_slots": [],
+      "unassigned_mesh_objects": [],
+      "missing_image_textures": []
+    },
+    "rigging": {
+      "is_rigged": false,
+      "armature_count": 0,
+      "bone_count": 0,
+      "unweighted_vertices": 0,
+      "orphan_armature_modifiers": []
+    }
+  },
+  "checks": [
+    {
+      "id": "mesh_objects_present",
+      "status": "PASS",
+      "value": 24,
+      "threshold": "> 0"
+    },
+    {
+      "id": "triangles",
+      "status": "PASS",
+      "value": 608,
+      "threshold": "<= 2000"
+    },
+    {
+      "id": "non_manifold_edges",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "boundary_edges",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0 (closed)"
+    },
+    {
+      "id": "loose_vertices",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "loose_edges",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "interior_faces",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "degenerate_zero_area_faces",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "inverted_normal_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "negative_scale_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "unapplied_scale_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "ground_z_error_m",
+      "status": "PASS",
+      "value": 0.0,
+      "threshold": "<= 0.005 m"
+    },
+    {
+      "id": "objects_missing_uv",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "out_of_bounds_uv_faces",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0 (in [0, 1])"
+    },
+    {
+      "id": "unassigned_mesh_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "missing_image_textures",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    }
+  ]
+}

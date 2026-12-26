@@ -74,7 +74,7 @@ func set_radius_bonus(bonus: float) -> void:
 
 
 func get_intake_world_position() -> Vector3:
-	return global_position + Vector3(0.0, 1.48, 0.0)
+	return global_position + Vector3(0.0, 1.15, 0.05)
 
 
 func get_distance_xz(world_pos: Vector3) -> float:
@@ -147,7 +147,7 @@ func update_visuals(delta: float, player_pos: Vector3, player_coins: int, unload
 
 	if _label_3d != null:
 		var bob: float = sin(_anim_time * 3.8) * 0.08 if (not is_unlocked and is_player_in_interact_range) else 0.0
-		_label_3d.position.y = 2.35 + bob
+		_label_3d.position.y = 2.68 + bob
 
 	if _beacon_mat != null:
 		if is_unlocked:
@@ -228,59 +228,28 @@ func _build_visuals() -> void:
 	_visual_root.name = "StationVisual"
 	add_child(_visual_root)
 
-	# Concrete / steel base pad
-	var pad := MeshInstance3D.new()
-	pad.name = "BasePad"
-	var pad_mesh := CylinderMesh.new()
-	pad_mesh.top_radius = 1.05
-	pad_mesh.bottom_radius = 1.18
-	pad_mesh.height = 0.20
-	pad_mesh.radial_segments = 16
-	pad.mesh = pad_mesh
-	var pad_mat := StandardMaterial3D.new()
-	pad_mat.albedo_color = Color(0.32, 0.35, 0.40, 1.0)
-	pad_mat.roughness = 0.9
-	pad.material_override = pad_mat
-	pad.position = Vector3(0.0, 0.10, 0.0)
-	_visual_root.add_child(pad)
+	var station_scene: PackedScene = load("res://assets/models/unload_station/unload_station.glb") as PackedScene
+	if station_scene != null:
+		var model: Node3D = station_scene.instantiate() as Node3D
+		if model != null:
+			model.name = "StationModel"
+			_visual_root.add_child(model)
+			_beacon_mesh = model.find_child("Station_StatusBeacon", true, false) as MeshInstance3D
+			_pipe_mesh = model.find_child("Station_PipeColumn", true, false) as MeshInstance3D
 
-	# Main snow-melter pipe body
 	_pipe_mat = StandardMaterial3D.new()
 	_pipe_mat.albedo_color = Color(0.18, 0.52, 0.88, 1.0)
-	_pipe_mat.roughness = 0.45
-	_pipe_mat.metallic = 0.25
+	_pipe_mat.roughness = 0.42
+	_pipe_mat.metallic = 0.35
+	if _pipe_mesh != null:
+		_pipe_mesh.material_override = _pipe_mat
 
-	_pipe_mesh = MeshInstance3D.new()
-	_pipe_mesh.name = "MelterPipe"
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.48
-	cyl.bottom_radius = 0.58
-	cyl.height = 1.35
-	cyl.radial_segments = 16
-	_pipe_mesh.mesh = cyl
-	_pipe_mesh.material_override = _pipe_mat
-	_pipe_mesh.position = Vector3(0.0, 0.80, 0.0)
-	_visual_root.add_child(_pipe_mesh)
-
-	# Wide intake funnel on top
-	_funnel_mesh = MeshInstance3D.new()
-	_funnel_mesh.name = "IntakeFunnel"
-	var funnel := CylinderMesh.new()
-	funnel.top_radius = 0.78
-	funnel.bottom_radius = 0.46
-	funnel.height = 0.42
-	funnel.radial_segments = 16
-	_funnel_mesh.mesh = funnel
-	_funnel_mesh.material_override = _pipe_mat
-	_funnel_mesh.position = Vector3(0.0, 1.56, 0.0)
-	_visual_root.add_child(_funnel_mesh)
-
-	# Frosted tarp/cap shown while locked
+	# Frosted tarp/cap shown over the thermal hopper while locked
 	_locked_cap = MeshInstance3D.new()
 	_locked_cap.name = "LockedCover"
 	var cap_mesh := SphereMesh.new()
-	cap_mesh.radius = 0.82
-	cap_mesh.height = 0.62
+	cap_mesh.radius = 0.64
+	cap_mesh.height = 0.38
 	cap_mesh.radial_segments = 12
 	cap_mesh.rings = 6
 	_locked_cap.mesh = cap_mesh
@@ -288,27 +257,27 @@ func _build_visuals() -> void:
 	cap_mat.albedo_color = Color(0.78, 0.84, 0.90, 1.0)
 	cap_mat.roughness = 0.9
 	_locked_cap.material_override = cap_mat
-	_locked_cap.position = Vector3(0.0, 1.72, 0.0)
+	_locked_cap.position = Vector3(0.0, 1.08, 0.05)
 	_visual_root.add_child(_locked_cap)
 
-	# Glowing status beacon beside funnel
+	# Glowing status beacon material applied to Station_StatusBeacon
 	_beacon_mat = StandardMaterial3D.new()
 	_beacon_mat.albedo_color = Color(0.32, 0.92, 1.0, 1.0)
 	_beacon_mat.emission_enabled = true
 	_beacon_mat.emission = Color(0.24, 0.86, 1.0, 1.0)
 	_beacon_mat.emission_energy_multiplier = 0.85
-
-	_beacon_mesh = MeshInstance3D.new()
-	_beacon_mesh.name = "StatusBeacon"
-	var orb := SphereMesh.new()
-	orb.radius = 0.18
-	orb.height = 0.36
-	orb.radial_segments = 10
-	orb.rings = 6
-	_beacon_mesh.mesh = orb
-	_beacon_mesh.material_override = _beacon_mat
-	_beacon_mesh.position = Vector3(0.68, 1.38, 0.0)
-	_visual_root.add_child(_beacon_mesh)
+	if _beacon_mesh != null:
+		_beacon_mesh.material_override = _beacon_mat
+	else:
+		_beacon_mesh = MeshInstance3D.new()
+		_beacon_mesh.name = "StatusBeacon"
+		var orb := SphereMesh.new()
+		orb.radius = 0.14
+		orb.height = 0.28
+		_beacon_mesh.mesh = orb
+		_beacon_mesh.material_override = _beacon_mat
+		_beacon_mesh.position = Vector3(0.52, 1.26, -0.20)
+		_visual_root.add_child(_beacon_mesh)
 
 	# Ground glowing unload zone ring (unit radius 1.0 scaled by get_unload_radius())
 	_ring_mat = StandardMaterial3D.new()
@@ -340,7 +309,7 @@ func _build_visuals() -> void:
 	_label_3d.font_size = 44
 	_label_3d.outline_size = 10
 	_label_3d.pixel_size = 0.0085
-	_label_3d.position = Vector3(0.0, 2.35, 0.0)
+	_label_3d.position = Vector3(0.0, 2.68, 0.0)
 	add_child(_label_3d)
 
 	# Generous clickable collider for mobile touch / mouse raycast

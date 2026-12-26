@@ -2,10 +2,10 @@ class_name PlayerController
 extends CharacterBody3D
 ## 2.5D top-down XZ character controller with fixed 54-deg FOV-28 camera and 1:1 tool-width visual scaling.
 
-const BASE_SHOVEL_MESH_WIDTH: float = 0.58
-const BASE_SHOVEL_MESH_DEPTH: float = 0.36
-const BASE_BLOWER_MESH_WIDTH: float = 0.75
-const BASE_BLOWER_MESH_DEPTH: float = 0.58
+const BASE_SHOVEL_MESH_WIDTH: float = 0.85
+const BASE_SHOVEL_MESH_DEPTH: float = 0.6065
+const BASE_BLOWER_MESH_WIDTH: float = 1.25
+const BASE_BLOWER_MESH_DEPTH: float = 0.7178
 
 @export var move_speed: float = 5.4
 @export var acceleration: float = 28.0
@@ -23,9 +23,9 @@ var _target_snow_speed_scale: float = 1.0
 @onready var visual_root: Node3D = $VisualRoot
 @onready var backpack_fill_mesh: MeshInstance3D = $VisualRoot/BackpackFill
 @onready var shovel_visual: Node3D = $VisualRoot/ShovelVisual
-@onready var shovel_blade_mesh: MeshInstance3D = $VisualRoot/ShovelVisual/ShovelBlade
+@onready var shovel_blade_mesh: Node3D = $VisualRoot/ShovelVisual/ShovelBlade
 @onready var blower_visual: Node3D = $VisualRoot/BlowerVisual
-@onready var blower_body_mesh: MeshInstance3D = $VisualRoot/BlowerVisual/BlowerBody
+@onready var blower_body_mesh: Node3D = $VisualRoot/BlowerVisual/BlowerBody
 @onready var camera_rig: Node3D = $CameraRig
 @onready var camera_3d: Camera3D = $CameraRig/Camera3D
 

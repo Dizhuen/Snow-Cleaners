@@ -260,7 +260,22 @@ func _build_fsm() -> void:
 
 
 func _build_visuals() -> void:
-	if get_node_or_null("BodyMesh") != null:
+	if get_node_or_null("HelperModel") != null or get_node_or_null("BodyMesh") != null:
+		return
+	var model_scene: PackedScene = load("res://assets/models/helper_worker/helper_worker.glb") as PackedScene
+	if model_scene != null:
+		var model: Node3D = model_scene.instantiate() as Node3D
+		if model != null:
+			model.name = "HelperModel"
+			add_child(model)
+		var shovel_scene: PackedScene = load("res://assets/models/snow_shovel/snow_shovel.glb") as PackedScene
+		if shovel_scene != null:
+			var shovel: Node3D = shovel_scene.instantiate() as Node3D
+			if shovel != null:
+				shovel.name = "HelperShovel"
+				shovel.position = Vector3(0.0, 0.02, 0.52)
+				shovel.scale = Vector3(0.68, 0.75, 0.75)
+				add_child(shovel)
 		return
 	var body := MeshInstance3D.new()
 	body.name = "BodyMesh"
@@ -274,16 +289,3 @@ func _build_visuals() -> void:
 	body.material_override = mat
 	body.position = Vector3(0.0, 0.48, 0.0)
 	add_child(body)
-
-	var head := MeshInstance3D.new()
-	head.name = "HeadMesh"
-	var sph := SphereMesh.new()
-	sph.radius = 0.20
-	sph.height = 0.40
-	head.mesh = sph
-	var hat_mat := StandardMaterial3D.new()
-	hat_mat.albedo_color = Color(0.92, 0.78, 0.22, 1.0)
-	hat_mat.roughness = 0.85
-	head.material_override = hat_mat
-	head.position = Vector3(0.0, 1.05, 0.0)
-	add_child(head)
