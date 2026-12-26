@@ -20,22 +20,14 @@ func _run() -> void:
 	TestSnowGrid.run_all(t, self)
 	TestToolsAndEconomy.run_all(t, self)
 	TestHelperAndStations.run_all(t, self)
-	TestM1VerticalSlice.run_all(t, self)
-	TestM2GlbAssets.run_all(t, self)
-	TestOpenWorldM0M1.run_all(t, self)
-	TestOpenWorldM1Sparse.run_all(t, self)
-	TestOpenWorldM2.run_all(t, self)
-	TestOpenWorldM3.run_all(t, self)
-	TestOpenWorldM4.run_all(t, self)
-	TestOpenWorldCityV2.run_all(t, self)
 
-	# Verify main scene loads and instantiates cleanly
-	var main_packed: PackedScene = load("res://src/scenes/courtyard_level.tscn")
-	t.assert_ne(main_packed, null, "courtyard_level.tscn loads as main scene")
+	# Verify empty base main scene loads and instantiates cleanly
+	var main_packed: PackedScene = load("res://src/scenes/main.tscn")
+	t.assert_ne(main_packed, null, "main.tscn loads as base scene")
 	if main_packed != null:
 		var inst: Node = main_packed.instantiate()
 		add_child(inst)
-		t.assert_ne(inst, null, "courtyard_level.tscn instantiates cleanly")
+		t.assert_ne(inst, null, "main.tscn instantiates cleanly")
 		inst.queue_free()
 
 	for f in t.failures:

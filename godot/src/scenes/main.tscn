@@ -46,7 +46,7 @@ theme_override_constants/separation = 12
 [node name="TitleLabel" type="Label" parent="CenterContainer/Panel/MarginContainer/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 28
-text = "Godot Dev Studio"
+text = "Snow Cleaners"
 horizontal_alignment = 1
 
 [node name="StatusLabel" type="Label" parent="CenterContainer/Panel/MarginContainer/VBox"]
