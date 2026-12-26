@@ -2,8 +2,8 @@ shader_type spatial;
 render_mode depth_draw_opaque, cull_back;
 
 uniform sampler2D snow_map : filter_linear, repeat_disable;
-uniform vec2 texel_size = vec2(0.0294118, 0.0294118);
-uniform vec2 chunk_world_size = vec2(4.0, 4.0);
+uniform vec2 texel_size = vec2(0.0151515, 0.0151515);
+uniform vec2 chunk_world_size = vec2(8.0, 8.0);
 uniform vec4 uv_remap = vec4(1.0, 1.0, 0.0, 0.0);
 uniform float max_snow_height = 0.44;
 uniform float berm_height = 0.30;
@@ -81,10 +81,10 @@ void fragment() {
 	float slope_shade = clamp(1.0 - world_n.y, 0.0, 1.0);
 	float depth_ao = smoothstep(0.03, 0.34, h_c);
 	// Soft grounded bevel darkening right at the asphalt contact rim
-	float rim_contact = smoothstep(0.24, 0.85, edge_mask);
+	float rim_contact = clamp((edge_mask - 0.24) * 1.64, 0.0, 1.0);
 
 	// Subtle cool subsurface scattering (SSS) glow on sunlit snowbanks & trench edges
-	float sss_rim = smoothstep(0.05, 0.24, h_c) * (1.0 - smoothstep(0.24, 0.50, h_c)) * slope_shade;
+	float sss_rim = clamp((h_c - 0.04) * 4.5, 0.0, 1.0) * clamp((0.48 - h_c) * 4.0, 0.0, 1.0) * slope_shade;
 	vec3 sss_tint = vec3(0.66, 0.84, 0.99) * (sss_rim * 0.22);
 
 	float light_mix = clamp(depth_ao * 0.70 + 0.26 - slope_shade * 0.58, 0.0, 1.0);
@@ -97,11 +97,11 @@ void fragment() {
 	vec3 icy_col = mix(crust_color.rgb * 0.88, vec3(0.76, 0.92, 1.0), clamp(world_n.y * 0.85, 0.0, 1.0));
 	vec3 col = mix(base_snow, icy_col, crust_mask);
 
-	// World-locked sunlit snow-crystal sparkle using built-in TIME (zero CPU uniform updates)
+	// World-locked sunlit snow-crystal sparkle (branchless triangle wave, zero per-pixel sin())
 	vec2 glint_cell = floor(v_world_pos.xz * 15.0);
 	float rnd = hash12(glint_cell);
-	float sparkle_phase = sin(TIME * 2.6 + rnd * 24.0);
-	float sparkle = step(0.965, rnd) * smoothstep(0.55, 0.98, sparkle_phase) * smoothstep(0.07, 0.24, h_c);
+	float tri = abs(fract(TIME * 0.42 + rnd * 7.0) * 2.0 - 1.0);
+	float sparkle = step(0.965, rnd) * clamp((tri - 0.65) * 2.85, 0.0, 1.0) * clamp((h_c - 0.06) * 5.0, 0.0, 1.0);
 
 	vec3 emission_col = vec3(sparkle * 0.40);
 

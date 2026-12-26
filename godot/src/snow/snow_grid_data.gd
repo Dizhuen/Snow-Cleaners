@@ -7,7 +7,7 @@ const CELL_LOOSE: int = 1
 const CELL_CRUST: int = 2
 const CELL_BLOCKED: int = 3
 const REFERENCE_CELL_SIZE: float = 0.25
-const CHUNK_SIZE_CELLS: int = 32
+const CHUNK_SIZE_CELLS: int = 64
 
 var width: int = 0
 var height: int = 0

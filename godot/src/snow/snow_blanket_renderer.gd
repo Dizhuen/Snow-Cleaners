@@ -1,13 +1,15 @@
 class_name SnowBlanketRenderer
 extends Node3D
 ## Open-world chunked deformable snow blanket renderer:
-## - Splits any map size into 32x32-cell (4m x 4m) chunks with 1-texel border padding (34x34 = 4.6 KB/chunk)
+## - Splits any map size into 64x64-cell (8m x 8m) chunks with 1-texel border padding (66x66 = 17.4 KB/chunk)
 ## - O(1) localized GPU texture uploads (only modified chunks update)
 ## - Automatic zero-cost hiding of completely cleared chunks
-## - Distance-based streaming & mesh LOD (32x32 high-detail near camera, 12x12 far)
+## - Decoupled high-res per-pixel heightmap (0.125m/texel) + lean vertex mesh LOD (24x24 near, 10x10 far)
 
 const SHADER_PATH: String = "res://src/snow/snow_blanket.gdshader"
 const CHUNK_CELLS: int = SnowGridData.CHUNK_SIZE_CELLS
+const MESH_SUBDIV_HI: int = 24
+const MESH_SUBDIV_LOD: int = 10
 
 
 class SnowChunk extends RefCounted:
@@ -51,16 +53,16 @@ func build(grid_data: SnowGridData) -> void:
 	var cell_sz: float = _grid.config.cell_size
 	var full_world_sz: float = float(CHUNK_CELLS) * cell_sz
 
-	# Shared high-detail (1 vertex per cell!) and distant-LOD meshes for all standard 32x32 chunks
+	# Shared lean vertex meshes (per-pixel normals & bevels come from full 66x66 texture)
 	_shared_mesh_hi = PlaneMesh.new()
 	_shared_mesh_hi.size = Vector2(full_world_sz, full_world_sz)
-	_shared_mesh_hi.subdivide_width = CHUNK_CELLS
-	_shared_mesh_hi.subdivide_depth = CHUNK_CELLS
+	_shared_mesh_hi.subdivide_width = MESH_SUBDIV_HI
+	_shared_mesh_hi.subdivide_depth = MESH_SUBDIV_HI
 
 	_shared_mesh_lod = PlaneMesh.new()
 	_shared_mesh_lod.size = Vector2(full_world_sz, full_world_sz)
-	_shared_mesh_lod.subdivide_width = 12
-	_shared_mesh_lod.subdivide_depth = 12
+	_shared_mesh_lod.subdivide_width = MESH_SUBDIV_LOD
+	_shared_mesh_lod.subdivide_depth = MESH_SUBDIV_LOD
 
 	var chunk_grid: Vector2i = _grid.get_chunk_grid_size()
 	var origin: Vector2 = -_grid.get_world_size() * 0.5
@@ -220,8 +222,8 @@ func _create_chunk(
 	if not chunk.is_full_chunk:
 		mesh_res = PlaneMesh.new()
 		mesh_res.size = Vector2(world_w, world_h)
-		mesh_res.subdivide_width = cells_w
-		mesh_res.subdivide_depth = cells_h
+		mesh_res.subdivide_width = clampi(int(round(float(cells_w) * float(MESH_SUBDIV_HI) / float(CHUNK_CELLS))), 6, MESH_SUBDIV_HI)
+		mesh_res.subdivide_depth = clampi(int(round(float(cells_h) * float(MESH_SUBDIV_HI) / float(CHUNK_CELLS))), 6, MESH_SUBDIV_HI)
 
 	var mi := MeshInstance3D.new()
 	mi.name = "SnowChunk_%d_%d" % [coord.x, coord.y]

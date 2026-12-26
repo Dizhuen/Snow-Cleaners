@@ -135,18 +135,18 @@ static func _test_auto_finish_and_last_five_threshold(t: TestFramework) -> void:
 static func _test_blanket_renderer_and_dirty_sync(t: TestFramework, host: Node) -> void:
 	var cfg := SnowConfig.new()
 	var grid := SnowGridData.new()
-	grid.setup(64, 48, cfg)
+	grid.setup(128, 96, cfg)
 	grid.populate_test_field(0.25)
 
 	var renderer := SnowBlanketRenderer.new()
 	host.add_child(renderer)
 	renderer.build(grid)
 
-	t.assert_eq(renderer.get_texture_size(), Vector2i(64, 48), "SnowBlanketRenderer allocates matching heightmap texture")
+	t.assert_eq(renderer.get_texture_size(), Vector2i(128, 96), "SnowBlanketRenderer allocates matching heightmap texture")
 	t.assert_true(not grid.is_dirty(), "build() clears dirty state")
 	t.assert_true(not renderer.sync_dirty(), "No-op sync_dirty returns false when clean")
 
-	t.assert_eq(renderer.get_chunk_count(), 4, "64x48 grid splits into 2x2 = 4 chunks (32x32)")
+	t.assert_eq(renderer.get_chunk_count(), 4, "128x96 grid splits into 2x2 = 4 chunks (64x64)")
 	t.assert_eq(renderer.get_visible_chunk_count(), 4, "All 4 snow-covered chunks start visible")
 
 	grid.damage_cell(10, 10, 5.0, true)
@@ -155,8 +155,8 @@ static func _test_blanket_renderer_and_dirty_sync(t: TestFramework, host: Node) 
 	t.assert_eq(renderer.get_last_updated_chunk_count(), 1, "Interior edit updates only 1 chunk (O(1) open-world upload)")
 
 	# Clearing an entire chunk automatically hides it (0 GPU cost)
-	for cz in range(32, 48):
-		for cx in range(32, 64):
+	for cz in range(64, 96):
+		for cx in range(64, 128):
 			grid.damage_cell(cx, cz, 10.0, true)
 			grid.damage_cell(cx, cz, 10.0, true)
 	renderer.sync_dirty()
