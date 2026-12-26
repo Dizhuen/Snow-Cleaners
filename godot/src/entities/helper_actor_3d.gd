@@ -141,7 +141,7 @@ func _perform_physical_snow_work(dt: float, melt_mult: float) -> bool:
 
 	# 2. Clear real SparseSnowWorld across D0b..D8!
 	if _sparse_snow != null:
-		var sres: Dictionary = _sparse_snow.work_radius_world(global_position, work_r, dt * rate * 0.30, breaks_crust)
+		var sres: Dictionary = _sparse_snow.work_radius(global_position, work_r, dt * rate * 0.30, breaks_crust)
 		cleared_vol += float(sres.get("cleared_volume", 0.0))
 
 	# 3. Thermal Salt Bot neutralizes black ice on streets

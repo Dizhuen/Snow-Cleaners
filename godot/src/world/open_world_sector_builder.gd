@@ -317,13 +317,16 @@ func unload_sector(sector_coord: Vector2i) -> void:
 		node.queue_free()
 
 
-func sync_with_streamer(diff: Dictionary) -> void:
+func sync_with_streamer(diff: Dictionary) -> int:
 	var to_unload: Array = diff.get("sectors_to_unload", []) as Array
 	for s in to_unload:
 		unload_sector(s as Vector2i)
+	var built: int = 0
 	var to_load: Array = diff.get("sectors_to_load", []) as Array
 	for s in to_load:
-		build_sector(s as Vector2i)
+		if build_sector(s as Vector2i) != null:
+			built += 1
+	return built
 
 
 func get_active_sector_count() -> int:

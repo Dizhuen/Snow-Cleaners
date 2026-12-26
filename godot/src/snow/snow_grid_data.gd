@@ -784,22 +784,23 @@ func add_snow_drift(
 	exclude_radius: float = 4.5,
 	max_height: float = 0.35
 ) -> int:
-	if radius <= 0.0 or amount <= 0.0:
+	if radius <= 0.0 or amount <= 0.0 or config == null:
 		return 0
+	var cs: float = config.cell_size
 	var center: Vector2i = world_to_cell(world_pos)
-	var r_cells: int = maxi(1, int(ceil(radius / cell_size)))
+	var r_cells: int = maxi(1, int(ceil(radius / cs)))
 	var r_sq: float = radius * radius
 	var ex_r_sq: float = exclude_radius * exclude_radius
 	var added_cells: int = 0
 	var min_x: int = maxi(0, center.x - r_cells)
-	var max_x: int = mini(grid_width - 1, center.x + r_cells)
+	var max_x: int = mini(width - 1, center.x + r_cells)
 	var min_y: int = maxi(0, center.y - r_cells)
-	var max_y: int = mini(grid_height - 1, center.y + r_cells)
+	var max_y: int = mini(height - 1, center.y + r_cells)
 
 	for cy in range(min_y, max_y + 1):
 		for cx in range(min_x, max_x + 1):
-			var idx: int = cy * grid_width + cx
-			if _blocked_cells[idx] != 0:
+			var idx: int = cy * width + cx
+			if types[idx] == CELL_BLOCKED:
 				continue
 			var wp: Vector3 = cell_to_world(cx, cy)
 			var dx: float = wp.x - world_pos.x
@@ -822,8 +823,8 @@ func add_snow_drift(
 			var new_h: float = minf(max_height, cur_h + amount)
 			heights[idx] = new_h
 			if was_empty and new_h > 0.001:
-				cell_types[idx] = CELL_LOOSE
+				types[idx] = CELL_LOOSE
 				_remaining_snow_cells += 1
 				added_cells += 1
-			_mark_dirty_rect(cx, cy, cx, cy)
+			_mark_cell_dirty(cx, cy)
 	return added_cells

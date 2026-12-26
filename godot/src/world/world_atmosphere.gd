@@ -132,6 +132,14 @@ var _current_tod_id: StringName = TOD_MORNING_FROST
 var _wind_clock_sec: float = 0.0
 
 
+static func get_weather_phases() -> Array[Dictionary]:
+	return WEATHER_PHASES
+
+
+static func get_tod_presets() -> Array[Dictionary]:
+	return TOD_PRESETS
+
+
 func reset() -> void:
 	weather_time_sec = 0.0
 	day_time_sec = 0.0

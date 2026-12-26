@@ -92,11 +92,19 @@ func find_path(from_pos: Vector3, to_pos: Vector3) -> PackedVector3Array:
 	return out
 
 
+## Convenience sync combining district locks and black-ice traversal weights.
+func rebuild_from_progression(progression: DistrictProgression, hazards: DistrictHazards) -> void:
+	if progression != null:
+		sync_locked_districts(progression)
+	if hazards != null:
+		sync_black_ice_weights(hazards)
+
+
 ## Finds the nearest non-solid cell within max_r cells of `cell`.
 func find_nearest_walkable_cell(cell: Vector2i, max_r: int = 6) -> Vector2i:
-	if not _grid.is_in_boundsv(cell):
+	if not astar.is_in_boundsv(cell):
 		cell = Vector2i(clampi(cell.x, 0, GRID_W - 1), clampi(cell.y, 0, GRID_H - 1))
-	if not _grid.is_point_solid(cell):
+	if not astar.is_point_solid(cell):
 		return cell
 	for r in range(1, max_r + 1):
 		for dy in range(-r, r + 1):
@@ -104,16 +112,16 @@ func find_nearest_walkable_cell(cell: Vector2i, max_r: int = 6) -> Vector2i:
 				if abs(dx) != r and abs(dy) != r:
 					continue
 				var c := Vector2i(cell.x + dx, cell.y + dy)
-				if _grid.is_in_boundsv(c) and not _grid.is_point_solid(c):
+				if astar.is_in_boundsv(c) and not astar.is_point_solid(c):
 					return c
 	return cell
 
 
 ## Computes an A* path with nearest-walkable fallback and simple waypoint thinning.
 func find_path_smoothed(from_pos: Vector3, to_pos: Vector3) -> PackedVector3Array:
-	var c0: Vector2i = find_nearest_walkable_cell(world_to_cell(from_pos), 6)
-	var c1: Vector2i = find_nearest_walkable_cell(world_to_cell(to_pos), 6)
-	var raw: PackedVector2Array = _grid.get_point_path(c0, c1)
+	var c0: Vector2i = find_nearest_walkable_cell(world_to_nav_cell(from_pos), 6)
+	var c1: Vector2i = find_nearest_walkable_cell(world_to_nav_cell(to_pos), 6)
+	var raw: PackedVector2Array = astar.get_point_path(c0, c1)
 	var out := PackedVector3Array()
 	if raw.is_empty():
 		return out
@@ -121,11 +129,11 @@ func find_path_smoothed(from_pos: Vector3, to_pos: Vector3) -> PackedVector3Arra
 	for i in range(raw.size()):
 		var pt := Vector2(raw[i].x, raw[i].y)
 		if i == 0 or i == raw.size() - 1:
-			out.append(cell_to_world(Vector2i(int(round(pt.x)), int(round(pt.y)))))
+			out.append(nav_cell_to_world(Vector2i(int(round(pt.x)), int(round(pt.y)))))
 		else:
 			var prev := Vector2(raw[i - 1].x, raw[i - 1].y)
 			var d: Vector2 = (pt - prev).normalized()
 			if d.dot(last_dir) < 0.98:
-				out.append(cell_to_world(Vector2i(int(round(pt.x)), int(round(pt.y)))))
+				out.append(nav_cell_to_world(Vector2i(int(round(pt.x)), int(round(pt.y)))))
 				last_dir = d
 	return out

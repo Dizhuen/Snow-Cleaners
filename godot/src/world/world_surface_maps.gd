@@ -19,9 +19,9 @@ static func generate_biome_splat_image(resolution: int = DEFAULT_MAP_RES) -> Ima
 	var res: int = maxi(resolution, 32)
 	var img := Image.create_empty(res, res, false, Image.FORMAT_RGBA8)
 	for py in range(res):
-		var wz: float = WorldDistricts.WORLD_MIN_Z + ((float(py) + 0.5) / float(res)) * WorldDistricts.WORLD_SIZE_Z
+		var wz: float = WorldDistricts.WORLD_MIN_Z + ((float(py) + 0.5) / float(res)) * WorldDistricts.WORLD_DEPTH_M
 		for px in range(res):
-			var wx: float = WorldDistricts.WORLD_MIN_X + ((float(px) + 0.5) / float(res)) * WorldDistricts.WORLD_SIZE_X
+			var wx: float = WorldDistricts.WORLD_MIN_X + ((float(px) + 0.5) / float(res)) * WorldDistricts.WORLD_WIDTH_M
 			img.set_pixel(px, py, _sample_biome_weights(wx, wz))
 	return img
 
@@ -30,9 +30,9 @@ static func generate_road_curb_sdf_image(resolution: int = DEFAULT_MAP_RES) -> I
 	var res: int = maxi(resolution, 32)
 	var img := Image.create_empty(res, res, false, Image.FORMAT_RG8)
 	for py in range(res):
-		var wz: float = WorldDistricts.WORLD_MIN_Z + ((float(py) + 0.5) / float(res)) * WorldDistricts.WORLD_SIZE_Z
+		var wz: float = WorldDistricts.WORLD_MIN_Z + ((float(py) + 0.5) / float(res)) * WorldDistricts.WORLD_DEPTH_M
 		for px in range(res):
-			var wx: float = WorldDistricts.WORLD_MIN_X + ((float(px) + 0.5) / float(res)) * WorldDistricts.WORLD_SIZE_X
+			var wx: float = WorldDistricts.WORLD_MIN_X + ((float(px) + 0.5) / float(res)) * WorldDistricts.WORLD_WIDTH_M
 			var road_d: float = _signed_dist_to_roads(wx, wz)
 			var shore_d: float = _signed_dist_to_water(wx, wz)
 			var r_val: float = clampf(0.5 + road_d / 6.0, 0.0, 1.0)
@@ -74,7 +74,7 @@ static func build_ground_material(resolution: int = DEFAULT_MAP_RES) -> ShaderMa
 	mat.set_shader_parameter("road_curb_sdf_tex", sdf_tex)
 	mat.set_shader_parameter("surface_detail_atlas", detail_tex)
 	mat.set_shader_parameter("world_min_xz", Vector2(WorldDistricts.WORLD_MIN_X, WorldDistricts.WORLD_MIN_Z))
-	mat.set_shader_parameter("world_size_xz", Vector2(WorldDistricts.WORLD_SIZE_X, WorldDistricts.WORLD_SIZE_Z))
+	mat.set_shader_parameter("world_size_xz", Vector2(WorldDistricts.WORLD_WIDTH_M, WorldDistricts.WORLD_DEPTH_M))
 	return mat
 
 
@@ -109,7 +109,7 @@ static func _sample_biome_weights(wx: float, wz: float) -> Color:
 		return Color(0.88, 0.08, 0.0, 0.04)
 
 	# District-specific ground aprons outside roadbeds
-	var d_id: StringName = WorldDistricts.get_district_id_at(Vector3(wx, 0.0, wz))
+	var d_id: StringName = WorldDistricts.get_district_at(Vector3(wx, 0.0, wz)).get("id", &"D0") as StringName
 	match d_id:
 		&"D0":
 			return Color(0.10, 0.72, 0.0, 0.18)

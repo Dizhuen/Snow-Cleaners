@@ -702,7 +702,7 @@ func _setup_open_world_live_systems() -> void:
 	atmosphere_rig = AtmosphereRig3D.new()
 	atmosphere_rig.name = "AtmosphereRig3D"
 	add_child(atmosphere_rig)
-	for f in FurnaceFastTravel.FURNACE_CATALOG:
+	for f in FurnaceFastTravel.get_all_furnaces():
 		atmosphere_rig.register_light_anchor(Vector2i(99, 99), (f["pos"] as Vector3) + Vector3(0.0, 2.2, 0.0), &"furnace")
 	for lp in [Vector3(-10.25, 3.2, -8.1), Vector3(10.25, 3.2, -8.1), Vector3(-9.2, 3.2, 8.55), Vector3(10.25, 3.2, 8.1)]:
 		atmosphere_rig.register_light_anchor(Vector2i(0, 0), lp, &"lamp")
@@ -845,7 +845,8 @@ func _setup_open_world_live_systems() -> void:
 		var init_diff: Dictionary = world_streamer.update_focus(player.global_position, Vector3.ZERO)
 		sector_builder.sync_with_streamer(init_diff)
 		if snow_chunk_pool != null and sparse_snow_world != null:
-			snow_chunk_pool.sync_with_streamer(init_diff, sparse_snow_world, player.global_position)
+			snow_chunk_pool.apply_streamer_diff(world_streamer, init_diff, sparse_snow_world)
+			snow_chunk_pool.flush_gpu_uploads(sparse_snow_world)
 
 	if world_atmosphere != null:
 		var init_atmo: Dictionary = world_atmosphere.tick(0.0)
@@ -892,10 +893,11 @@ func _tick_open_world_live(delta: float) -> void:
 				if sector_builder != null:
 					sector_builder.sync_with_streamer(diff)
 				if snow_chunk_pool != null and sparse_snow_world != null:
-					snow_chunk_pool.sync_with_streamer(diff, sparse_snow_world, player.global_position)
+					snow_chunk_pool.apply_streamer_diff(world_streamer, diff, sparse_snow_world)
+					snow_chunk_pool.flush_gpu_uploads(sparse_snow_world)
 					# Clear outer city snow seamlessly when player walks/drives outside D0!
 					if district_progression.current_district_id != &"D0" and player.velocity.length_squared() > 0.04:
-						var outer_res: Dictionary = sparse_snow_world.work_radius_world(
+						var outer_res: Dictionary = sparse_snow_world.work_radius(
 							player.global_position + player.get_tool_forward_direction() * 0.75,
 							1.05,
 							delta * 2.4 * melt_mult,
@@ -904,7 +906,7 @@ func _tick_open_world_live(delta: float) -> void:
 						var outer_vol: float = float(outer_res.get("cleared_volume", 0.0))
 						if outer_vol > 0.001:
 							district_progression.add_cleared_snow(district_progression.current_district_id, outer_vol)
-							snow_chunk_pool.flush_dirty_chunks(sparse_snow_world)
+							snow_chunk_pool.flush_gpu_uploads(sparse_snow_world)
 
 	# Step live physical 3D helper bots (<= 55m) and statistical off-screen fleet (> 60m)
 	var physical_uids: Dictionary = {}

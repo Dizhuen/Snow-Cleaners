@@ -58,12 +58,15 @@ static func run(t: TestFramework) -> void:
 
 	# 5. Physical Blizzard snow regrowth respecting heated 4.5 m furnace radii
 	var grid := SnowGridData.new()
-	grid.setup(40, 40, 0.25)
-	grid.clear_radius(Vector3.ZERO, 4.0)
+	var cfg := SnowConfig.new()
+	cfg.cell_size = 0.25
+	grid.setup(40, 40, cfg)
+	grid.populate_test_field(0.0)
+	grid.clear_radius(Vector3.ZERO, 4.0, 2.0, true)
 	var heated: Array[Vector3] = [Vector3.ZERO]
 	var added_near_furnace: int = grid.add_snow_drift(Vector3.ZERO, 1.5, 0.20, heated, 4.5, 0.35)
 	t.assert_eq(added_near_furnace, 0, "Blizzard adds 0 snow drift inside 4.5 m heated furnace radius")
-	grid.clear_radius(Vector3(3.5, 0.0, 3.5), 1.5)
+	grid.clear_radius(Vector3(3.5, 0.0, 3.5), 1.5, 2.0, true)
 	var added_cold: int = grid.add_snow_drift(Vector3(3.5, 0.0, 3.5), 1.2, 0.20, heated, 4.5, 0.35)
 	t.assert_true(added_cold > 0, "Blizzard physically re-accumulates thin snow drift outside heated radius")
 
