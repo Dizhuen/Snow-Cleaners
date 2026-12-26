@@ -1,0 +1,18 @@
+{
+  "asset": "observatory_dome",
+  "category": "architectural_piece",
+  "target_dimensions_m": [
+    8.5,
+    8.5,
+    10.2
+  ],
+  "dimension_tolerance_ratio": 0.18,
+  "pivot_rule": "bottom_center",
+  "max_tris": 4800,
+  "allow_open_shells": false,
+  "allow_tiling_uvs": false,
+  "require_rig": false,
+  "export_formats": [
+    "glb"
+  ]
+}

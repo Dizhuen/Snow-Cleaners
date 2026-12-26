@@ -1,0 +1,18 @@
+{
+  "asset": "park_gazebo",
+  "category": "architectural_piece",
+  "target_dimensions_m": [
+    4.8,
+    4.8,
+    4.4
+  ],
+  "dimension_tolerance_ratio": 0.18,
+  "pivot_rule": "bottom_center",
+  "max_tris": 3200,
+  "allow_open_shells": false,
+  "allow_tiling_uvs": false,
+  "require_rig": false,
+  "export_formats": [
+    "glb"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "asset": "district_roadblock_gate",
+  "category": "hard_surface_prop",
+  "target_dimensions_m": [
+    6.4,
+    1.2,
+    2.6
+  ],
+  "dimension_tolerance_ratio": 0.2,
+  "pivot_rule": "bottom_center",
+  "max_tris": 3200,
+  "allow_open_shells": false,
+  "allow_tiling_uvs": false,
+  "require_rig": false,
+  "export_formats": [
+    "glb"
+  ]
+}
