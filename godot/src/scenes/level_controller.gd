@@ -353,9 +353,9 @@ func _process_station_unload(station: UnloadStation, tc: ToolController, delta: 
 	var bonus_mult: float = upgrade_config.unload_full_bonus if had_full_bonus else 1.0
 	var exact_coins: float = extracted * upgrade_config.coins_per_loose_snow * bonus_mult * income_multiplier
 	_coin_remainder += exact_coins
-	var payout: int = int(floor(_coin_remainder))
+	var payout: int = int(floor(_coin_remainder + 0.0001))
 	if payout > 0:
-		_coin_remainder -= float(payout)
+		_coin_remainder = maxf(_coin_remainder - float(payout), 0.0)
 		add_coins(payout)
 		if EventBus != null:
 			EventBus.snow_unloaded.emit(extracted, payout, had_full_bonus)
@@ -454,9 +454,9 @@ func _on_helper_snow_delivered(amount: float, _station: UnloadStation) -> void:
 	if amount <= 0.0 or upgrade_config == null:
 		return
 	_coin_remainder += amount * upgrade_config.coins_per_loose_snow * income_multiplier
-	var payout: int = int(floor(_coin_remainder))
+	var payout: int = int(floor(_coin_remainder + 0.0001))
 	if payout > 0:
-		_coin_remainder -= float(payout)
+		_coin_remainder = maxf(_coin_remainder - float(payout), 0.0)
 		add_coins(payout)
 
 

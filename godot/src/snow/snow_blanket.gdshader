@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back;
 
-uniform sampler2D snow_map : filter_linear, repeat_clamp;
+uniform sampler2D snow_map : filter_linear, repeat_disable;
 uniform vec2 texel_size = vec2(0.0125, 0.015625);
 uniform vec2 world_size = vec2(20.0, 16.0);
 uniform float max_snow_height = 0.44;
