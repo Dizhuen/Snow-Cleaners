@@ -2,25 +2,25 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "helper_worker",
-  "timestamp_utc": "2026-12-26T12:44:21Z",
+  "timestamp_utc": "2026-12-26T13:28:35Z",
   "overall_status": "PASS",
   "summary": {
-    "pass": 18,
+    "pass": 16,
     "warn": 0,
     "fail": 0
   },
   "metrics": {
     "geometry": {
-      "object_count": 1,
-      "vertices": 4290,
-      "edges": 8818,
-      "faces": 4644,
-      "triangles": 8348,
+      "object_count": 6,
+      "vertices": 4756,
+      "edges": 9622,
+      "faces": 5034,
+      "triangles": 9176,
       "face_types": {
-        "quads": 3704,
-        "tris": 940,
+        "quads": 4142,
+        "tris": 892,
         "ngons": 0,
-        "quad_ratio": 0.7976
+        "quad_ratio": 0.8228
       }
     },
     "integrity": {
@@ -39,23 +39,23 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.4036,
-        -0.2815,
+        -0.4087,
+        -0.408,
         0.0
       ],
       "world_bbox_max_m": [
-        0.4036,
-        0.352,
-        1.5005
+        0.4087,
+        0.383,
+        0.419
       ],
       "dimensions_m": [
-        0.8072,
-        0.6335,
-        1.5005
+        0.8173,
+        0.791,
+        0.419
       ],
       "bottom_center_m": [
         0.0,
-        0.0352,
+        -0.0125,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -63,29 +63,30 @@
     "uvs": {
       "objects_missing_uv": [],
       "out_of_bounds_uv_faces": 0,
-      "zero_area_uv_faces": 0
+      "zero_area_uv_faces": 40
     },
     "materials": {
-      "slot_count": 9,
+      "slot_count": 10,
       "names": [
-        "Helper_AmberHat",
-        "Helper_BootSole",
-        "Helper_BrownBoot",
-        "Helper_BrushedSteel",
-        "Helper_DarkGear",
-        "Helper_ReflectWhite",
-        "Helper_Skin",
-        "Helper_SlatePants",
-        "Helper_TealParka"
+        "Robot_Amber",
+        "Robot_BeaconGlow",
+        "Robot_Charcoal",
+        "Robot_EyeCyan",
+        "Robot_HopperGlass",
+        "Robot_Rubber",
+        "Robot_Steel",
+        "Robot_TealShell",
+        "Robot_TealTrim",
+        "Robot_Visor"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
       "missing_image_textures": []
     },
     "rigging": {
-      "is_rigged": true,
-      "armature_count": 1,
-      "bone_count": 9,
+      "is_rigged": false,
+      "armature_count": 0,
+      "bone_count": 0,
       "unweighted_vertices": 0,
       "orphan_armature_modifiers": []
     }
@@ -94,14 +95,14 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 1,
+      "value": 6,
       "threshold": "> 0"
     },
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 8348,
-      "threshold": "<= 13000"
+      "value": 9176,
+      "threshold": "<= 25000"
     },
     {
       "id": "non_manifold_edges",
@@ -186,18 +187,6 @@
       "status": "PASS",
       "value": [],
       "threshold": "[]"
-    },
-    {
-      "id": "armature_present",
-      "status": "PASS",
-      "value": 1,
-      "threshold": "> 0"
-    },
-    {
-      "id": "unweighted_vertices",
-      "status": "PASS",
-      "value": 0,
-      "threshold": "== 0"
     }
   ]
 }

@@ -252,89 +252,56 @@ def build() -> None:
                 smooth=False,
             ))
 
-    # 7. Create 6-bone Armature
-    bones_def = [
-        ("Root", (0.0, 0.0, 0.0), (0.0, 0.0, 0.15), None),
-        ("Chassis", (0.0, 0.0, 0.24), (0.0, 0.0, 0.50), "Root"),
-        ("Auger", (0.0, auger_y, auger_z), (0.25, auger_y, auger_z), "Chassis"),
-        ("Chute", (0.0, -0.08, 0.48), (0.0, -0.08, 0.85), "Chassis"),
-        ("WheelL", (-0.33, 0.16, wheel_r), (-0.18, 0.16, wheel_r), "Chassis"),
-        ("WheelR", (0.33, 0.16, wheel_r), (0.18, 0.16, wheel_r), "Chassis"),
-    ]
-    arm_obj = create_armature("BlowerRig", bones_def, col)
-    bind_meshes_to_bone(
-        arm_obj,
-        {
-            "Chassis": chassis_parts,
-            "Auger": auger_parts,
-            "Chute": chute_parts,
-            "WheelL": wheel_l_parts,
-            "WheelR": wheel_r_parts,
-        },
-        "snow_blower",
-    )
+    # 7. Build rigid-part mechanical hierarchy with exact pivots (zero Skeleton3D skinning overhead)
+    from mathutils import Vector
+    from craft_helpers import join_mesh_objects, triangulate_ngons
 
-    # 8. Push 2 looping NLA clips: Idle & Run
-    push_pose_action_to_nla(
-        arm_obj,
-        "Idle",
-        24,
-        {
-            "Chassis": [
-                (1, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), None),
-                (12, (0.0, 0.0, 0.006), (0.6, 0.0, 0.0), None),
-                (24, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), None),
-            ],
-            "Chute": [
-                (1, None, (0.0, 0.0, -4.0), None),
-                (12, None, (0.0, 0.0, 4.0), None),
-                (24, None, (0.0, 0.0, -4.0), None),
-            ],
-        },
-    )
-    push_pose_action_to_nla(
-        arm_obj,
-        "Run",
-        24,
-        {
-            "Chassis": [
-                (1, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), None),
-                (6, (0.0, 0.0, 0.010), (1.2, 0.0, 0.0), None),
-                (12, (0.0, 0.0, 0.0), (-0.8, 0.0, 0.0), None),
-                (18, (0.0, 0.0, 0.010), (1.2, 0.0, 0.0), None),
-                (24, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), None),
-            ],
-            "Auger": [
-                (1, None, (0.0, 0.0, 0.0), None),
-                (7, None, (0.0, 90.0, 0.0), None),
-                (13, None, (0.0, 180.0, 0.0), None),
-                (19, None, (0.0, 270.0, 0.0), None),
-                (24, None, (0.0, 360.0, 0.0), None),
-            ],
-            "Chute": [
-                (1, None, (0.0, 0.0, -14.0), None),
-                (12, None, (0.0, 0.0, 14.0), None),
-                (24, None, (0.0, 0.0, -14.0), None),
-            ],
-            "WheelL": [
-                (1, None, (0.0, 0.0, 0.0), None),
-                (12, None, (0.0, 180.0, 0.0), None),
-                (24, None, (0.0, 360.0, 0.0), None),
-            ],
-            "WheelR": [
-                (1, None, (0.0, 0.0, 0.0), None),
-                (12, None, (0.0, -180.0, 0.0), None),
-                (24, None, (0.0, -360.0, 0.0), None),
-            ],
-        },
-    )
+    def _make_pivoted_part(parts_list, name, pivot_world, parent_obj=None, parent_pivot=(0.0, 0.0, 0.0)):
+        obj = join_mesh_objects(parts_list, name)
+        triangulate_ngons(obj)
+        pv = Vector(pivot_world)
+        for v in obj.data.vertices:
+            v.co -= pv
+        obj.data.update()
+        if parent_obj is not None:
+            obj.parent = parent_obj
+            pp = Vector(parent_pivot)
+            obj.location = (pv.x - pp.x, pv.y - pp.y, pv.z - pp.z)
+        else:
+            obj.location = (pv.x, pv.y, pv.z)
+        return obj
+
+    chassis_pv = (0.0, 0.0, 0.0)
+    auger_pv = (0.0, auger_y, auger_z)
+    chute_pv = (0.0, -0.08, 0.48)
+    wheel_l_pv = (-0.33, 0.16, wheel_r)
+    wheel_r_pv = (0.33, 0.16, wheel_r)
+
+    chassis_obj = _make_pivoted_part(chassis_parts, "Blower_Chassis", chassis_pv)
+    auger_obj = _make_pivoted_part(auger_parts, "Auger_Rotor", auger_pv, chassis_obj, chassis_pv)
+    chute_obj = _make_pivoted_part(chute_parts, "Chute_Nozzle", chute_pv, chassis_obj, chassis_pv)
+    wl_obj = _make_pivoted_part(wheel_l_parts, "Wheel_L", wheel_l_pv, chassis_obj, chassis_pv)
+    wr_obj = _make_pivoted_part(wheel_r_parts, "Wheel_R", wheel_r_pv, chassis_obj, chassis_pv)
+
+    bpy.context.view_layer.update()
+    all_parts = [chassis_obj, auger_obj, chute_obj, wl_obj, wr_obj]
+    min_z = min((o.matrix_world @ Vector(c)).z for o in all_parts for c in o.bound_box)
+    chassis_obj.location.z -= min_z
+    bpy.context.view_layer.update()
 
     out_dir = Path(__file__).resolve().parent / "out"
     out_dir.mkdir(parents=True, exist_ok=True)
-    export_animated_glb(out_dir / "snow_blower.glb")
-    for tr in arm_obj.animation_data.nla_tracks:
-        tr.mute = True
-    arm_obj.data.pose_position = "REST"
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.export_scene.gltf(
+        filepath=str(out_dir / "snow_blower.glb"),
+        export_format="GLB",
+        use_selection=True,
+        export_apply=True,
+        export_materials="EXPORT",
+        export_texcoords=True,
+        export_normals=True,
+        export_yup=True,
+    )
     export.save_blend(out_dir / "asset.blend")
 
 

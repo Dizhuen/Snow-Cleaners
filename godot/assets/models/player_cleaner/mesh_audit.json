@@ -2,16 +2,16 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "player_cleaner",
-  "timestamp_utc": "2026-12-26T12:44:56Z",
+  "timestamp_utc": "2026-12-26T13:31:08Z",
   "overall_status": "PASS",
   "summary": {
-    "pass": 18,
+    "pass": 16,
     "warn": 0,
     "fail": 0
   },
   "metrics": {
     "geometry": {
-      "object_count": 1,
+      "object_count": 8,
       "vertices": 5368,
       "edges": 11046,
       "faces": 5824,
@@ -85,9 +85,9 @@
       "missing_image_textures": []
     },
     "rigging": {
-      "is_rigged": true,
-      "armature_count": 1,
-      "bone_count": 9,
+      "is_rigged": false,
+      "armature_count": 0,
+      "bone_count": 0,
       "unweighted_vertices": 0,
       "orphan_armature_modifiers": []
     }
@@ -96,7 +96,7 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 1,
+      "value": 8,
       "threshold": "> 0"
     },
     {
@@ -188,18 +188,6 @@
       "status": "PASS",
       "value": [],
       "threshold": "[]"
-    },
-    {
-      "id": "armature_present",
-      "status": "PASS",
-      "value": 1,
-      "threshold": "> 0"
-    },
-    {
-      "id": "unweighted_vertices",
-      "status": "PASS",
-      "value": 0,
-      "threshold": "== 0"
     }
   ]
 }

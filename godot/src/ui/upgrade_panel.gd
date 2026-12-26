@@ -11,7 +11,6 @@ const BRANCH_ORDER: Array[StringName] = [
 	UpgradeConfig.BRANCH_BACKPACK,
 	UpgradeConfig.BRANCH_STATION_RADIUS,
 	UpgradeConfig.BRANCH_HELPER_HIRE,
-	UpgradeConfig.BRANCH_HELPER_UPGRADE,
 ]
 
 const BRANCH_TITLES: Dictionary = {
@@ -19,7 +18,7 @@ const BRANCH_TITLES: Dictionary = {
 	&"blower": "Снегоуборщик",
 	&"backpack": "Рюкзак",
 	&"station_radius": "Зона станций",
-	&"helper_hire": "Помощник",
+	&"helper_hire": "Робот-пылесос",
 	&"helper_upgrade": "Навык помощника",
 }
 

@@ -228,96 +228,62 @@ def build() -> None:
     pack_parts.append(make_beveled_box("GrateX", (0.23, 0.020, 0.020), (0.0, 0.295, 1.232), col, mat_dark, bevel=0.004))
     pack_parts.append(make_beveled_box("GrateY", (0.020, 0.23, 0.020), (0.0, 0.295, 1.232), col, mat_dark, bevel=0.004))
 
-    # 7. Create 9-bone Armature
-    bones_def = [
-        ("Root", (0.0, 0.0, 0.0), (0.0, 0.0, 0.22), None),
-        ("Pelvis", (0.0, 0.0, 0.60), (0.0, 0.0, 0.72), "Root"),
-        ("Torso", (0.0, 0.0, 0.72), (0.0, 0.0, 1.17), "Pelvis"),
-        ("Head", (0.0, 0.0, 1.20), (0.0, 0.0, 1.62), "Torso"),
-        ("ArmL", (-0.23, 0.0, 1.07), (-0.376, -0.116, 0.648), "Torso"),
-        ("ArmR", (0.23, 0.0, 1.07), (0.376, -0.116, 0.648), "Torso"),
-        ("LegL", (-0.125, 0.0, 0.57), (-0.125, 0.0, 0.05), "Pelvis"),
-        ("LegR", (0.125, 0.0, 0.57), (0.125, 0.0, 0.05), "Pelvis"),
-        ("Backpack", (0.0, 0.285, 0.93), (0.0, 0.285, 1.20), "Torso"),
-    ]
-    arm_obj = create_armature("HeroRig", bones_def, col)
-    bind_meshes_to_bone(
-        arm_obj,
-        {
-            "Pelvis": pelvis_parts,
-            "Torso": torso_parts,
-            "Head": head_parts,
-            "ArmL": arm_l_parts,
-            "ArmR": arm_r_parts,
-            "LegL": leg_l_parts,
-            "LegR": leg_r_parts,
-            "Backpack": pack_parts,
-        },
-        "player_cleaner",
-    )
+    # 7. Build articulated rigid-part hierarchy with exact joint pivots (zero Skeleton3D skinning overhead)
+    from mathutils import Vector
+    from craft_helpers import join_mesh_objects, triangulate_ngons
 
-    # 8. Push 4 looping NLA clips: Idle, Walk, PushShovel, PushBlower
-    push_pose_action_to_nla(
-        arm_obj,
-        "Idle",
-        30,
-        {
-            "Torso": [(1, None, (0.0, 0.0, 0.0), None), (15, None, (2.5, 0.0, 0.0), None), (30, None, (0.0, 0.0, 0.0), None)],
-            "Head": [(1, None, (0.0, 0.0, -3.0), None), (15, None, (-2.0, 0.0, 3.0), None), (30, None, (0.0, 0.0, -3.0), None)],
-            "ArmL": [(1, None, (0.0, 0.0, 0.0), None), (15, None, (4.0, 0.0, 0.0), None), (30, None, (0.0, 0.0, 0.0), None)],
-            "ArmR": [(1, None, (0.0, 0.0, 0.0), None), (15, None, (4.0, 0.0, 0.0), None), (30, None, (0.0, 0.0, 0.0), None)],
-        },
-    )
-    push_pose_action_to_nla(
-        arm_obj,
-        "Walk",
-        24,
-        {
-            "Pelvis": [
-                (1, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), None),
-                (7, (0.0, 0.0, 0.036), (0.0, 4.0, 0.0), None),
-                (13, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), None),
-                (19, (0.0, 0.0, 0.036), (0.0, -4.0, 0.0), None),
-                (24, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), None),
-            ],
-            "LegL": [(1, None, (-26.0, 0.0, 0.0), None), (13, None, (26.0, 0.0, 0.0), None), (24, None, (-26.0, 0.0, 0.0), None)],
-            "LegR": [(1, None, (26.0, 0.0, 0.0), None), (13, None, (-26.0, 0.0, 0.0), None), (24, None, (26.0, 0.0, 0.0), None)],
-            "ArmL": [(1, None, (22.0, 0.0, 0.0), None), (13, None, (-22.0, 0.0, 0.0), None), (24, None, (22.0, 0.0, 0.0), None)],
-            "ArmR": [(1, None, (-22.0, 0.0, 0.0), None), (13, None, (22.0, 0.0, 0.0), None), (24, None, (-22.0, 0.0, 0.0), None)],
-        },
-    )
-    push_pose_action_to_nla(
-        arm_obj,
-        "PushShovel",
-        24,
-        {
-            "Torso": [(1, None, (16.0, 0.0, 0.0), None), (12, None, (24.0, 0.0, 0.0), None), (24, None, (16.0, 0.0, 0.0), None)],
-            "ArmL": [(1, None, (40.0, 0.0, 0.0), None), (12, None, (52.0, 0.0, 0.0), None), (24, None, (40.0, 0.0, 0.0), None)],
-            "ArmR": [(1, None, (40.0, 0.0, 0.0), None), (12, None, (52.0, 0.0, 0.0), None), (24, None, (40.0, 0.0, 0.0), None)],
-            "LegL": [(1, None, (-22.0, 0.0, 0.0), None), (12, None, (22.0, 0.0, 0.0), None), (24, None, (-22.0, 0.0, 0.0), None)],
-            "LegR": [(1, None, (22.0, 0.0, 0.0), None), (12, None, (-22.0, 0.0, 0.0), None), (24, None, (22.0, 0.0, 0.0), None)],
-        },
-    )
-    push_pose_action_to_nla(
-        arm_obj,
-        "PushBlower",
-        24,
-        {
-            "Torso": [(1, None, (10.0, 0.0, 0.0), None), (12, None, (14.0, 0.0, 0.0), None), (24, None, (10.0, 0.0, 0.0), None)],
-            "ArmL": [(1, None, (58.0, 0.0, 0.0), None), (12, None, (62.0, 0.0, 0.0), None), (24, None, (58.0, 0.0, 0.0), None)],
-            "ArmR": [(1, None, (58.0, 0.0, 0.0), None), (12, None, (62.0, 0.0, 0.0), None), (24, None, (58.0, 0.0, 0.0), None)],
-            "LegL": [(1, None, (-20.0, 0.0, 0.0), None), (12, None, (20.0, 0.0, 0.0), None), (24, None, (-20.0, 0.0, 0.0), None)],
-            "LegR": [(1, None, (20.0, 0.0, 0.0), None), (12, None, (-20.0, 0.0, 0.0), None), (24, None, (20.0, 0.0, 0.0), None)],
-            "Backpack": [(1, None, (0.0, 0.0, 0.0), None), (12, None, (2.5, 0.0, 0.0), None), (24, None, (0.0, 0.0, 0.0), None)],
-        },
-    )
+    def _make_pivoted_part(parts_list, name, pivot_world, parent_obj=None, parent_pivot=(0.0, 0.0, 0.0)):
+        obj = join_mesh_objects(parts_list, name)
+        triangulate_ngons(obj)
+        pv = Vector(pivot_world)
+        for v in obj.data.vertices:
+            v.co -= pv
+        obj.data.update()
+        if parent_obj is not None:
+            obj.parent = parent_obj
+            pp = Vector(parent_pivot)
+            obj.location = (pv.x - pp.x, pv.y - pp.y, pv.z - pp.z)
+        else:
+            obj.location = (pv.x, pv.y, pv.z)
+        return obj
+
+    pelvis_pv = (0.0, 0.0, 0.60)
+    torso_pv = (0.0, 0.0, 0.72)
+    head_pv = (0.0, 0.0, 1.20)
+    arm_l_pv = (-0.23, 0.0, 1.07)
+    arm_r_pv = (0.23, 0.0, 1.07)
+    leg_l_pv = (-0.125, 0.0, 0.57)
+    leg_r_pv = (0.125, 0.0, 0.57)
+    pack_pv = (0.0, 0.285, 0.93)
+
+    pelvis_obj = _make_pivoted_part(pelvis_parts, "Pelvis", pelvis_pv)
+    torso_obj = _make_pivoted_part(torso_parts, "Torso", torso_pv, pelvis_obj, pelvis_pv)
+    head_obj = _make_pivoted_part(head_parts, "Head", head_pv, torso_obj, torso_pv)
+    arm_l_obj = _make_pivoted_part(arm_l_parts, "Arm_L", arm_l_pv, torso_obj, torso_pv)
+    arm_r_obj = _make_pivoted_part(arm_r_parts, "Arm_R", arm_r_pv, torso_obj, torso_pv)
+    pack_obj = _make_pivoted_part(pack_parts, "Backpack", pack_pv, torso_obj, torso_pv)
+    leg_l_obj = _make_pivoted_part(leg_l_parts, "Leg_L", leg_l_pv, pelvis_obj, pelvis_pv)
+    leg_r_obj = _make_pivoted_part(leg_r_parts, "Leg_R", leg_r_pv, pelvis_obj, pelvis_pv)
+
+    bpy.context.view_layer.update()
+    all_parts = [pelvis_obj, torso_obj, head_obj, arm_l_obj, arm_r_obj, pack_obj, leg_l_obj, leg_r_obj]
+    min_z = min((o.matrix_world @ Vector(c)).z for o in all_parts for c in o.bound_box)
+    pelvis_obj.location.z -= min_z
+    bpy.context.view_layer.update()
 
     out_dir = Path(__file__).resolve().parent / "out"
     out_dir.mkdir(parents=True, exist_ok=True)
-    export_animated_glb(out_dir / "player_cleaner.glb")
-    for tr in arm_obj.animation_data.nla_tracks:
-        tr.mute = True
-    arm_obj.data.pose_position = "REST"
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.export_scene.gltf(
+        filepath=str(out_dir / "player_cleaner.glb"),
+        export_format="GLB",
+        use_selection=True,
+        export_apply=True,
+        export_materials="EXPORT",
+        export_texcoords=True,
+        export_normals=True,
+        export_yup=True,
+    )
     export.save_blend(out_dir / "asset.blend")
 
 

@@ -537,21 +537,66 @@ func has_cell_type_in_radius(world_pos: Vector3, radius: float, cell_type: int) 
 	return false
 
 
+func sample_snow_height(world_pos: Vector3) -> float:
+	var c: Vector2i = world_to_cell(world_pos)
+	var idx: int = get_cell_index(c.x, c.y)
+	if idx == -1:
+		return 0.0
+	return heights[idx]
+
+
 func find_nearest_cell_of_type(world_pos: Vector3, cell_type: int) -> Vector2i:
+	## Expanding square-ring search from world_pos: O(r^2) instead of full-grid O(W*H) scan.
+	if _remaining_snow_cells <= 0:
+		return Vector2i(-1, -1)
+	var center: Vector2i = world_to_cell(world_pos)
+	var cx0: int = clampi(center.x, 0, width - 1)
+	var cz0: int = clampi(center.y, 0, height - 1)
+	if types[cz0 * width + cx0] == cell_type:
+		return Vector2i(cx0, cz0)
+
 	var best_cell := Vector2i(-1, -1)
 	var best_dist_sq: float = INF
-	for cz in range(height):
-		var row_off: int = cz * width
-		for cx in range(width):
-			if types[row_off + cx] != cell_type:
+	var max_r: int = maxi(maxi(cx0, width - 1 - cx0), maxi(cz0, height - 1 - cz0))
+	var stop_r: int = max_r
+
+	for r in range(1, max_r + 1):
+		if r > stop_r:
+			break
+		var min_x: int = maxi(cx0 - r, 0)
+		var max_x: int = mini(cx0 + r, width - 1)
+		var min_z: int = maxi(cz0 - r, 0)
+		var max_z: int = mini(cz0 + r, height - 1)
+
+		# Top & bottom edges of ring r
+		for edge_z in [cz0 - r, cz0 + r]:
+			if edge_z < 0 or edge_z >= height:
 				continue
-			var cpos: Vector3 = cell_to_world(cx, cz)
-			var dx: float = cpos.x - world_pos.x
-			var dz: float = cpos.z - world_pos.z
-			var dsq: float = dx * dx + dz * dz
-			if dsq < best_dist_sq:
-				best_dist_sq = dsq
-				best_cell = Vector2i(cx, cz)
+			var row_off: int = edge_z * width
+			for cx in range(min_x, max_x + 1):
+				if types[row_off + cx] != cell_type:
+					continue
+				var dsq: float = float((cx - cx0) * (cx - cx0) + (edge_z - cz0) * (edge_z - cz0))
+				if dsq < best_dist_sq:
+					best_dist_sq = dsq
+					best_cell = Vector2i(cx, edge_z)
+
+		# Left & right edges of ring r (excluding corners already checked)
+		for edge_x in [cx0 - r, cx0 + r]:
+			if edge_x < 0 or edge_x >= width:
+				continue
+			for cz in range(min_z + 1, max_z):
+				if types[cz * width + edge_x] != cell_type:
+					continue
+				var dsq: float = float((edge_x - cx0) * (edge_x - cx0) + (cz - cz0) * (cz - cz0))
+				if dsq < best_dist_sq:
+					best_dist_sq = dsq
+					best_cell = Vector2i(edge_x, cz)
+
+		if best_cell.x >= 0 and stop_r == max_r:
+			# Only need to check up to Euclidean radius ceil(sqrt(best_dist_sq))
+			stop_r = mini(max_r, int(ceil(sqrt(best_dist_sq))))
+
 	return best_cell
 
 

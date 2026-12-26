@@ -1,235 +1,358 @@
-"""High-craft stylized 4-bone rigged & animated thermal snow-melting unload station for Snow Cleaners (Blender 5.3.1)."""
+"""Rustic Brick Outdoor Snow-Melting Stove (unload_station — Option B).
+
+Faces -Y in Blender (= +Z forward in Godot, FRONT on contact sheet).
+Grounded, cozy winter heating furnace with zero Skeleton3D skinning overhead:
+  Furnace_Body (root)
+    ├── Firebox_Embers (layered glowing coals & charred logs inside arched iron firebox)
+    └── Chimney_Cap (pivoted conical stovepipe rain hood cleanly clear of cauldron)
+"""
+
 from __future__ import annotations
 
 import math
 import sys
 from pathlib import Path
 
-import bmesh
 import bpy
 from mathutils import Vector
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "assets_src" / "3d"))
-sys.path.insert(0, str(ROOT / ".blender-studio"))
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-from blender_kit import export, scene  # type: ignore
-from craft_helpers import (  # type: ignore
-    bind_meshes_to_bone,
-    create_armature,
-    export_animated_glb,
-    finalize_bmesh,
+from craft_helpers import (
+    join_mesh_objects,
     make_beveled_box,
     make_beveled_cylinder,
+    make_lathe_profile,
     make_pbr_material,
     make_sphere_sculpt,
     make_swept_tube,
-    push_pose_action_to_nla,
+    triangulate_ngons,
 )
 
 
-def make_beveled_concave_hopper(name: str, cy: float, z_bot: float, z_top: float, r_bot: float, r_top: float, col, mat) -> bpy.types.Object:
-    """Chunky beveled 8-sided concave thermal intake hopper with crisp stylized rims."""
-    bm = bmesh.new()
-    segs = 8
-    wall = 0.062
-    out_b, out_t, in_t, in_b = [], [], [], []
-    for s in range(segs):
-        ang = 2.0 * math.pi * (s + 0.5) / segs
-        ca, sa = math.cos(ang), math.sin(ang)
-        out_b.append(bm.verts.new(Vector((ca * r_bot, cy + sa * r_bot, z_bot))))
-        out_t.append(bm.verts.new(Vector((ca * r_top, cy + sa * r_top, z_top))))
-        in_t.append(bm.verts.new(Vector((ca * (r_top - wall), cy + sa * (r_top - wall), z_top))))
-        in_b.append(bm.verts.new(Vector((ca * (r_bot - wall), cy + sa * (r_bot - wall), z_bot + 0.08))))
-
-    for s in range(segs):
-        sn = (s + 1) % segs
-        bm.faces.new((out_b[s], out_b[sn], out_t[sn], out_t[s]))
-        bm.faces.new((out_t[s], out_t[sn], in_t[sn], in_t[s]))
-        bm.faces.new((in_t[s], in_t[sn], in_b[sn], in_b[s]))
-    bm.faces.new(list(reversed(out_b)))
-    bm.faces.new(in_b)
-    return finalize_bmesh(name, bm, col, mat, smooth=False, bevel_width=0.016, bevel_segments=2)
+def clear_scene() -> None:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def build() -> None:
-    scene.reset_scene()
+def export_glb(filepath: Path) -> None:
+    filepath.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.export_scene.gltf(
+        filepath=str(filepath),
+        export_format="GLB",
+        use_selection=True,
+        export_apply=True,
+        export_materials="EXPORT",
+        export_texcoords=True,
+        export_normals=True,
+        export_yup=True,
+    )
+
+
+def build_asset() -> None:
+    clear_scene()
     col = bpy.context.scene.collection
 
-    mat_concrete = make_pbr_material("Station_Concrete", (0.34, 0.38, 0.43), roughness=0.66)
-    mat_blue = make_pbr_material("Station_CobaltBody", (0.06, 0.28, 0.64), metallic=0.28, roughness=0.30, coat_weight=0.50)
-    mat_steel = make_pbr_material("Station_Steel", (0.70, 0.75, 0.81), metallic=0.88, roughness=0.26)
-    mat_dark = make_pbr_material("Station_DarkIron", (0.065, 0.075, 0.095), metallic=0.80, roughness=0.40)
-    mat_yellow = make_pbr_material("Station_HazardYellow", (0.94, 0.56, 0.015), metallic=0.10, roughness=0.34)
-    mat_glow = make_pbr_material(
-        "Station_WarmBeacon",
-        (1.0, 0.46, 0.04),
-        roughness=0.10,
-        coat_weight=0.8,
-        emission=(1.0, 0.36, 0.02),
-        emission_strength=2.2,
+    # Consolidated cozy winter heating palette (9 materials)
+    mat_stone = make_pbr_material("Stove_HearthStone", (0.42, 0.41, 0.40), roughness=0.88, metallic=0.02)
+    mat_mortar = make_pbr_material("Stove_Mortar", (0.56, 0.52, 0.47), roughness=0.92, metallic=0.0)
+    mat_brick_a = make_pbr_material("Stove_BrickRed", (0.62, 0.22, 0.14), roughness=0.84, metallic=0.02)
+    mat_brick_b = make_pbr_material("Stove_BrickRusset", (0.48, 0.17, 0.11), roughness=0.86, metallic=0.02)
+    mat_iron = make_pbr_material("Stove_CastIron", (0.14, 0.15, 0.17), roughness=0.56, metallic=0.72)
+    mat_iron_dark = make_pbr_material("Stove_IronDark", (0.06, 0.07, 0.08), roughness=0.70, metallic=0.58)
+    mat_brass = make_pbr_material("Stove_BrassLatch", (0.78, 0.54, 0.18), roughness=0.35, metallic=0.82)
+    mat_bark = make_pbr_material("Stove_LogBark", (0.28, 0.17, 0.10), roughness=0.90, metallic=0.0)
+    mat_wood_cut = make_pbr_material("Stove_LogCut", (0.78, 0.60, 0.38), roughness=0.78, metallic=0.0)
+    mat_embers = make_pbr_material(
+        "Stove_EmbersGlow", (1.0, 0.24, 0.02), roughness=0.38, metallic=0.0,
+        emission=(1.0, 0.28, 0.03), emission_strength=4.2,
     )
-    mat_cyan = make_pbr_material(
-        "Station_StatusCyan",
-        (0.08, 0.85, 0.96),
-        roughness=0.12,
-        emission=(0.06, 0.78, 0.96),
-        emission_strength=1.70,
-    )
+    mat_water = make_pbr_material("Stove_MeltWater", (0.16, 0.34, 0.44), roughness=0.22, metallic=0.06)
+    mat_snow = make_pbr_material("Stove_MeltingSnow", (0.90, 0.95, 1.0), roughness=0.75, metallic=0.0)
 
-    root_parts: list[bpy.types.Object] = []
-    hopper_parts: list[bpy.types.Object] = []
-    turbine_parts: list[bpy.types.Object] = []
-    beacon_parts: list[bpy.types.Object] = []
+    brick_mats = [mat_brick_a, mat_brick_b]
+    parts: list[bpy.types.Object] = []
 
-    # Shift hopper forward (-Y = -0.16) and steam stack tower cleanly behind (+Y = +0.52) -> ZERO interpenetration!
-    hop_y = -0.14
-    stack_y = 0.52
+    # Forward is -Y (firebox faces -Y / FRONT; chimney stands on rear masonry chase at +Y)
+    cx = 0.08
+    cy = -0.06
 
-    # 1. Heavy double-stepped beveled octagonal concrete pad seated at Z=0.0 (1.50 x 1.50 m)
-    root_parts.append(make_beveled_cylinder("OctPadBase", 0.75, 0.14, (0.0, 0.0, 0.07), col, mat_concrete, radius_top=0.73, segments=8, bevel=0.024, smooth=False))
-    root_parts.append(make_beveled_cylinder("OctPadTrim", 0.67, 0.06, (0.0, 0.0, 0.16), col, mat_dark, radius_top=0.66, segments=8, bevel=0.012, smooth=False))
-    # 4 corner hazard bollards with plenty of breathing margin on the pad
-    for i in range(4):
-        ang = math.pi * 0.25 + i * math.pi * 0.5
-        bx, by = math.cos(ang) * 0.64, math.sin(ang) * 0.64
-        root_parts.append(make_beveled_cylinder(f"BollardFoot_{i}", 0.068, 0.04, (bx, by, 0.16), col, mat_dark, segments=10, bevel=0.008, smooth=False))
-        root_parts.append(make_beveled_cylinder(f"Bollard_{i}", 0.048, 0.34, (bx, by, 0.33), col, mat_yellow, segments=12, bevel=0.010))
-        root_parts.append(make_beveled_cylinder(f"BollardCap_{i}", 0.052, 0.05, (bx, by, 0.50), col, mat_dark, segments=12, bevel=0.008))
+    # 1. Grounded stone hearth slab + front ash apron (-Y)
+    parts.append(make_beveled_box(
+        "Hearth_Slab", (1.52, 1.44, 0.15), (0.0, 0.02, 0.075), col, mat_stone, bevel=0.022,
+    ))
+    parts.append(make_beveled_box(
+        "Hearth_Apron", (0.88, 0.24, 0.10), (cx, cy - 0.68, 0.050), col, mat_stone, bevel=0.016,
+    ))
 
-    # 2. Main cobalt thermal furnace drum centered under hopper (y = -0.14)
-    root_parts.append(make_beveled_cylinder("FurnaceDrum", 0.45, 0.46, (0.0, hop_y, 0.40), col, mat_blue, radius_top=0.43, segments=16, bevel=0.022))
-    root_parts.append(make_beveled_cylinder("FurnaceBandMid", 0.465, 0.075, (0.0, hop_y, 0.40), col, mat_steel, segments=16, bevel=0.010))
-    root_parts.append(make_beveled_cylinder("FurnaceFlangeTop", 0.445, 0.055, (0.0, hop_y, 0.61), col, mat_dark, segments=16, bevel=0.010, smooth=False))
+    # 2. Inner mortar core block
+    parts.append(make_beveled_box(
+        "Mortar_Core", (0.92, 0.88, 0.98), (cx, cy, 0.64), col, mat_mortar, bevel=0.012,
+    ))
 
-    # 3. Dedicated rear thermal boiler & OPEN vented steam stack tower (y = +0.52 -> completely clear of hopper!)
-    root_parts.append(make_beveled_box("BoilerBridge", (0.46, 0.26, 0.40), (0.0, 0.22, 0.38), col, mat_dark, bevel=0.020, smooth=False))
-    root_parts.append(make_beveled_box("StackHousing", (0.46, 0.34, 1.24), (0.0, stack_y, 0.79), col, mat_blue, bevel=0.026, smooth=False))
-    root_parts.append(make_beveled_box("StackCollarTop", (0.50, 0.38, 0.09), (0.0, stack_y, 1.41), col, mat_dark, bevel=0.016, smooth=False))
-    # Steam chimney flue with open top + 3 struts supporting raised rain-cap (steam vents cleanly!)
-    root_parts.append(make_beveled_cylinder("SteamPipe", 0.135, 0.72, (0.0, stack_y, 1.80), col, mat_steel, radius_top=0.120, segments=16, bevel=0.014))
-    root_parts.append(make_beveled_cylinder("SteamFlueRim", 0.135, 0.045, (0.0, stack_y, 2.16), col, mat_dark, segments=16, bevel=0.008))
-    root_parts.append(make_beveled_cylinder("SteamRing1", 0.155, 0.055, (0.0, stack_y, 1.66), col, mat_dark, segments=16, bevel=0.008))
-    root_parts.append(make_beveled_cylinder("SteamRing2", 0.150, 0.055, (0.0, stack_y, 1.96), col, mat_dark, segments=16, bevel=0.008))
-    # 3 steel struts + elevated rain cap leaving a clear open vent gap at Z=2.18..2.29
-    for si in range(3):
-        ang = 2.0 * math.pi * si / 3.0
-        root_parts.append(make_beveled_cylinder(f"CapStrut_{si}", 0.014, 0.14, (math.cos(ang) * 0.105, stack_y + math.sin(ang) * 0.105, 2.23), col, mat_dark, segments=8, bevel=0.002))
-    root_parts.append(make_beveled_cylinder("SteamRainCap", 0.185, 0.065, (0.0, stack_y, 2.31), col, mat_dark, radius_top=0.06, segments=16, bevel=0.010, smooth=False))
+    # Rear brick flue pedestal (+Y) supporting the chimney completely clear of the cauldron
+    chim_x = cx - 0.12
+    chim_y = cy + 0.56
+    parts.append(make_beveled_box(
+        "Flue_Pedestal", (0.42, 0.34, 1.02), (chim_x, chim_y - 0.04, 0.66), col, mat_brick_b, bevel=0.014,
+    ))
+    parts.append(make_beveled_box(
+        "Flue_CapStone", (0.46, 0.38, 0.07), (chim_x, chim_y - 0.04, 1.18), col, mat_stone, bevel=0.012,
+    ))
 
-    # Twin thermal coolant pipes with flanged mounting collars connecting furnace drum -> rear boiler housing (NEVER touching hopper!)
-    for sx in (-0.34, 0.34):
-        pipe_pts = [(sx, hop_y + 0.08, 0.40), (sx, 0.18, 0.40), (sx * 0.85, stack_y - 0.06, 0.48), (sx * 0.85, stack_y - 0.06, 0.96)]
-        root_parts.append(make_swept_tube(f"CoolantPipe_{sx}", pipe_pts, 0.036, col, mat_steel, segments=12))
-        # Bolted steel socket flanges at both pipe terminations
-        root_parts.append(make_beveled_cylinder(f"PipeFlangeA_{sx}", 0.056, 0.045, (sx, hop_y + 0.08, 0.40), col, mat_dark, segments=12, bevel=0.006, rotation=(0.0, math.pi * 0.5, 0.0)))
-        root_parts.append(make_beveled_cylinder(f"PipeFlangeB_{sx}", 0.056, 0.045, (sx * 0.85, stack_y - 0.06, 0.96), col, mat_dark, segments=12, bevel=0.006))
+    # 3. Staggered raised brick courses on all 4 sides
+    course_h = 0.132
+    course_gap = 0.008
+    n_courses = 7
+    brick_d = 0.048
+    for row in range(n_courses):
+        zc = 0.15 + course_h * 0.5 + row * (course_h + course_gap)
+        stagger = (row % 2) * 0.115
 
-    # 4. Front control console (-Y side) with glowing cyan screen & buttons
-    root_parts.append(make_beveled_box("ConsoleBody", (0.42, 0.20, 0.50), (0.0, -0.58, 0.42), col, mat_dark, bevel=0.020, smooth=False))
-    root_parts.append(make_beveled_box("ConsoleBezel", (0.34, 0.035, 0.22), (0.0, -0.68, 0.53), col, mat_steel, bevel=0.008, smooth=False))
-    root_parts.append(make_beveled_box("ConsoleScreen", (0.29, 0.028, 0.17), (0.0, -0.692, 0.53), col, mat_cyan, bevel=0.005, smooth=False))
-    for bx in (-0.10, 0.0, 0.10):
-        root_parts.append(make_beveled_cylinder(f"ConsoleBtn_{bx}", 0.022, 0.032, (bx, -0.685, 0.36), col, mat_yellow, segments=10, bevel=0.004, rotation=(math.pi * 0.5, 0.0, 0.0)))
+        # Front (-Y) and Back (+Y) walls
+        for side_y, is_front in ((-0.445, True), (0.445, False)):
+            for c_idx in range(4):
+                bx = cx - 0.35 + c_idx * 0.235 + (stagger - 0.055)
+                bx = max(cx - 0.37, min(cx + 0.37, bx))
+                bw = 0.210
+                if is_front and 1 <= row <= 4 and abs(bx - cx) < 0.22:
+                    continue
+                bmat = brick_mats[(row + c_idx + (0 if is_front else 1)) % 2]
+                parts.append(make_beveled_box(
+                    f"Brick_Y_{row}_{c_idx}_{'F' if is_front else 'B'}",
+                    (bw, brick_d, course_h - 0.008),
+                    (bx, cy + side_y, zc), col, bmat, bevel=0.008,
+                ))
 
-    # 5. Chunky beveled octagonal concave intake hopper centered cleanly at y=-0.14 (Hopper bone)
-    hopper_parts.append(make_beveled_concave_hopper("IntakeHopper", hop_y, 0.62, 1.08, 0.41, 0.54, col, mat_yellow))
-    # Dark steel protective top bumper collar + bolted cross-grate brackets
-    for bi in range(4):
-        ang = bi * math.pi * 0.5
-        hopper_parts.append(make_beveled_box(f"GrateBracket_{bi}", (0.08, 0.08, 0.07), (math.cos(ang) * 0.47, hop_y + math.sin(ang) * 0.47, 1.06), col, mat_dark, bevel=0.010, smooth=False))
-    hopper_parts.append(make_beveled_box("HopperBarX", (0.96, 0.042, 0.042), (0.0, hop_y, 1.06), col, mat_dark, bevel=0.008, smooth=False))
-    hopper_parts.append(make_beveled_box("HopperBarY", (0.042, 0.96, 0.042), (0.0, hop_y, 1.06), col, mat_dark, bevel=0.008, smooth=False))
+        # Left (-X) and Right (+X) walls
+        for side_x, tag in ((-0.465, "L"), (0.465, "R")):
+            for c_idx in range(4):
+                by = cy - 0.33 + c_idx * 0.220 + (stagger - 0.055)
+                by = max(cy - 0.35, min(cy + 0.35, by))
+                bmat = brick_mats[(row + c_idx + (1 if tag == "L" else 0)) % 2]
+                parts.append(make_beveled_box(
+                    f"Brick_X_{row}_{c_idx}_{tag}",
+                    (brick_d, 0.200, course_h - 0.008),
+                    (cx + side_x, by, zc), col, bmat, bevel=0.008,
+                ))
 
-    # 6. Interior spinning thermal turbine blades centered inside hopper (Turbine bone)
-    turbine_parts.append(make_beveled_cylinder("TurbineHub", 0.11, 0.15, (0.0, hop_y, 0.82), col, mat_steel, segments=14, bevel=0.012))
-    for bi in range(6):
-        ang = 2.0 * math.pi * bi / 6.0
-        turbine_parts.append(make_beveled_box(
-            f"TurbineBlade_{bi}",
-            (0.28, 0.082, 0.026),
-            (math.cos(ang) * 0.21, hop_y + math.sin(ang) * 0.21, 0.82),
-            col,
-            mat_steel,
-            bevel=0.005,
-            rotation=(math.radians(24.0), 0.0, ang),
-            smooth=False,
+    # 4. Heavy cast-iron top cornice rim & 4 vertical corner iron straps
+    parts.append(make_beveled_box(
+        "Iron_TopPlate", (1.02, 0.98, 0.075), (cx, cy, 1.155), col, mat_iron, bevel=0.014,
+    ))
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            parts.append(make_beveled_box(
+                f"Corner_Strap_{int(sx)}_{int(sy)}", (0.062, 0.062, 1.00),
+                (cx + sx * 0.475, cy + sy * 0.455, 0.65), col, mat_iron, bevel=0.008,
+            ))
+
+    # 5. Front Cast-Iron Firebox Frame, Grate Door & Recessed Dark Interior (-Y = FRONT!)
+    parts.append(make_beveled_box(
+        "Firebox_Interior", (0.48, 0.18, 0.50), (cx, cy - 0.38, 0.56), col, mat_iron_dark, bevel=0.008,
+    ))
+    parts.append(make_beveled_box(
+        "Firebox_FrameL", (0.065, 0.095, 0.54), (cx - 0.245, cy - 0.465, 0.56), col, mat_iron, bevel=0.008,
+    ))
+    parts.append(make_beveled_box(
+        "Firebox_FrameR", (0.065, 0.095, 0.54), (cx + 0.245, cy - 0.465, 0.56), col, mat_iron, bevel=0.008,
+    ))
+    parts.append(make_beveled_box(
+        "Firebox_Sill", (0.58, 0.130, 0.065), (cx, cy - 0.475, 0.29), col, mat_iron, bevel=0.009,
+    ))
+    parts.append(make_beveled_box(
+        "Firebox_Lintel", (0.58, 0.118, 0.088), (cx, cy - 0.472, 0.84), col, mat_iron, bevel=0.012,
+    ))
+    # Iron grate bars spaced cleanly to showcase glowing coals
+    for i in range(5):
+        gx = cx - 0.16 + i * 0.08
+        parts.append(make_beveled_cylinder(
+            f"Firebox_Bar_{i}", 0.011, 0.48, (gx, cy - 0.495, 0.56), col, mat_iron,
+            segments=8, bevel=0.002,
+        ))
+    parts.append(make_beveled_box(
+        "Firebox_CrossBar", (0.44, 0.030, 0.032), (cx, cy - 0.504, 0.64), col, mat_iron, bevel=0.005,
+    ))
+    parts.append(make_beveled_cylinder(
+        "Firebox_Latch", 0.022, 0.055, (cx + 0.22, cy - 0.525, 0.64), col, mat_brass,
+        segments=10, bevel=0.005, rotation=(math.pi / 2.0, 0.0, 0.0),
+    ))
+    # Charred firewood logs resting inside firebox (contrast behind glowing embers)
+    parts.append(make_beveled_cylinder(
+        "Firebox_CharLogL", 0.042, 0.34, (cx - 0.07, cy - 0.42, 0.43), col, mat_iron_dark,
+        segments=8, bevel=0.005, rotation=(0.15, 1.15, 0.35),
+    ))
+    parts.append(make_beveled_cylinder(
+        "Firebox_CharLogR", 0.040, 0.32, (cx + 0.08, cy - 0.41, 0.44), col, mat_iron_dark,
+        segments=8, bevel=0.005, rotation=(-0.12, -1.10, -0.25),
+    ))
+
+    # 6. Heavy Cast-Iron Snow-Melting Cauldron / Vat on Top (positioned forward, 100% clear of chimney!)
+    vat_cy = cy - 0.04
+    vat_profile = [
+        (0.0, 1.18),
+        (0.33, 1.18),
+        (0.38, 1.25),
+        (0.42, 1.38),
+        (0.445, 1.49),
+        (0.455, 1.53),
+        (0.405, 1.535),
+        (0.380, 1.46),
+        (0.330, 1.34),
+        (0.0, 1.33),
+    ]
+    parts.append(make_lathe_profile("Melting_Vat", vat_profile, (cx, vat_cy, 0.0), col, mat_iron, segments=28))
+
+    # Flat recessed dark melt-water disc (smooth=False so no pearly bubble highlight!)
+    parts.append(make_beveled_cylinder(
+        "Vat_WaterPool", 0.355, 0.024, (cx, vat_cy, 1.355), col, mat_water,
+        segments=24, bevel=0.002, smooth=False,
+    ))
+    # Small melting snow chunks resting on the grate for clear gameplay cue
+    parts.append(make_sphere_sculpt(
+        "MeltSnow_A", 0.095, (cx - 0.10, vat_cy - 0.04, 1.515), col, mat_snow,
+        segments=10, ring_count=8, scale=(1.2, 0.9, 0.45),
+    ))
+    parts.append(make_sphere_sculpt(
+        "MeltSnow_B", 0.075, (cx + 0.12, vat_cy + 0.07, 1.510), col, mat_snow,
+        segments=10, ring_count=8, scale=(1.0, 1.1, 0.42),
+    ))
+    # Heavy iron snow-melting grate bars over cauldron
+    for i in range(-2, 3):
+        bar_len = 2.0 * math.sqrt(max(0.395 * 0.395 - (i * 0.125) ** 2, 0.03))
+        parts.append(make_beveled_box(
+            f"Vat_GrateBar_{i}", (bar_len, 0.022, 0.024),
+            (cx, vat_cy + i * 0.125, 1.495), col, mat_iron_dark, bevel=0.004,
+        ))
+    parts.append(make_beveled_box(
+        "Vat_GrateCross", (0.026, 0.76, 0.026), (cx, vat_cy, 1.488), col, mat_iron_dark, bevel=0.004,
+    ))
+    for sx, tag in ((-1.0, "L"), (1.0, "R")):
+        h_pts = [
+            Vector((cx + sx * 0.41, vat_cy - 0.09, 1.42)),
+            Vector((cx + sx * 0.50, vat_cy - 0.09, 1.42)),
+            Vector((cx + sx * 0.50, vat_cy + 0.09, 1.42)),
+            Vector((cx + sx * 0.41, vat_cy + 0.09, 1.42)),
+        ]
+        parts.append(make_swept_tube(
+            f"Vat_Handle_{tag}", h_pts, [0.015] * 4, col, mat_iron, segments=8, cap_ends=True,
         ))
 
-    # 7. Dedicated side-mounted CAGED rotating amber status beacon (x=+0.24, y=stack_y, z=1.52..1.98 -> never blocks steam!)
-    root_parts.append(make_beveled_cylinder("BeaconMast", 0.032, 0.36, (0.24, stack_y, 1.60), col, mat_dark, segments=10, bevel=0.005))
-    beacon_parts.append(make_beveled_cylinder("BeaconBase", 0.082, 0.055, (0.24, stack_y, 1.80), col, mat_yellow, segments=14, bevel=0.008, smooth=False))
-    beacon_parts.append(make_sphere_sculpt("BeaconDome", 0.072, (0.24, stack_y, 1.875), col, mat_glow, scale=(1.0, 1.0, 1.25), segments=14, ring_count=10))
-    # Protective industrial wire cage around beacon
-    beacon_parts.append(make_beveled_cylinder("BeaconCageTop", 0.078, 0.022, (0.24, stack_y, 1.965), col, mat_dark, segments=14, bevel=0.004))
-    for ci in range(4):
-        ang = ci * math.pi * 0.5
-        beacon_parts.append(make_beveled_cylinder(f"CageBar_{ci}", 0.009, 0.16, (0.24 + math.cos(ang) * 0.075, stack_y + math.sin(ang) * 0.075, 1.885), col, mat_dark, segments=6, bevel=0.002))
+    # 7. Tall Riveted Stovepipe Chimney on Rear Masonry Pedestal (100% clear of cauldron rim!)
+    parts.append(make_beveled_cylinder(
+        "Chimney_Flange", 0.145, 0.07, (chim_x, chim_y, 1.24), col, mat_iron, segments=20, bevel=0.008,
+    ))
+    parts.append(make_beveled_cylinder(
+        "Chimney_Pipe", 0.105, 1.00, (chim_x, chim_y, 1.74), col, mat_iron, segments=20, bevel=0.006,
+    ))
+    for rz in (1.48, 1.78, 2.08):
+        parts.append(make_beveled_cylinder(
+            f"Chimney_Collar_{int(rz * 100)}", 0.118, 0.030, (chim_x, chim_y, rz), col, mat_iron_dark,
+            segments=20, bevel=0.004,
+        ))
+    for k in range(4):
+        ang = math.radians(k * 90.0 + 45.0)
+        parts.append(make_beveled_cylinder(
+            f"Chimney_Strut_{k}", 0.009, 0.12,
+            (chim_x + math.cos(ang) * 0.094, chim_y + math.sin(ang) * 0.094, 2.26),
+            col, mat_iron_dark, segments=6, bevel=0.002,
+        ))
 
-    # 8. Create 4-bone Armature
-    bones_def = [
-        ("Root", (0.0, 0.0, 0.0), (0.0, 0.0, 0.30), None),
-        ("Hopper", (0.0, hop_y, 0.62), (0.0, hop_y, 1.08), "Root"),
-        ("Turbine", (0.0, hop_y, 0.82), (0.0, hop_y, 1.00), "Root"),
-        ("Beacon", (0.24, stack_y, 1.80), (0.24, stack_y, 1.98), "Root"),
+    # 8. Stacked Split Firewood Pile on Left Side (-X) in Iron Rack
+    rack_x = -0.57
+    for sy in (-0.28, 0.28):
+        rack_pts = [
+            Vector((rack_x - 0.13, cy + sy, 0.62)),
+            Vector((rack_x - 0.13, cy + sy, 0.17)),
+            Vector((rack_x + 0.12, cy + sy, 0.17)),
+            Vector((rack_x + 0.12, cy + sy, 0.62)),
+        ]
+        parts.append(make_swept_tube(
+            f"LogRack_{int(sy * 100)}", rack_pts, [0.014] * 4, col, mat_iron, segments=8, cap_ends=True,
+        ))
+
+    log_coords = [
+        (-0.62, 0.225), (-0.52, 0.225),
+        (-0.63, 0.320), (-0.53, 0.320),
+        (-0.62, 0.415), (-0.52, 0.415),
+        (-0.58, 0.505),
     ]
-    arm_obj = create_armature("StationRig", bones_def, col)
-    bind_meshes_to_bone(
-        arm_obj,
-        {
-            "Root": root_parts,
-            "Hopper": hopper_parts,
-            "Turbine": turbine_parts,
-            "Beacon": beacon_parts,
-        },
-        "unload_station",
-    )
+    for idx, (lx, lz) in enumerate(log_coords):
+        log_r = 0.048 + (idx % 2) * 0.006
+        log_len = 0.64 + (idx % 3) * 0.03
+        parts.append(make_beveled_cylinder(
+            f"Firewood_Bark_{idx}", log_r, log_len, (lx, cy, lz), col, mat_bark,
+            segments=10, bevel=0.008, rotation=(math.pi / 2.0, 0.0, 0.03 * (idx - 3)),
+        ))
+        parts.append(make_beveled_cylinder(
+            f"Firewood_End_{idx}", log_r * 0.84, log_len + 0.008, (lx, cy, lz), col, mat_wood_cut,
+            segments=10, bevel=0.003, rotation=(math.pi / 2.0, 0.0, 0.03 * (idx - 3)),
+        ))
 
-    # 9. Push 2 looping NLA clips: Idle & Active
-    push_pose_action_to_nla(
-        arm_obj,
-        "Idle",
-        30,
-        {
-            "Turbine": [(1, None, (0.0, 0.0, 0.0), None), (15, None, (0.0, 180.0, 0.0), None), (30, None, (0.0, 360.0, 0.0), None)],
-            "Beacon": [(1, None, (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)), (15, None, (0.0, 180.0, 0.0), (1.08, 1.08, 1.08)), (30, None, (0.0, 360.0, 0.0), (1.0, 1.0, 1.0))],
-        },
+    poker_pts = [
+        Vector((cx + 0.58, cy - 0.14, 0.16)),
+        Vector((cx + 0.52, cy - 0.08, 0.96)),
+    ]
+    parts.append(make_swept_tube(
+        "Fire_Poker", poker_pts, [0.011, 0.012], col, mat_iron, segments=8, cap_ends=True,
+    ))
+    parts.append(make_sphere_sculpt(
+        "Poker_Handle", 0.022, (cx + 0.52, cy - 0.08, 0.98), col, mat_brass,
+        segments=10, ring_count=8, scale=(1.0, 1.0, 1.4),
+    ))
+
+    furnace_body = join_mesh_objects(parts, "Furnace_Body")
+    triangulate_ngons(furnace_body)
+
+    # Layered glowing ember coal bed + flame tongues inside front firebox (-Y)
+    ember_parts: list[bpy.types.Object] = []
+    ember_offsets = [
+        (0.0, 0.0, 0.0, 0.16, 0.09, 0.08),
+        (-0.12, -0.01, -0.02, 0.085, 0.075, 0.07),
+        (0.12, -0.01, -0.02, 0.085, 0.075, 0.07),
+        (-0.06, -0.02, 0.07, 0.065, 0.055, 0.09),
+        (0.06, -0.02, 0.08, 0.065, 0.055, 0.10),
+        (0.0, -0.02, 0.11, 0.055, 0.050, 0.11),
+    ]
+    for i, (ex, ey, ez, sx, sy, sz) in enumerate(ember_offsets):
+        ember_parts.append(make_sphere_sculpt(
+            f"Ember_{i}", 1.0, (ex, ey, ez), col, mat_embers,
+            segments=10, ring_count=8, scale=(sx, sy, sz),
+        ))
+    embers_obj = join_mesh_objects(ember_parts, "Firebox_Embers")
+    triangulate_ngons(embers_obj)
+    embers_obj.parent = furnace_body
+    embers_obj.location = (cx, cy - 0.43, 0.39)
+
+    cap_profile = [
+        (0.0, 0.0),
+        (0.165, 0.0),
+        (0.172, 0.014),
+        (0.042, 0.095),
+        (0.0, 0.105),
+    ]
+    chimney_cap = make_lathe_profile("Chimney_Cap", cap_profile, (0.0, 0.0, 0.0), col, mat_iron, segments=20)
+    triangulate_ngons(chimney_cap)
+    chimney_cap.parent = furnace_body
+    chimney_cap.location = (chim_x, chim_y, 2.295)
+
+    bpy.context.view_layer.update()
+    all_objs = [furnace_body, embers_obj, chimney_cap]
+    min_z = min(
+        (obj.matrix_world @ Vector(corner)).z
+        for obj in all_objs
+        for corner in obj.bound_box
     )
-    push_pose_action_to_nla(
-        arm_obj,
-        "Active",
-        24,
-        {
-            "Hopper": [
-                (1, (0.0, 0.0, 0.0), None, (1.0, 1.0, 1.0)),
-                (6, (0.0, 0.0, -0.025), None, (1.04, 1.04, 0.96)),
-                (12, (0.0, 0.0, 0.015), None, (0.98, 0.98, 1.03)),
-                (18, (0.0, 0.0, -0.025), None, (1.04, 1.04, 0.96)),
-                (24, (0.0, 0.0, 0.0), None, (1.0, 1.0, 1.0)),
-            ],
-            "Turbine": [
-                (1, None, (0.0, 0.0, 0.0), None),
-                (7, None, (0.0, 180.0, 0.0), None),
-                (13, None, (0.0, 360.0, 0.0), None),
-                (19, None, (0.0, 540.0, 0.0), None),
-                (24, None, (0.0, 720.0, 0.0), None),
-            ],
-            "Beacon": [
-                (1, None, (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)),
-                (12, None, (0.0, 360.0, 0.0), (1.16, 1.16, 1.16)),
-                (24, None, (0.0, 720.0, 0.0), (1.0, 1.0, 1.0)),
-            ],
-        },
-    )
+    furnace_body.location.z -= min_z
+    bpy.context.view_layer.update()
 
     out_dir = Path(__file__).resolve().parent / "out"
     out_dir.mkdir(parents=True, exist_ok=True)
-    export_animated_glb(out_dir / "unload_station.glb")
-    for tr in arm_obj.animation_data.nla_tracks:
-        tr.mute = True
-    arm_obj.data.pose_position = "REST"
-    export.save_blend(out_dir / "asset.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=str(out_dir / "asset.blend"))
+    export_glb(out_dir / "unload_station.glb")
 
 
 if __name__ == "__main__":
-    build()
+    build_asset()

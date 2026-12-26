@@ -1,18 +1,9 @@
 {
-  "asset": "unload_station",
-  "category": "hard_surface_prop",
-  "target_dimensions_m": [
-    1.5,
-    1.5,
-    2.35
-  ],
-  "dimension_tolerance_ratio": 0.15,
-  "pivot_rule": "bottom_center",
-  "max_tris": 11500,
-  "allow_open_shells": false,
-  "allow_tiling_uvs": false,
-  "require_rig": true,
-  "export_formats": [
-    "glb"
-  ]
+  "slug": "unload_station",
+  "category": "prop",
+  "target_height_m": 2.38,
+  "max_triangles": 12000,
+  "require_uvs": true,
+  "require_armature": false,
+  "notes": "Cozy rustic brick outdoor snow-melting stove (Option B) with cast-iron firebox, glowing embers, metal melting cauldron/grate on top, riveted stovepipe chimney with pivoted cap, and stacked firewood."
 }

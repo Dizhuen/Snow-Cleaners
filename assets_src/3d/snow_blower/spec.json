@@ -11,8 +11,9 @@
   "max_tris": 11500,
   "allow_open_shells": false,
   "allow_tiling_uvs": false,
-  "require_rig": true,
+  "require_rig": false,
   "export_formats": [
     "glb"
-  ]
+  ],
+  "notes": "Rigid-part stylized winter snow blower (Blower_Chassis, Auger_Rotor, Chute_Nozzle, Wheel_L, Wheel_R) for zero-lag procedural animation."
 }

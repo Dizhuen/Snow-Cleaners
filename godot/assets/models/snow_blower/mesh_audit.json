@@ -2,16 +2,16 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "snow_blower",
-  "timestamp_utc": "2026-12-26T12:38:31Z",
+  "timestamp_utc": "2026-12-26T13:31:15Z",
   "overall_status": "PASS",
   "summary": {
-    "pass": 18,
+    "pass": 16,
     "warn": 0,
     "fail": 0
   },
   "metrics": {
     "geometry": {
-      "object_count": 1,
+      "object_count": 5,
       "vertices": 4092,
       "edges": 8142,
       "faces": 4208,
@@ -41,12 +41,12 @@
       "world_bbox_min_m": [
         -0.665,
         -0.3625,
-        -0.002
+        0.0
       ],
       "world_bbox_max_m": [
         0.665,
         0.4495,
-        0.9865
+        0.9885
       ],
       "dimensions_m": [
         1.33,
@@ -56,9 +56,9 @@
       "bottom_center_m": [
         0.0,
         0.0435,
-        -0.002
+        0.0
       ],
-      "ground_z_error_m": 0.002
+      "ground_z_error_m": 0.0
     },
     "uvs": {
       "objects_missing_uv": [],
@@ -80,9 +80,9 @@
       "missing_image_textures": []
     },
     "rigging": {
-      "is_rigged": true,
-      "armature_count": 1,
-      "bone_count": 6,
+      "is_rigged": false,
+      "armature_count": 0,
+      "bone_count": 0,
       "unweighted_vertices": 0,
       "orphan_armature_modifiers": []
     }
@@ -91,7 +91,7 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 1,
+      "value": 5,
       "threshold": "> 0"
     },
     {
@@ -157,7 +157,7 @@
     {
       "id": "ground_z_error_m",
       "status": "PASS",
-      "value": 0.002,
+      "value": 0.0,
       "threshold": "<= 0.005 m"
     },
     {
@@ -183,18 +183,6 @@
       "status": "PASS",
       "value": [],
       "threshold": "[]"
-    },
-    {
-      "id": "armature_present",
-      "status": "PASS",
-      "value": 1,
-      "threshold": "> 0"
-    },
-    {
-      "id": "unweighted_vertices",
-      "status": "PASS",
-      "value": 0,
-      "threshold": "== 0"
     }
   ]
 }

@@ -1,18 +1,9 @@
 {
-  "asset": "helper_worker",
-  "category": "stylized_character",
-  "target_dimensions_m": [
-    0.65,
-    0.55,
-    1.5
-  ],
-  "dimension_tolerance_ratio": 0.15,
-  "pivot_rule": "bottom_center",
-  "max_tris": 13000,
-  "allow_open_shells": false,
-  "allow_tiling_uvs": false,
-  "require_rig": true,
-  "export_formats": [
-    "glb"
-  ]
+  "slug": "helper_worker",
+  "category": "character",
+  "target_height_m": 0.44,
+  "max_triangles": 12000,
+  "require_uvs": true,
+  "require_armature": false,
+  "notes": "Stylized winter snow robot-vacuum helper with rigid hierarchical sub-nodes (Robot_Body, Brush_L, Brush_R, Wheel_L, Wheel_R, Status_Beacon) for zero-lag procedural animation in Godot 4.8."
 }

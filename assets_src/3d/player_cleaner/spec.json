@@ -11,8 +11,9 @@
   "max_tris": 14500,
   "allow_open_shells": false,
   "allow_tiling_uvs": false,
-  "require_rig": true,
+  "require_rig": false,
   "export_formats": [
     "glb"
-  ]
+  ],
+  "notes": "Articulated rigid-part stylized winter snow-cleaner (Pelvis, Torso, Head, Arm_L, Arm_R, Leg_L, Leg_R, Backpack) for zero-lag procedural animation."
 }

@@ -1,9 +1,10 @@
 class_name UnloadStation
 extends Node3D
-## Unlockable snow unloading station (Quadrillion Carrots style): clickable in medium radius to unlock, zone-only unloading.
+## Unlockable cozy brick snow-melting stove station: clickable in medium radius to unlock, zone-only unloading, lightweight procedural ember/chimney visuals.
 
 signal station_unlocked(station: UnloadStation, cost: int)
 
+const STATION_MODEL_SCENE: PackedScene = preload("res://assets/models/unload_station/unload_station.glb")
 const PICK_COLLISION_LAYER: int = 8
 
 @export var station_id: StringName = &"station_0"
@@ -18,18 +19,16 @@ var is_player_in_interact_range: bool = false
 var is_player_unloading: bool = false
 
 var _visual_root: Node3D = null
-var _pipe_mesh: MeshInstance3D = null
-var _funnel_mesh: MeshInstance3D = null
+var _furnace_body: Node3D = null
+var _embers_mesh: MeshInstance3D = null
+var _chimney_cap: Node3D = null
+var _chimney_cap_rest_pos: Vector3 = Vector3.ZERO
 var _locked_cap: MeshInstance3D = null
-var _beacon_mesh: MeshInstance3D = null
 var _zone_ring: MeshInstance3D = null
 var _label_3d: Label3D = null
 var _pick_body: StaticBody3D = null
-var _anim_player: AnimationPlayer = null
-var _current_clip: StringName = &""
 
-var _pipe_mat: StandardMaterial3D = null
-var _beacon_mat: StandardMaterial3D = null
+var _embers_mat: StandardMaterial3D = null
 var _ring_mat: StandardMaterial3D = null
 
 var _anim_time: float = 0.0
@@ -42,8 +41,15 @@ func _ready() -> void:
 	_apply_state_visuals(0)
 
 
-func get_animation_player() -> AnimationPlayer:
-	return _anim_player
+func get_stove_part_names() -> PackedStringArray:
+	var out := PackedStringArray()
+	if _furnace_body != null:
+		out.append(_furnace_body.name)
+	if _embers_mesh != null:
+		out.append(_embers_mesh.name)
+	if _chimney_cap != null:
+		out.append(_chimney_cap.name)
+	return out
 
 
 func setup(
@@ -80,7 +86,7 @@ func set_radius_bonus(bonus: float) -> void:
 
 
 func get_intake_world_position() -> Vector3:
-	return global_position + Vector3(0.0, 1.15, 0.05)
+	return global_position + Vector3(0.08, 1.52, 0.04)
 
 
 func get_distance_xz(world_pos: Vector3) -> float:
@@ -140,90 +146,79 @@ func update_visuals(delta: float, player_pos: Vector3, player_coins: int, unload
 		if _unlock_pop_timer > 0.0:
 			_unlock_pop_timer = maxf(_unlock_pop_timer - delta, 0.0)
 			var t: float = 1.0 - (_unlock_pop_timer / 0.36)
-			var bounce: float = 1.0 + sin(t * PI * 2.0) * (1.0 - t) * 0.24
-			scale_vec = Vector3(bounce, 1.0 / maxf(bounce, 0.75), bounce)
+			var bounce: float = 1.0 + sin(t * PI * 2.0) * (1.0 - t) * 0.22
+			scale_vec = Vector3(bounce, 1.0 / maxf(bounce, 0.78), bounce)
 		elif _deny_shake_timer > 0.0:
 			_deny_shake_timer = maxf(_deny_shake_timer - delta, 0.0)
 			_visual_root.position.x = sin(_deny_shake_timer * 48.0) * 0.10
+		elif is_player_unloading:
+			var thump: float = 1.0 + 0.025 * sin(_anim_time * 12.0)
+			scale_vec = Vector3(thump, 1.0 / thump, thump)
+			_visual_root.position.x = 0.0
 		else:
 			_visual_root.position.x = 0.0
 		_visual_root.scale = scale_vec
+
+	# Procedural chimney cap steam-pressure rattle when melting snow
+	if _chimney_cap != null:
+		if is_player_unloading:
+			_chimney_cap.position.y = _chimney_cap_rest_pos.y + absf(sin(_anim_time * 16.0)) * 0.045
+			_chimney_cap.rotation.z = sin(_anim_time * 19.0) * 0.11
+			_chimney_cap.rotation.x = cos(_anim_time * 15.0) * 0.07
+		elif is_unlocked:
+			_chimney_cap.position.y = _chimney_cap_rest_pos.y + absf(sin(_anim_time * 3.5)) * 0.008
+			_chimney_cap.rotation.z = sin(_anim_time * 3.0) * 0.02
+			_chimney_cap.rotation.x = 0.0
+		else:
+			_chimney_cap.position = _chimney_cap_rest_pos
+			_chimney_cap.rotation = Vector3.ZERO
 
 	_apply_state_visuals(player_coins)
 
 	if _label_3d != null:
 		var bob: float = sin(_anim_time * 3.8) * 0.08 if (not is_unlocked and is_player_in_interact_range) else 0.0
-		_label_3d.position.y = 2.68 + bob
+		_label_3d.position.y = 2.72 + bob
 
-	if _beacon_mat != null:
+	# Warm cozy firebox coal flicker
+	if _embers_mat != null:
 		if is_unlocked:
-			var pulse: float = 0.85 + 0.35 * sin(_anim_time * (7.5 if is_player_unloading else 2.8))
-			_beacon_mat.emission_energy_multiplier = pulse
+			var flicker: float = sin(_anim_time * 9.5) * 0.35 + cos(_anim_time * 15.3) * 0.18
+			if is_player_unloading:
+				_embers_mat.emission = Color(1.0, 0.42, 0.06, 1.0)
+				_embers_mat.emission_energy_multiplier = 3.2 + flicker * 0.8
+			else:
+				_embers_mat.emission = Color(1.0, 0.28, 0.03, 1.0)
+				_embers_mat.emission_energy_multiplier = 1.65 + flicker * 0.4
 		elif is_player_in_interact_range and player_coins >= unlock_cost:
-			_beacon_mat.emission_energy_multiplier = 0.55 + 0.45 * sin(_anim_time * 6.0)
+			_embers_mat.emission = Color(0.95, 0.55, 0.12, 1.0)
+			_embers_mat.emission_energy_multiplier = 0.55 + 0.35 * sin(_anim_time * 5.0)
 		else:
-			_beacon_mat.emission_energy_multiplier = 0.12
-
-
-func _setup_model_animation_player(root_node: Node) -> AnimationPlayer:
-	if root_node == null:
-		return null
-	var players: Array[Node] = root_node.find_children("*", "AnimationPlayer", true, false)
-	if players.is_empty():
-		return null
-	var ap: AnimationPlayer = players[0] as AnimationPlayer
-	if ap == null:
-		return null
-	for anim_name: StringName in ap.get_animation_list():
-		var anim: Animation = ap.get_animation(anim_name)
-		if anim != null:
-			anim.loop_mode = Animation.LOOP_LINEAR
-	return ap
-
-
-func _update_station_animation() -> void:
-	if _anim_player == null:
-		return
-	var target_clip: StringName = &"Active" if (is_unlocked and is_player_unloading) else &"Idle"
-	if _current_clip != target_clip and _anim_player.has_animation(target_clip):
-		_anim_player.play(target_clip, 0.15)
-		_current_clip = target_clip
+			_embers_mat.emission = Color(0.28, 0.10, 0.04, 1.0)
+			_embers_mat.emission_energy_multiplier = 0.12
 
 
 func _apply_state_visuals(player_coins: int) -> void:
 	_update_ring_scale()
-	_update_station_animation()
 	if _locked_cap != null:
 		_locked_cap.visible = not is_unlocked
 
 	if is_unlocked:
-		if _pipe_mat != null:
-			_pipe_mat.albedo_color = Color(0.18, 0.52, 0.88, 1.0)
-		if _beacon_mat != null:
-			_beacon_mat.albedo_color = Color(0.32, 0.92, 1.0, 1.0)
-			_beacon_mat.emission = Color(0.24, 0.86, 1.0, 1.0)
 		if _ring_mat != null:
 			if is_player_unloading:
-				_ring_mat.albedo_color = Color(0.32, 0.96, 0.72, 0.72)
-				_ring_mat.emission = Color(0.24, 0.95, 0.68, 1.0)
+				_ring_mat.albedo_color = Color(1.0, 0.56, 0.18, 0.72)
+				_ring_mat.emission = Color(1.0, 0.48, 0.12, 1.0)
 				_ring_mat.emission_energy_multiplier = 0.95
 			else:
-				_ring_mat.albedo_color = Color(0.26, 0.78, 1.0, 0.44)
-				_ring_mat.emission = Color(0.20, 0.72, 1.0, 1.0)
+				_ring_mat.albedo_color = Color(0.96, 0.64, 0.24, 0.44)
+				_ring_mat.emission = Color(0.94, 0.52, 0.16, 1.0)
 				_ring_mat.emission_energy_multiplier = 0.45
 		if _zone_ring != null:
 			_zone_ring.visible = true
 		if _label_3d != null:
-			_label_3d.text = "ВЫГРУЗКА" if not is_player_unloading else "ПРИЁМ СНЕГА..."
-			_label_3d.modulate = Color(0.74, 0.96, 1.0, 0.92) if not is_player_unloading else Color(0.45, 1.0, 0.76, 1.0)
+			_label_3d.text = "ПЕЧЬ-ПЛАВИЛКА" if not is_player_unloading else "ТОПИМ СНЕГ..."
+			_label_3d.modulate = Color(1.0, 0.88, 0.68, 0.92) if not is_player_unloading else Color(1.0, 0.74, 0.36, 1.0)
 	else:
 		var can_afford: bool = player_coins >= unlock_cost
-		if _pipe_mat != null:
-			_pipe_mat.albedo_color = Color(0.38, 0.42, 0.48, 1.0)
-		if _beacon_mat != null:
-			var bcol: Color = Color(0.36, 0.92, 0.46, 1.0) if (is_player_in_interact_range and can_afford) else Color(0.92, 0.62, 0.22, 1.0)
-			_beacon_mat.albedo_color = bcol
-			_beacon_mat.emission = bcol
 		if _zone_ring != null:
 			_zone_ring.visible = is_player_in_interact_range
 		if _ring_mat != null:
@@ -238,7 +233,7 @@ func _apply_state_visuals(player_coins: int) -> void:
 		if _label_3d != null:
 			var cost_str: String = NumberFormatter.format_compact(float(unlock_cost), 1)
 			if is_player_in_interact_range:
-				_label_3d.text = "Нажмите: %s 🪙" % cost_str
+				_label_3d.text = "Затопить: %s 🪙" % cost_str
 				_label_3d.modulate = Color(0.45, 1.0, 0.56, 1.0) if can_afford else Color(1.0, 0.76, 0.38, 0.96)
 			else:
 				_label_3d.text = "🔒 %s" % cost_str
@@ -260,64 +255,48 @@ func _build_visuals() -> void:
 	_visual_root.name = "StationVisual"
 	add_child(_visual_root)
 
-	var station_scene: PackedScene = load("res://assets/models/unload_station/unload_station.glb") as PackedScene
-	if station_scene != null:
-		var model: Node3D = station_scene.instantiate() as Node3D
+	if STATION_MODEL_SCENE != null:
+		var model: Node3D = STATION_MODEL_SCENE.instantiate() as Node3D
 		if model != null:
 			model.name = "StationModel"
 			_visual_root.add_child(model)
-			_anim_player = _setup_model_animation_player(model)
-			_beacon_mesh = model.find_child("Station_StatusBeacon", true, false) as MeshInstance3D
-			_pipe_mesh = model.find_child("Station_PipeColumn", true, false) as MeshInstance3D
+			_furnace_body = model.find_child("Furnace_Body", true, false) as Node3D
+			_embers_mesh = model.find_child("Firebox_Embers", true, false) as MeshInstance3D
+			_chimney_cap = model.find_child("Chimney_Cap", true, false) as Node3D
+			if _chimney_cap != null:
+				_chimney_cap_rest_pos = _chimney_cap.position
 
-	_pipe_mat = StandardMaterial3D.new()
-	_pipe_mat.albedo_color = Color(0.18, 0.52, 0.88, 1.0)
-	_pipe_mat.roughness = 0.42
-	_pipe_mat.metallic = 0.35
-	if _pipe_mesh != null:
-		_pipe_mesh.material_override = _pipe_mat
+	_embers_mat = StandardMaterial3D.new()
+	_embers_mat.albedo_color = Color(1.0, 0.28, 0.04, 1.0)
+	_embers_mat.roughness = 0.42
+	_embers_mat.emission_enabled = true
+	_embers_mat.emission = Color(1.0, 0.30, 0.04, 1.0)
+	_embers_mat.emission_energy_multiplier = 1.6
+	if _embers_mesh != null:
+		_embers_mesh.material_override = _embers_mat
 
-	# Frosted tarp/cap shown over the thermal hopper while locked
+	# Snow drift cover sitting over the cauldron while the stove is locked/unlit
 	_locked_cap = MeshInstance3D.new()
 	_locked_cap.name = "LockedCover"
 	var cap_mesh := SphereMesh.new()
-	cap_mesh.radius = 0.64
-	cap_mesh.height = 0.38
+	cap_mesh.radius = 0.46
+	cap_mesh.height = 0.30
 	cap_mesh.radial_segments = 12
 	cap_mesh.rings = 6
 	_locked_cap.mesh = cap_mesh
 	var cap_mat := StandardMaterial3D.new()
-	cap_mat.albedo_color = Color(0.78, 0.84, 0.90, 1.0)
+	cap_mat.albedo_color = Color(0.86, 0.91, 0.96, 1.0)
 	cap_mat.roughness = 0.9
 	_locked_cap.material_override = cap_mat
-	_locked_cap.position = Vector3(0.0, 1.08, 0.05)
+	_locked_cap.position = Vector3(0.08, 1.54, 0.04)
 	_visual_root.add_child(_locked_cap)
 
-	# Glowing status beacon material applied to Station_StatusBeacon
-	_beacon_mat = StandardMaterial3D.new()
-	_beacon_mat.albedo_color = Color(0.32, 0.92, 1.0, 1.0)
-	_beacon_mat.emission_enabled = true
-	_beacon_mat.emission = Color(0.24, 0.86, 1.0, 1.0)
-	_beacon_mat.emission_energy_multiplier = 0.85
-	if _beacon_mesh != null:
-		_beacon_mesh.material_override = _beacon_mat
-	else:
-		_beacon_mesh = MeshInstance3D.new()
-		_beacon_mesh.name = "StatusBeacon"
-		var orb := SphereMesh.new()
-		orb.radius = 0.14
-		orb.height = 0.28
-		_beacon_mesh.mesh = orb
-		_beacon_mesh.material_override = _beacon_mat
-		_beacon_mesh.position = Vector3(0.52, 1.26, -0.20)
-		_visual_root.add_child(_beacon_mesh)
-
-	# Ground glowing unload zone ring (unit radius 1.0 scaled by get_unload_radius())
+	# Ground warm hearth unload zone ring
 	_ring_mat = StandardMaterial3D.new()
 	_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_ring_mat.albedo_color = Color(0.26, 0.78, 1.0, 0.45)
+	_ring_mat.albedo_color = Color(0.96, 0.64, 0.24, 0.45)
 	_ring_mat.emission_enabled = true
-	_ring_mat.emission = Color(0.20, 0.72, 1.0, 1.0)
+	_ring_mat.emission = Color(0.94, 0.52, 0.16, 1.0)
 	_ring_mat.emission_energy_multiplier = 0.5
 	_ring_mat.roughness = 0.4
 
@@ -342,7 +321,7 @@ func _build_visuals() -> void:
 	_label_3d.font_size = 44
 	_label_3d.outline_size = 10
 	_label_3d.pixel_size = 0.0085
-	_label_3d.position = Vector3(0.0, 2.68, 0.0)
+	_label_3d.position = Vector3(0.0, 2.72, 0.0)
 	add_child(_label_3d)
 
 	# Generous clickable collider for mobile touch / mouse raycast

@@ -2,25 +2,25 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "unload_station",
-  "timestamp_utc": "2026-12-26T12:39:13Z",
+  "timestamp_utc": "2026-12-26T13:29:12Z",
   "overall_status": "PASS",
   "summary": {
-    "pass": 18,
+    "pass": 16,
     "warn": 0,
     "fail": 0
   },
   "metrics": {
     "geometry": {
-      "object_count": 1,
-      "vertices": 3804,
-      "edges": 7778,
-      "faces": 4098,
-      "triangles": 7360,
+      "object_count": 3,
+      "vertices": 7328,
+      "edges": 14414,
+      "faces": 7434,
+      "triangles": 13960,
       "face_types": {
-        "quads": 3262,
-        "tris": 836,
+        "quads": 6526,
+        "tris": 908,
         "ngons": 0,
-        "quad_ratio": 0.796
+        "quad_ratio": 0.8779
       }
     },
     "integrity": {
@@ -39,23 +39,23 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.7466,
-        -0.7466,
+        -0.76,
+        -0.86,
         0.0
       ],
       "world_bbox_max_m": [
-        0.7466,
-        0.7466,
-        2.3425
+        0.76,
+        0.74,
+        2.4
       ],
       "dimensions_m": [
-        1.4932,
-        1.4932,
-        2.3425
+        1.52,
+        1.6,
+        2.4
       ],
       "bottom_center_m": [
         0.0,
-        0.0,
+        -0.06,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -63,27 +63,32 @@
     "uvs": {
       "objects_missing_uv": [],
       "out_of_bounds_uv_faces": 0,
-      "zero_area_uv_faces": 0
+      "zero_area_uv_faces": 40
     },
     "materials": {
-      "slot_count": 7,
+      "slot_count": 12,
       "names": [
-        "Station_CobaltBody",
-        "Station_Concrete",
-        "Station_DarkIron",
-        "Station_HazardYellow",
-        "Station_StatusCyan",
-        "Station_Steel",
-        "Station_WarmBeacon"
+        "Stove_BrassLatch",
+        "Stove_BrickRed",
+        "Stove_BrickRusset",
+        "Stove_CastIron",
+        "Stove_EmbersGlow",
+        "Stove_HearthStone",
+        "Stove_IronDark",
+        "Stove_LogBark",
+        "Stove_LogCut",
+        "Stove_MeltWater",
+        "Stove_MeltingSnow",
+        "Stove_Mortar"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
       "missing_image_textures": []
     },
     "rigging": {
-      "is_rigged": true,
-      "armature_count": 1,
-      "bone_count": 4,
+      "is_rigged": false,
+      "armature_count": 0,
+      "bone_count": 0,
       "unweighted_vertices": 0,
       "orphan_armature_modifiers": []
     }
@@ -92,14 +97,14 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 1,
+      "value": 3,
       "threshold": "> 0"
     },
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 7360,
-      "threshold": "<= 11500"
+      "value": 13960,
+      "threshold": "<= 25000"
     },
     {
       "id": "non_manifold_edges",
@@ -184,18 +189,6 @@
       "status": "PASS",
       "value": [],
       "threshold": "[]"
-    },
-    {
-      "id": "armature_present",
-      "status": "PASS",
-      "value": 1,
-      "threshold": "> 0"
-    },
-    {
-      "id": "unweighted_vertices",
-      "status": "PASS",
-      "value": 0,
-      "threshold": "== 0"
     }
   ]
 }
