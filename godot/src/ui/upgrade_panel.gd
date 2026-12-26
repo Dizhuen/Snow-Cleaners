@@ -1,6 +1,6 @@
 class_name UpgradePanel
 extends PanelContainer
-## Compact HUD upgrade menu reachable anywhere on the map (D-005), using NumberFormatter.
+## Compact HUD upgrade menu reachable anywhere on the map (station radius replaces trailer).
 
 signal upgrade_purchased(branch_id: StringName, new_level: int)
 signal closed()
@@ -9,7 +9,7 @@ const BRANCH_ORDER: Array[StringName] = [
 	UpgradeConfig.BRANCH_SHOVEL,
 	UpgradeConfig.BRANCH_BLOWER,
 	UpgradeConfig.BRANCH_BACKPACK,
-	UpgradeConfig.BRANCH_TRAILER,
+	UpgradeConfig.BRANCH_STATION_RADIUS,
 	UpgradeConfig.BRANCH_HELPER_HIRE,
 	UpgradeConfig.BRANCH_HELPER_UPGRADE,
 ]
@@ -18,7 +18,7 @@ const BRANCH_TITLES: Dictionary = {
 	&"shovel": "Лопата",
 	&"blower": "Снегоуборщик",
 	&"backpack": "Рюкзак",
-	&"trailer": "Прицеп",
+	&"station_radius": "Зона станций",
 	&"helper_hire": "Помощник",
 	&"helper_upgrade": "Навык помощника",
 }

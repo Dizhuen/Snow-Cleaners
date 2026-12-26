@@ -1,34 +1,36 @@
 class_name HelperWorker
 extends CharacterBody3D
-## Hired snow-clearing helper driven by StateMachine: clears LOOSE snow only and stops when trailer is full.
+## Hired snow-clearing helper driven by StateMachine: clears LOOSE snow only and delivers to the nearest unlocked UnloadStation.
+
+signal snow_delivered(amount: float, station: UnloadStation)
 
 const STATE_SEEK: StringName = &"SeekSnow"
 const STATE_CLEAR: StringName = &"ClearSnow"
-const STATE_RETURN: StringName = &"ReturnToTrailer"
-const STATE_WAIT: StringName = &"WaitTrailer"
+const STATE_RETURN: StringName = &"ReturnToStation"
+const STATE_IDLE: StringName = &"Idle"
 
 var grid: SnowGridData = null
-var trailer: SnowTrailer = null
+var stations: Array[UnloadStation] = []
 var config: UpgradeConfig = null
 var particle_pool: SnowParticlePool = null
+var clump_pool: SnowClumpPool = null
 
 var helper_level: int = 1
 var speed_multiplier: float = 1.0
 var carried_snow: float = 0.0
 var target_cell: Vector2i = Vector2i(-1, -1)
+var target_station: UnloadStation = null
 
 var _fsm: StateMachine = null
 var _arena_half_extents: Vector2 = Vector2(9.4, 7.4)
 var _particle_cooldown: float = 0.0
+var _clump_cooldown: float = 0.0
 
 
 class SeekSnowState extends State:
 	func physics_update(delta: float) -> void:
 		var h: HelperWorker = owner_actor as HelperWorker
-		if h == null or h.grid == null or h.trailer == null:
-			return
-		if h.trailer.is_full():
-			transition_requested.emit(HelperWorker.STATE_WAIT, {})
+		if h == null or h.grid == null:
 			return
 		if h.carried_snow >= h.get_backpack_capacity() - 0.05:
 			transition_requested.emit(HelperWorker.STATE_RETURN, {})
@@ -40,7 +42,7 @@ class SeekSnowState extends State:
 				if h.carried_snow > 0.05:
 					transition_requested.emit(HelperWorker.STATE_RETURN, {})
 				else:
-					transition_requested.emit(HelperWorker.STATE_WAIT, {})
+					transition_requested.emit(HelperWorker.STATE_IDLE, {})
 				return
 
 		var target_pos: Vector3 = h.grid.cell_to_world(h.target_cell.x, h.target_cell.y)
@@ -51,10 +53,7 @@ class SeekSnowState extends State:
 class ClearSnowState extends State:
 	func physics_update(delta: float) -> void:
 		var h: HelperWorker = owner_actor as HelperWorker
-		if h == null or h.grid == null or h.trailer == null:
-			return
-		if h.trailer.is_full():
-			transition_requested.emit(HelperWorker.STATE_WAIT, {})
+		if h == null or h.grid == null:
 			return
 		if not h.is_target_loose_valid():
 			if h.carried_snow >= h.get_backpack_capacity() - 0.05:
@@ -70,7 +69,7 @@ class ClearSnowState extends State:
 			transition_requested.emit(HelperWorker.STATE_RETURN, {})
 			return
 
-		# Strictly is_shovel = false so helpers NEVER break dense crust (Risk R-03)
+		# Strictly is_shovel = false so helpers NEVER break dense crust
 		var res: Dictionary = h.grid.damage_cell(h.target_cell.x, h.target_cell.y, take, false)
 		var got: float = float(res["collected"])
 		if got > 0.0:
@@ -83,41 +82,44 @@ class ClearSnowState extends State:
 			transition_requested.emit(HelperWorker.STATE_SEEK, {})
 
 
-class ReturnToTrailerState extends State:
+class ReturnToStationState extends State:
 	func physics_update(delta: float) -> void:
 		var h: HelperWorker = owner_actor as HelperWorker
-		if h == null or h.trailer == null:
+		if h == null:
 			return
-		if h.trailer.is_full():
-			transition_requested.emit(HelperWorker.STATE_WAIT, {})
+		var station: UnloadStation = h.find_nearest_unlocked_station()
+		if station == null:
+			transition_requested.emit(HelperWorker.STATE_IDLE, {})
 			return
-		var deposit_r: float = h.config.trailer_deposit_radius if h.config != null else 2.2
-		var dist: float = h.move_toward_xz(h.trailer.global_position, delta)
-		if dist <= deposit_r:
-			var moved: float = h.trailer.add_snow(h.carried_snow)
-			h.carried_snow = maxf(h.carried_snow - moved, 0.0)
-			if h.carried_snow < 0.01:
+		h.target_station = station
+		var dist: float = h.move_toward_xz(station.global_position, delta)
+		if dist <= station.get_unload_radius():
+			var unload_rate: float = h.config.station_unload_rate if h.config != null else 28.0
+			var chunk: float = minf(h.carried_snow, unload_rate * delta)
+			if chunk > 0.001:
+				h.carried_snow = maxf(h.carried_snow - chunk, 0.0)
+				h.try_spawn_unload_clump(station, delta)
+				h.snow_delivered.emit(chunk, station)
+			if h.carried_snow <= 0.02:
 				h.carried_snow = 0.0
-			if h.trailer.is_full():
-				transition_requested.emit(HelperWorker.STATE_WAIT, {})
-			else:
 				transition_requested.emit(HelperWorker.STATE_SEEK, {})
 
 
-class WaitTrailerState extends State:
+class IdleState extends State:
 	func physics_update(_delta: float) -> void:
 		var h: HelperWorker = owner_actor as HelperWorker
-		if h == null or h.trailer == null or h.grid == null:
+		if h == null or h.grid == null:
 			return
 		h.velocity = Vector3.ZERO
-		if h.trailer.has_space():
-			if h.carried_snow > 0.05:
-				transition_requested.emit(HelperWorker.STATE_RETURN, {})
-			else:
-				var loose: Vector2i = h.grid.find_nearest_cell_of_type(h.global_position, SnowGridData.CELL_LOOSE)
-				if loose.x >= 0:
-					h.target_cell = loose
-					transition_requested.emit(HelperWorker.STATE_SEEK, {})
+		if h.find_nearest_unlocked_station() == null:
+			return
+		if h.carried_snow > 0.05:
+			transition_requested.emit(HelperWorker.STATE_RETURN, {})
+		else:
+			var loose: Vector2i = h.grid.find_nearest_cell_of_type(h.global_position, SnowGridData.CELL_LOOSE)
+			if loose.x >= 0:
+				h.target_cell = loose
+				transition_requested.emit(HelperWorker.STATE_SEEK, {})
 
 
 func _ready() -> void:
@@ -127,18 +129,21 @@ func _ready() -> void:
 
 func setup(
 	p_grid: SnowGridData,
-	p_trailer: SnowTrailer,
+	p_stations: Array[UnloadStation],
 	p_config: UpgradeConfig,
 	p_particle_pool: SnowParticlePool,
-	p_level: int = 1
+	p_level: int = 1,
+	p_clump_pool: SnowClumpPool = null
 ) -> void:
 	grid = p_grid
-	trailer = p_trailer
+	stations = p_stations
 	config = p_config if p_config != null else UpgradeConfig.new()
 	particle_pool = p_particle_pool
+	clump_pool = p_clump_pool
 	helper_level = maxi(p_level, 1)
 	carried_snow = 0.0
 	target_cell = Vector2i(-1, -1)
+	target_station = null
 	if grid != null:
 		var ext: Vector2 = grid.get_world_half_extents()
 		_arena_half_extents = Vector2(maxf(ext.x - 0.55, 1.0), maxf(ext.y - 0.55, 1.0))
@@ -158,14 +163,27 @@ func get_state_name() -> StringName:
 
 func get_collect_rate() -> float:
 	if config == null:
-		return 1.8
+		return 4.5
 	return config.get_helper_loose_rate(helper_level) * maxf(speed_multiplier, 0.1)
 
 
 func get_backpack_capacity() -> float:
 	if config == null:
-		return 10.0
+		return 18.0
 	return config.get_helper_backpack_capacity(helper_level)
+
+
+func find_nearest_unlocked_station() -> UnloadStation:
+	var best: UnloadStation = null
+	var best_dist: float = INF
+	for st in stations:
+		if not is_instance_valid(st) or not st.is_unlocked:
+			continue
+		var d: float = st.get_distance_xz(global_position)
+		if d < best_dist:
+			best_dist = d
+			best = st
+	return best
 
 
 func is_target_loose_valid() -> bool:
@@ -183,7 +201,7 @@ func move_toward_xz(target_pos: Vector3, delta: float) -> float:
 	if dist <= 0.01:
 		velocity = Vector3.ZERO
 		return 0.0
-	var spd: float = (config.helper_move_speed if config != null else 3.8) * maxf(speed_multiplier, 0.1)
+	var spd: float = (config.helper_move_speed if config != null else 4.0) * maxf(speed_multiplier, 0.1)
 	var step_dist: float = minf(spd * delta, dist)
 	var dir: Vector3 = diff / dist
 	global_position = Vector3(
@@ -200,6 +218,13 @@ func try_spawn_puff(world_pos: Vector3, delta: float) -> void:
 	if particle_pool != null and _particle_cooldown <= 0.0:
 		particle_pool.spawn_burst(world_pos, false, 2)
 		_particle_cooldown = 0.22
+
+
+func try_spawn_unload_clump(station: UnloadStation, delta: float) -> void:
+	_clump_cooldown = maxf(_clump_cooldown - delta, 0.0)
+	if clump_pool != null and station != null and _clump_cooldown <= 0.0:
+		clump_pool.spawn_unload_clump(global_position + Vector3(0.0, 0.85, 0.0), station.get_intake_world_position())
+		_clump_cooldown = 0.12
 
 
 func step_simulation(delta: float) -> void:
@@ -221,13 +246,13 @@ func _build_fsm() -> void:
 	s_clear.name = String(STATE_CLEAR)
 	_fsm.add_child(s_clear)
 
-	var s_return := ReturnToTrailerState.new()
+	var s_return := ReturnToStationState.new()
 	s_return.name = String(STATE_RETURN)
 	_fsm.add_child(s_return)
 
-	var s_wait := WaitTrailerState.new()
-	s_wait.name = String(STATE_WAIT)
-	_fsm.add_child(s_wait)
+	var s_idle := IdleState.new()
+	s_idle.name = String(STATE_IDLE)
+	_fsm.add_child(s_idle)
 
 	_fsm.initial_state = s_seek
 	add_child(_fsm)

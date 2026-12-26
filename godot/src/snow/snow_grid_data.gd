@@ -1,6 +1,6 @@
 class_name SnowGridData
 extends RefCounted
-## Flat-array snow grid data model (loose snow + dense crust) with per-chunk dirty flags.
+## Flat-array continuous snow heightmap model (loose snow + dense crust + carved snow berms) with dirty-rect tracking.
 
 const CELL_EMPTY: int = 0
 const CELL_LOOSE: int = 1
@@ -9,17 +9,21 @@ const CELL_BLOCKED: int = 3
 
 var width: int = 0
 var height: int = 0
-var chunk_cols: int = 0
-var chunk_rows: int = 0
 var config: SnowConfig = null
 
 var heights: PackedFloat32Array = PackedFloat32Array()
+var berms: PackedFloat32Array = PackedFloat32Array()
 var types: PackedByteArray = PackedByteArray()
-var dirty_chunks: PackedByteArray = PackedByteArray()
 
 var _total_snow_cells: int = 0
 var _remaining_snow_cells: int = 0
 var _origin_offset: Vector2 = Vector2.ZERO
+
+var _is_dirty: bool = false
+var _dirty_min_x: int = 0
+var _dirty_min_z: int = 0
+var _dirty_max_x: int = 0
+var _dirty_max_z: int = 0
 
 
 func setup(grid_width: int, grid_height: int, snow_config: SnowConfig) -> void:
@@ -29,15 +33,11 @@ func setup(grid_width: int, grid_height: int, snow_config: SnowConfig) -> void:
 
 	var total_cells: int = width * height
 	heights.resize(total_cells)
+	berms.resize(total_cells)
 	types.resize(total_cells)
 	heights.fill(0.0)
+	berms.fill(0.0)
 	types.fill(CELL_EMPTY)
-
-	var csize: int = maxi(config.chunk_size, 1)
-	chunk_cols = int(ceil(float(width) / float(csize)))
-	chunk_rows = int(ceil(float(height) / float(csize)))
-	dirty_chunks.resize(chunk_cols * chunk_rows)
-	dirty_chunks.fill(1)
 
 	_origin_offset = Vector2(
 		-float(width) * config.cell_size * 0.5,
@@ -45,36 +45,48 @@ func setup(grid_width: int, grid_height: int, snow_config: SnowConfig) -> void:
 	)
 	_total_snow_cells = 0
 	_remaining_snow_cells = 0
+	mark_all_dirty()
 
 
-func populate_test_field(crust_ratio: float = 0.35) -> void:
+func populate_test_field(crust_ratio: float = 0.22) -> void:
 	_total_snow_cells = 0
 	_remaining_snow_cells = 0
 	var clamped_ratio: float = clampf(crust_ratio, 0.0, 1.0)
+	var csize: float = maxf(config.cell_size, 0.01)
 
 	for cz in range(height):
 		for cx in range(width):
 			var idx: int = cz * width + cx
-			# Deterministic banded pattern so dense crust forms readable drifts
-			var wave: float = sin(float(cx) * 0.23) * cos(float(cz) * 0.19) * 0.5 + 0.5
-			if wave < clamped_ratio:
+			var wx: float = _origin_offset.x + (float(cx) + 0.5) * csize
+			var wz: float = _origin_offset.y + (float(cz) + 0.5) * csize
+
+			# Smooth multi-octave organic snowdrifts in world space (resolution independent)
+			var drift_a: float = sin(wx * 0.38 + wz * 0.22) * 0.5 + 0.5
+			var drift_b: float = cos(wx * 0.21 - wz * 0.44 + 1.1) * 0.5 + 0.5
+			var drift_wave: float = drift_a * 0.62 + drift_b * 0.38
+
+			berms[idx] = 0.0
+			if drift_wave < clamped_ratio:
 				types[idx] = CELL_CRUST
-				heights[idx] = 1.0
+				heights[idx] = 0.92 + 0.16 * drift_b
 			else:
 				types[idx] = CELL_LOOSE
-				heights[idx] = 0.75 + 0.25 * fmod(float((cx * 7 + cz * 13) % 10), 10.0) * 0.1
+				heights[idx] = 0.64 + 0.36 * drift_wave
+
 			_total_snow_cells += 1
 			_remaining_snow_cells += 1
 
-	dirty_chunks.fill(1)
+	mark_all_dirty()
 
 
 func clear_spawn_area(world_pos: Vector3, radius: float) -> void:
 	if radius <= 0.0:
 		return
 	var center: Vector2i = world_to_cell(world_pos)
-	var cell_rad: int = int(ceil(radius / maxf(config.cell_size, 0.01)))
-	var radius_sq: float = radius * radius
+	var cell_rad: int = int(ceil((radius + config.cell_size * 2.0) / maxf(config.cell_size, 0.01)))
+	var inner_sq: float = radius * radius
+	var rim_r: float = radius + config.cell_size * 1.8
+	var rim_sq: float = rim_r * rim_r
 
 	var min_x: int = maxi(center.x - cell_rad, 0)
 	var max_x: int = mini(center.x + cell_rad, width - 1)
@@ -86,14 +98,21 @@ func clear_spawn_area(world_pos: Vector3, radius: float) -> void:
 			var cpos: Vector3 = cell_to_world(cx, cz)
 			var dx: float = cpos.x - world_pos.x
 			var dz: float = cpos.z - world_pos.z
-			if dx * dx + dz * dz <= radius_sq:
-				var idx: int = cz * width + cx
+			var dsq: float = dx * dx + dz * dz
+			var idx: int = cz * width + cx
+			if dsq <= inner_sq:
+				berms[idx] = 0.0
 				if types[idx] == CELL_LOOSE or types[idx] == CELL_CRUST:
 					types[idx] = CELL_EMPTY
 					heights[idx] = 0.0
 					_total_snow_cells = maxi(_total_snow_cells - 1, 0)
 					_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
-					_mark_chunk_dirty(cx, cz)
+					_mark_cell_dirty(cx, cz)
+			elif dsq <= rim_sq and (types[idx] == CELL_LOOSE or types[idx] == CELL_CRUST):
+				# Soft sloped snowbank edge around cleared pads
+				var t: float = clampf((sqrt(dsq) - radius) / maxf(rim_r - radius, 0.01), 0.0, 1.0)
+				heights[idx] = minf(heights[idx], lerpf(0.35, 1.0, t))
+				_mark_cell_dirty(cx, cz)
 
 
 func get_cell_index(cx: int, cz: int) -> int:
@@ -117,19 +136,12 @@ func cell_to_world(cx: int, cz: int) -> Vector3:
 	)
 
 
+func get_world_size() -> Vector2:
+	return Vector2(float(width) * config.cell_size, float(height) * config.cell_size)
+
+
 func get_world_half_extents() -> Vector2:
-	return Vector2(float(width) * config.cell_size * 0.5, float(height) * config.cell_size * 0.5)
-
-
-func get_chunk_index_for_cell(cx: int, cz: int) -> int:
-	var csize: int = maxi(config.chunk_size, 1)
-	var chx: int = cx / csize
-	var chz: int = cz / csize
-	return chz * chunk_cols + chx
-
-
-func get_chunk_count() -> int:
-	return chunk_cols * chunk_rows
+	return get_world_size() * 0.5
 
 
 func get_total_snow_cells() -> int:
@@ -150,6 +162,33 @@ func is_last_five_active() -> bool:
 	return _remaining_snow_cells > 0 and get_clear_ratio() >= config.last_five_threshold
 
 
+func is_dirty() -> bool:
+	return _is_dirty
+
+
+func get_dirty_rect() -> Rect2i:
+	if not _is_dirty:
+		return Rect2i()
+	return Rect2i(
+		_dirty_min_x,
+		_dirty_min_z,
+		_dirty_max_x - _dirty_min_x + 1,
+		_dirty_max_z - _dirty_min_z + 1
+	)
+
+
+func clear_dirty() -> void:
+	_is_dirty = false
+
+
+func mark_all_dirty() -> void:
+	_is_dirty = true
+	_dirty_min_x = 0
+	_dirty_min_z = 0
+	_dirty_max_x = maxi(width - 1, 0)
+	_dirty_max_z = maxi(height - 1, 0)
+
+
 func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary:
 	var result: Dictionary = {
 		"collected": 0.0,
@@ -160,6 +199,10 @@ func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary
 	if idx == -1 or amount <= 0.0:
 		return result
 
+	if berms[idx] > 0.0:
+		berms[idx] = maxf(berms[idx] - amount * 0.9, 0.0)
+		_mark_cell_dirty(cx, cz)
+
 	var cell_type: int = types[idx]
 	if cell_type == CELL_EMPTY or cell_type == CELL_BLOCKED:
 		return result
@@ -169,13 +212,12 @@ func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary
 			return result
 		var next_h: float = heights[idx] - amount
 		if next_h <= 0.0:
-			# Crust shatters into richer loose snow pile
 			types[idx] = CELL_LOOSE
 			heights[idx] = config.crust_to_loose_ratio
 			result["crust_broken"] = true
 		else:
 			heights[idx] = next_h
-		_mark_chunk_dirty(cx, cz)
+		_mark_cell_dirty(cx, cz)
 		return result
 
 	# Loose snow collection
@@ -188,11 +230,12 @@ func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary
 	heights[idx] = remaining
 	if remaining <= 0.0:
 		types[idx] = CELL_EMPTY
+		berms[idx] = 0.0
 		_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
 		result["cell_cleared"] = true
 
 	result["collected"] = delta_collected
-	_mark_chunk_dirty(cx, cz)
+	_mark_cell_dirty(cx, cz)
 	return result
 
 
@@ -205,27 +248,38 @@ func clear_radius(world_pos: Vector3, radius: float, amount: float, is_shovel: b
 	if radius <= 0.0 or amount <= 0.0:
 		return summary
 
+	var outer_r: float = radius * 1.32
 	var center: Vector2i = world_to_cell(world_pos)
-	var cell_rad: int = int(ceil(radius / maxf(config.cell_size, 0.01)))
+	var cell_rad: int = int(ceil(outer_r / maxf(config.cell_size, 0.01)))
 	var radius_sq: float = radius * radius
+	var outer_sq: float = outer_r * outer_r
 
 	var min_x: int = maxi(center.x - cell_rad, 0)
 	var max_x: int = mini(center.x + cell_rad, width - 1)
 	var min_z: int = maxi(center.y - cell_rad, 0)
 	var max_z: int = mini(center.y + cell_rad, height - 1)
 
+	var total_displaced: float = 0.0
 	for cz in range(min_z, max_z + 1):
 		for cx in range(min_x, max_x + 1):
 			var cpos: Vector3 = cell_to_world(cx, cz)
 			var dx: float = cpos.x - world_pos.x
 			var dz: float = cpos.z - world_pos.z
-			if dx * dx + dz * dz <= radius_sq:
-				var r: Dictionary = damage_cell(cx, cz, amount, is_shovel)
-				summary["collected"] = float(summary["collected"]) + float(r["collected"])
+			var dsq: float = dx * dx + dz * dz
+			if dsq <= radius_sq:
+				var dist_norm: float = sqrt(dsq) / maxf(radius, 0.01)
+				var falloff: float = 1.0 if dist_norm <= 0.72 else lerpf(1.0, 0.32, (dist_norm - 0.72) / 0.28)
+				var r: Dictionary = damage_cell(cx, cz, amount * falloff, is_shovel)
+				var got: float = float(r["collected"])
+				summary["collected"] = float(summary["collected"]) + got
+				total_displaced += got
 				if bool(r["crust_broken"]):
 					summary["crust_broken"] = int(summary["crust_broken"]) + 1
 				if bool(r["cell_cleared"]):
 					summary["cells_cleared"] = int(summary["cells_cleared"]) + 1
+
+	if total_displaced > 0.01 and config.berm_push_ratio > 0.0:
+		_push_berm_ring(world_pos, radius, outer_r, radius_sq, outer_sq, min_x, max_x, min_z, max_z, total_displaced)
 
 	return summary
 
@@ -247,9 +301,11 @@ func work_radius_budgeted(
 	if radius <= 0.0:
 		return summary
 
+	var outer_r: float = radius * 1.32
 	var center: Vector2i = world_to_cell(world_pos)
-	var cell_rad: int = int(ceil(radius / maxf(config.cell_size, 0.01)))
+	var cell_rad: int = int(ceil(outer_r / maxf(config.cell_size, 0.01)))
 	var radius_sq: float = radius * radius
+	var outer_sq: float = outer_r * outer_r
 
 	var min_x: int = maxi(center.x - cell_rad, 0)
 	var max_x: int = mini(center.x + cell_rad, width - 1)
@@ -263,9 +319,13 @@ func work_radius_budgeted(
 			var cpos: Vector3 = cell_to_world(cx, cz)
 			var dx: float = cpos.x - world_pos.x
 			var dz: float = cpos.z - world_pos.z
-			if dx * dx + dz * dz > radius_sq:
+			var dsq: float = dx * dx + dz * dz
+			if dsq > radius_sq:
 				continue
 			var idx: int = cz * width + cx
+			if berms[idx] > 0.0:
+				berms[idx] = 0.0
+				_mark_cell_dirty(cx, cz)
 			var ctype: int = types[idx]
 			if ctype == CELL_CRUST:
 				if is_shovel and crust_damage > 0.0:
@@ -274,7 +334,11 @@ func work_radius_budgeted(
 					if bool(rc["crust_broken"]):
 						summary["crust_broken"] = int(summary["crust_broken"]) + 1
 			elif ctype == CELL_LOOSE and remaining_loose_budget > 0.0001:
-				var take: float = minf(remaining_loose_budget, heights[idx])
+				var dist_norm: float = sqrt(dsq) / maxf(radius, 0.01)
+				var falloff: float = 1.0 if dist_norm <= 0.72 else lerpf(1.0, 0.45, (dist_norm - 0.72) / 0.28)
+				var take: float = minf(remaining_loose_budget, heights[idx] * falloff)
+				if take <= 0.0001:
+					take = minf(remaining_loose_budget, heights[idx])
 				var rl: Dictionary = damage_cell(cx, cz, take, is_shovel)
 				var got: float = float(rl["collected"])
 				if got > 0.0:
@@ -284,42 +348,9 @@ func work_radius_budgeted(
 				if bool(rl["cell_cleared"]):
 					summary["cells_cleared"] = int(summary["cells_cleared"]) + 1
 
-	return summary
-
-
-func melt_radius(world_pos: Vector3, radius: float) -> Dictionary:
-	var summary: Dictionary = {
-		"melted_cells": 0,
-		"snow_value": 0.0,
-	}
-	if radius <= 0.0:
-		return summary
-
-	var center: Vector2i = world_to_cell(world_pos)
-	var cell_rad: int = int(ceil(radius / maxf(config.cell_size, 0.01)))
-	var radius_sq: float = radius * radius
-
-	var min_x: int = maxi(center.x - cell_rad, 0)
-	var max_x: int = mini(center.x + cell_rad, width - 1)
-	var min_z: int = maxi(center.y - cell_rad, 0)
-	var max_z: int = mini(center.y + cell_rad, height - 1)
-
-	for cz in range(min_z, max_z + 1):
-		for cx in range(min_x, max_x + 1):
-			var cpos: Vector3 = cell_to_world(cx, cz)
-			var dx: float = cpos.x - world_pos.x
-			var dz: float = cpos.z - world_pos.z
-			if dx * dx + dz * dz <= radius_sq:
-				var idx: int = cz * width + cx
-				var ctype: int = types[idx]
-				if ctype == CELL_LOOSE or ctype == CELL_CRUST:
-					var val: float = config.crust_to_loose_ratio if ctype == CELL_CRUST else heights[idx]
-					types[idx] = CELL_EMPTY
-					heights[idx] = 0.0
-					_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
-					summary["melted_cells"] = int(summary["melted_cells"]) + 1
-					summary["snow_value"] = float(summary["snow_value"]) + val
-					_mark_chunk_dirty(cx, cz)
+	var total_collected: float = float(summary["collected"])
+	if total_collected > 0.01 and config.berm_push_ratio > 0.0:
+		_push_berm_ring(world_pos, radius, outer_r, radius_sq, outer_sq, min_x, max_x, min_z, max_z, total_collected)
 
 	return summary
 
@@ -386,7 +417,54 @@ func get_remaining_cell_positions(max_count: int = 24) -> PackedVector3Array:
 	return out
 
 
-func _mark_chunk_dirty(cx: int, cz: int) -> void:
-	var ch_idx: int = get_chunk_index_for_cell(cx, cz)
-	if ch_idx >= 0 and ch_idx < dirty_chunks.size():
-		dirty_chunks[ch_idx] = 1
+func _push_berm_ring(
+	world_pos: Vector3,
+	inner_r: float,
+	outer_r: float,
+	inner_sq: float,
+	outer_sq: float,
+	min_x: int,
+	max_x: int,
+	min_z: int,
+	max_z: int,
+	displaced: float
+) -> void:
+	var ring_width: float = maxf(outer_r - inner_r, 0.05)
+	var push_strength: float = clampf(displaced * config.berm_push_ratio * 0.14, 0.02, 0.24)
+	for cz in range(min_z, max_z + 1):
+		var row_off: int = cz * width
+		for cx in range(min_x, max_x + 1):
+			var idx: int = row_off + cx
+			if types[idx] == CELL_EMPTY or types[idx] == CELL_BLOCKED:
+				continue
+			var cpos: Vector3 = cell_to_world(cx, cz)
+			var dx: float = cpos.x - world_pos.x
+			var dz: float = cpos.z - world_pos.z
+			var dsq: float = dx * dx + dz * dz
+			if dsq > inner_sq and dsq <= outer_sq:
+				var dist: float = sqrt(dsq)
+				var u: float = clampf((dist - inner_r) / ring_width, 0.0, 1.0)
+				# Bell curve peaking just outside the carved edge
+				var bell: float = sin(u * PI)
+				var next_berm: float = minf(berms[idx] + push_strength * bell, 1.0)
+				if next_berm > berms[idx] + 0.001:
+					berms[idx] = next_berm
+					_mark_cell_dirty(cx, cz)
+
+
+func _mark_cell_dirty(cx: int, cz: int) -> void:
+	if not _is_dirty:
+		_is_dirty = true
+		_dirty_min_x = cx
+		_dirty_max_x = cx
+		_dirty_min_z = cz
+		_dirty_max_z = cz
+	else:
+		if cx < _dirty_min_x:
+			_dirty_min_x = cx
+		if cx > _dirty_max_x:
+			_dirty_max_x = cx
+		if cz < _dirty_min_z:
+			_dirty_min_z = cz
+		if cz > _dirty_max_z:
+			_dirty_max_z = cz

@@ -1,8 +1,8 @@
 class_name PlayerController
 extends CharacterBody3D
-## 2.5D top-down XZ character controller with fixed 54-deg FOV-28 camera and primitive tool/backpack visuals.
+## 2.5D top-down XZ character controller with fixed 54-deg FOV-28 camera and backpack/tool visuals.
 
-@export var move_speed: float = 5.2
+@export var move_speed: float = 5.4
 @export var acceleration: float = 28.0
 @export var friction: float = 24.0
 @export var camera_offset: Vector3 = Vector3(0.0, 15.5, 11.25)
@@ -55,8 +55,10 @@ func set_arena_bounds(half_extents: Vector2, margin: float = 0.55) -> void:
 	)
 
 
-func get_hitch_world_position() -> Vector3:
-	return global_position - facing_direction * 1.75
+func get_backpack_world_position() -> Vector3:
+	if backpack_fill_mesh != null:
+		return backpack_fill_mesh.global_position
+	return global_position + Vector3(0.0, 0.95, 0.0)
 
 
 func _physics_process(delta: float) -> void:
@@ -103,4 +105,12 @@ func _on_backpack_changed(current: float, max_cap: float) -> void:
 		return
 	var ratio: float = clampf(current / maxf(max_cap, 1.0), 0.0, 1.0)
 	backpack_fill_mesh.visible = ratio > 0.02
-	backpack_fill_mesh.scale = Vector3(1.0, maxf(ratio, 0.08), 1.0)
+	var s_xz: float = lerpf(0.62, 1.12, ratio)
+	var s_y: float = lerpf(0.25, 1.18, ratio)
+	backpack_fill_mesh.scale = Vector3(s_xz, s_y, s_xz)
+	var mat: StandardMaterial3D = backpack_fill_mesh.material_override as StandardMaterial3D
+	if mat != null:
+		var is_full: bool = ratio >= 0.98
+		mat.emission_enabled = is_full
+		mat.emission = Color(1.0, 0.88, 0.35, 1.0) if is_full else Color.BLACK
+		mat.emission_energy_multiplier = 0.38 if is_full else 0.0

@@ -1,13 +1,13 @@
 class_name SnowParticlePool
 extends Node3D
-## Zero-GC pooled snow/crust burst particles backed by core ObjectPool (no RigidBody3D).
+## Zero-GC pooled powdery snow/crust burst puffs backed by core ObjectPool (soft spheres, no RigidBody3D).
 
 @export var pool_size: int = 64
-@export var gravity: float = 12.0
-@export var lifetime_sec: float = 0.45
+@export var gravity: float = 8.5
+@export var lifetime_sec: float = 0.42
 
 var _pool: ObjectPool = null
-var _mesh: BoxMesh = null
+var _mesh: SphereMesh = null
 var _loose_mat: StandardMaterial3D = null
 var _crust_mat: StandardMaterial3D = null
 
@@ -19,16 +19,19 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.seed = 4802026
-	_mesh = BoxMesh.new()
-	_mesh.size = Vector3(0.14, 0.14, 0.14)
+	_mesh = SphereMesh.new()
+	_mesh.radius = 0.09
+	_mesh.height = 0.18
+	_mesh.radial_segments = 6
+	_mesh.rings = 4
 
 	_loose_mat = StandardMaterial3D.new()
-	_loose_mat.albedo_color = Color(0.96, 0.98, 1.0, 1.0)
-	_loose_mat.roughness = 0.9
+	_loose_mat.albedo_color = Color(0.97, 0.99, 1.0, 1.0)
+	_loose_mat.roughness = 0.88
 
 	_crust_mat = StandardMaterial3D.new()
-	_crust_mat.albedo_color = Color(0.62, 0.82, 0.98, 1.0)
-	_crust_mat.roughness = 0.6
+	_crust_mat.albedo_color = Color(0.58, 0.82, 0.99, 1.0)
+	_crust_mat.roughness = 0.42
 
 	_pool = ObjectPool.new()
 	_pool.name = "SnowPuffObjectPool"
@@ -47,15 +50,16 @@ func spawn_burst(world_pos: Vector3, is_crust: bool, count: int = 4) -> void:
 		var puff: MeshInstance3D = node as MeshInstance3D
 		puff.material_override = mat
 		puff.position = world_pos + Vector3(
-			_rng.randf_range(-0.2, 0.2),
-			0.25,
-			_rng.randf_range(-0.2, 0.2)
+			_rng.randf_range(-0.24, 0.24),
+			0.22,
+			_rng.randf_range(-0.24, 0.24)
 		)
-		puff.scale = Vector3.ONE
+		var base_s: float = _rng.randf_range(0.75, 1.35)
+		puff.scale = Vector3(base_s, base_s, base_s)
 		var vel := Vector3(
-			_rng.randf_range(-2.2, 2.2),
-			_rng.randf_range(2.4, 4.2),
-			_rng.randf_range(-2.2, 2.2)
+			_rng.randf_range(-2.0, 2.0),
+			_rng.randf_range(2.0, 3.6),
+			_rng.randf_range(-2.0, 2.0)
 		)
 		_active_nodes.append(puff)
 		_velocities.append(vel)

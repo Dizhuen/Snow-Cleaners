@@ -1,9 +1,10 @@
 class_name LevelController
 extends Node3D
-## Orchestrates a playable Snow Cleaners location (Courtyard vertical slice in M1).
+## Orchestrates a playable Snow Cleaners location: deformable heightmap snow blanket, clickable unload stations, and zero trailer.
 
 signal location_completed(location_id: StringName, bonus_mult: float)
 signal coins_changed(total_coins: int)
+signal station_unlocked(station_id: StringName, cost: int)
 
 @export var snow_config: SnowConfig = null
 @export var upgrade_config: UpgradeConfig = null
@@ -16,25 +17,28 @@ var speed_multiplier: float = 1.0
 var is_completed: bool = false
 
 var upgrade_levels: Dictionary = {}
-var manholes: Array[SteamManhole] = []
+var stations: Array[UnloadStation] = []
+var mounds: Array[SnowMound] = []
 var helpers: Array[HelperWorker] = []
 
+var _coin_remainder: float = 0.0
+var _unload_clump_cooldown: float = 0.0
 var _last_clear_ratio: float = -1.0
 var _last_remaining_cells: int = -1
-var _last_can_hitch: bool = false
-var _last_is_hitched: bool = false
-var _last_trailer_snow: float = -1.0
 var _last_backpack_snow: float = -1.0
+var _last_backpack_cap: float = -1.0
+var _last_unlocked_stations: int = -1
 var _last_tool_id: int = -1
 var _last_blower_unlocked: bool = false
 var _last_auto_select: bool = true
 
-@onready var snow_renderer: SnowChunkRenderer = $SnowChunkRenderer
+@onready var snow_renderer: SnowBlanketRenderer = $SnowBlanketRenderer
+@onready var clump_pool: SnowClumpPool = $SnowClumpPool
 @onready var particle_pool: SnowParticlePool = $SnowParticlePool
 @onready var last_five_highlighter: LastFiveHighlighter = $LastFiveHighlighter
 @onready var player: PlayerController = $Player
-@onready var trailer: SnowTrailer = $SnowTrailer
-@onready var manholes_root: Node3D = $Manholes
+@onready var stations_root: Node3D = $Stations
+@onready var mounds_root: Node3D = $Mounds
 @onready var helpers_root: Node3D = $Helpers
 
 @onready var virtual_joystick: TouchJoystick = $GameHUD/RootControl/VirtualJoystick
@@ -44,7 +48,7 @@ var _last_auto_select: bool = true
 @onready var location_label: Label = $GameHUD/RootControl/TopBar/TopMargin/TopHBox/LocationLabel
 @onready var progress_bar: ProgressBar = $GameHUD/RootControl/TopBar/TopMargin/TopHBox/ProgressBar
 @onready var backpack_label: Label = $GameHUD/RootControl/TopBar/TopMargin/TopHBox/BackpackLabel
-@onready var trailer_label: Label = $GameHUD/RootControl/TopBar/TopMargin/TopHBox/TrailerLabel
+@onready var stations_label: Label = $GameHUD/RootControl/TopBar/TopMargin/TopHBox/StationsLabel
 @onready var coins_label: Label = $GameHUD/RootControl/TopBar/TopMargin/TopHBox/CoinsLabel
 @onready var upgrades_button: Button = $GameHUD/RootControl/TopBar/TopMargin/TopHBox/UpgradesButton
 @onready var completion_overlay: PanelContainer = $GameHUD/RootControl/CompletionOverlay
@@ -68,17 +72,24 @@ func _ready() -> void:
 func restart_level() -> void:
 	is_completed = false
 	coins = 0
+	_coin_remainder = 0.0
+	_unload_clump_cooldown = 0.0
 	income_multiplier = 1.0
 	speed_multiplier = 1.0
 	_reset_upgrade_levels()
 	_clear_dynamic_entities()
 
-	# Build snow grid and clear starting asphalt pad
+	# Build smooth continuous snow heightmap and clear starting pad + starting station pad
 	grid = SnowGridData.new()
 	grid.setup(location_config.grid_width, location_config.grid_height, snow_config)
 	grid.populate_test_field(location_config.crust_ratio)
 	grid.clear_spawn_area(location_config.spawn_position, location_config.spawn_clear_radius)
-	grid.clear_spawn_area(location_config.trailer_spawn_position, 2.0)
+
+	_spawn_stations()
+	if not stations.is_empty():
+		grid.clear_spawn_area(stations[0].global_position, 2.1)
+
+	_spawn_mounds()
 
 	if snow_renderer != null:
 		snow_renderer.build(grid)
@@ -86,19 +97,12 @@ func restart_level() -> void:
 		last_five_highlighter.setup(grid)
 
 	var half_ext: Vector2 = grid.get_world_half_extents()
-
 	if player != null:
 		player.global_position = location_config.spawn_position
 		player.velocity = Vector3.ZERO
 		player.set_arena_bounds(half_ext)
 		if player.tool_controller != null:
 			player.tool_controller.setup(upgrade_config)
-
-	if trailer != null:
-		trailer.global_position = location_config.trailer_spawn_position
-		trailer.setup(upgrade_config, half_ext)
-
-	_spawn_manholes()
 
 	if upgrade_panel != null:
 		upgrade_panel.configure(upgrade_config, location_config.max_helpers)
@@ -112,40 +116,81 @@ func restart_level() -> void:
 	_sync_hud_if_dirty()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if is_completed or (upgrade_panel != null and upgrade_panel.visible):
+		return
+	if event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event as InputEventScreenTouch
+		if touch.pressed and try_click_station_at_screen_pos(touch.position):
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			if try_click_station_at_screen_pos(mb.position):
+				get_viewport().set_input_as_handled()
+
+
 func _physics_process(delta: float) -> void:
 	if is_completed or grid == null or player == null:
 		return
 
-	# 1. Player tool work
+	# 1. Player tool work (deformable snow blanket + flying 3D snow clumps into backpack)
 	var tc: ToolController = player.tool_controller
 	if tc != null:
-		tc.tick_work(delta, grid, particle_pool, player.global_position, player.facing_direction)
-		if onboarding_hint != null and onboarding_hint.current_step == 0 and tc.backpack_snow >= tc.get_backpack_capacity() * 0.65:
+		var work_res: Dictionary = tc.tick_work(
+			delta,
+			grid,
+			particle_pool,
+			player.global_position,
+			player.facing_direction,
+			false,
+			clump_pool,
+			player
+		)
+		var work_center: Vector3 = work_res["work_center"] as Vector3
+
+		# 1b. Harvest bonus dense snow mounds if within tool reach
+		if tc.auto_work_enabled and not tc.is_backpack_full():
+			var m_radius: float = tc.get_active_work_radius()
+			var m_rate: float = tc.get_active_loose_rate()
+			for mound in mounds:
+				if is_instance_valid(mound) and not mound.is_cleared:
+					var mres: Dictionary = mound.harvest(
+						delta,
+						work_center,
+						m_radius,
+						m_rate,
+						tc.get_backpack_free_space(),
+						clump_pool,
+						particle_pool,
+						player
+					)
+					var m_got: float = float(mres["collected"])
+					if m_got > 0.0:
+						tc.add_snow(m_got)
+					var m_bonus: int = int(mres["bonus_coins"])
+					if m_bonus > 0:
+						add_coins(int(round(float(m_bonus) * income_multiplier)))
+
+		if onboarding_hint != null and onboarding_hint.current_step == 0 and tc.backpack_snow >= tc.get_backpack_capacity() * 0.60:
 			onboarding_hint.advance_to(1)
 
-	# 2. Automatic backpack -> trailer transfer when near trailer
-	if tc != null and trailer != null and tc.backpack_snow > 0.01 and trailer.has_space():
-		if trailer.can_deposit(player.global_position):
-			var moved: float = tc.deposit_to_trailer(trailer.get_free_space())
-			if moved > 0.0:
-				trailer.add_snow(moved)
+	# 2. Strict zone-only unloading inside unlocked UnloadStations
+	var active_station: UnloadStation = find_active_unload_station(player.global_position)
+	var unloading_now: bool = false
+	if active_station != null and tc != null and tc.backpack_snow > 0.01:
+		unloading_now = true
+		_process_station_unload(active_station, tc, delta)
 
-	# 3. Steam manholes hint + trigger check
-	for mh in manholes:
-		if is_instance_valid(mh):
-			mh.update_hint(player.global_position, delta)
-			var trig: Dictionary = mh.check_and_trigger(grid, particle_pool, income_multiplier)
-			if bool(trig["triggered"]):
-				var earned: int = int(trig["coins"])
-				if earned > 0:
-					add_coins(earned)
-				if onboarding_hint != null and onboarding_hint.current_step <= 2:
-					onboarding_hint.advance_to(3)
+	# 3. Update all station visuals (medium-radius click highlight, beacon pulse, unlock pop)
+	for st in stations:
+		if is_instance_valid(st):
+			st.update_visuals(delta, player.global_position, coins, unloading_now and st == active_station)
 
-	# 4. Sync dirty MultiMesh snow chunks & last-5% highlight markers
+	# 4. Sync heightmap snow blanket texture & last-5% highlight markers
 	if snow_renderer != null:
-		var updated: int = snow_renderer.sync_dirty_chunks()
-		if updated > 0 and last_five_highlighter != null:
+		var updated: bool = snow_renderer.sync_dirty()
+		if updated and last_five_highlighter != null:
 			last_five_highlighter.refresh()
 
 	# 5. Check 100% completion
@@ -156,6 +201,98 @@ func _physics_process(delta: float) -> void:
 	_sync_hud_if_dirty()
 
 
+func find_active_unload_station(world_pos: Vector3) -> UnloadStation:
+	for st in stations:
+		if is_instance_valid(st) and st.is_in_unload_zone(world_pos):
+			return st
+	return null
+
+
+func try_click_station_at_screen_pos(screen_pos: Vector2) -> bool:
+	if is_completed or player == null or player.camera_3d == null:
+		return false
+	if upgrade_panel != null and upgrade_panel.visible:
+		return false
+
+	var cam: Camera3D = player.camera_3d
+
+	# 1. Exact 3D physics raycast against station clickable collider (layer 8)
+	var space_state: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if space_state != null:
+		var ray_origin: Vector3 = cam.project_ray_origin(screen_pos)
+		var ray_dir: Vector3 = cam.project_ray_normal(screen_pos)
+		var query := PhysicsRayQueryParameters3D.create(
+			ray_origin,
+			ray_origin + ray_dir * 64.0,
+			UnloadStation.PICK_COLLISION_LAYER
+		)
+		var hit: Dictionary = space_state.intersect_ray(query)
+		if not hit.is_empty():
+			var collider: Object = hit.get("collider", null)
+			if collider != null and collider.has_meta("unload_station"):
+				var hit_station: UnloadStation = collider.get_meta("unload_station") as UnloadStation
+				if hit_station != null and hit_station.can_click_to_unlock(player.global_position):
+					try_unlock_station(hit_station)
+					return true
+
+	# 2. Mobile-friendly screen-space hit tolerance around station body & floating price label
+	var best_station: UnloadStation = null
+	var best_px_dist: float = 82.0
+	for st in stations:
+		if not is_instance_valid(st) or not st.can_click_to_unlock(player.global_position):
+			continue
+		var body_pos: Vector3 = st.global_position + Vector3(0.0, 1.2, 0.0)
+		var label_pos: Vector3 = st.global_position + Vector3(0.0, 2.35, 0.0)
+		if cam.is_position_behind(body_pos):
+			continue
+		var d_body: float = cam.unproject_position(body_pos).distance_to(screen_pos)
+		var d_label: float = cam.unproject_position(label_pos).distance_to(screen_pos)
+		var d_min: float = minf(d_body, d_label)
+		if d_min < best_px_dist:
+			best_px_dist = d_min
+			best_station = st
+
+	if best_station != null:
+		try_unlock_station(best_station)
+		return true
+
+	return false
+
+
+func try_unlock_station(station: UnloadStation) -> bool:
+	if station == null or player == null:
+		return false
+	var res: Dictionary = station.try_unlock(player.global_position, coins)
+	if not bool(res["unlocked"]):
+		return false
+
+	var cost: int = int(res["cost"])
+	coins = maxi(coins - cost, 0)
+	if grid != null:
+		grid.clear_spawn_area(station.global_position, 1.65)
+	if particle_pool != null:
+		particle_pool.spawn_burst(station.global_position + Vector3(0.0, 0.8, 0.0), false, 10)
+	if onboarding_hint != null and onboarding_hint.current_step <= 2:
+		onboarding_hint.advance_to(3)
+
+	coins_changed.emit(coins)
+	station_unlocked.emit(station.station_id, cost)
+	if EventBus != null:
+		EventBus.coins_changed.emit(coins)
+
+	_invalidate_hud_cache()
+	_sync_hud_if_dirty()
+	return true
+
+
+func get_unlocked_station_count() -> int:
+	var count: int = 0
+	for st in stations:
+		if is_instance_valid(st) and st.is_unlocked:
+			count += 1
+	return count
+
+
 func add_coins(amount: int) -> void:
 	if amount <= 0:
 		return
@@ -164,28 +301,6 @@ func add_coins(amount: int) -> void:
 	if EventBus != null:
 		EventBus.coins_changed.emit(coins)
 	_refresh_coins_and_upgrades_ui()
-
-
-func unload_trailer() -> int:
-	if trailer == null:
-		return 0
-	var earned: int = trailer.unload()
-	if earned > 0:
-		add_coins(earned)
-		if onboarding_hint != null and onboarding_hint.current_step <= 1:
-			onboarding_hint.advance_to(2)
-	_sync_hud_if_dirty()
-	return earned
-
-
-func toggle_trailer_hitch() -> bool:
-	if trailer == null or player == null:
-		return false
-	var hitched: bool = trailer.toggle_hitch(player)
-	if hitched and onboarding_hint != null and onboarding_hint.current_step <= 3:
-		onboarding_hint.advance_to(4)
-	_sync_hud_if_dirty()
-	return hitched
 
 
 func purchase_upgrade(branch_id: StringName) -> bool:
@@ -206,9 +321,11 @@ func purchase_upgrade(branch_id: StringName) -> bool:
 		UpgradeConfig.BRANCH_SHOVEL, UpgradeConfig.BRANCH_BLOWER, UpgradeConfig.BRANCH_BACKPACK:
 			if player != null and player.tool_controller != null:
 				player.tool_controller.apply_upgrade(branch_id, new_lvl)
-		UpgradeConfig.BRANCH_TRAILER:
-			if trailer != null:
-				trailer.set_level(new_lvl)
+		UpgradeConfig.BRANCH_STATION_RADIUS:
+			var bonus_r: float = upgrade_config.get_station_radius_bonus(new_lvl)
+			for st in stations:
+				if is_instance_valid(st):
+					st.set_radius_bonus(bonus_r)
 		UpgradeConfig.BRANCH_HELPER_HIRE:
 			_spawn_helper()
 		UpgradeConfig.BRANCH_HELPER_UPGRADE:
@@ -227,6 +344,30 @@ func purchase_upgrade(branch_id: StringName) -> bool:
 	return true
 
 
+func _process_station_unload(station: UnloadStation, tc: ToolController, delta: float) -> void:
+	var had_full_bonus: bool = tc.full_bonus_armed
+	var extracted: float = tc.extract_snow(station.unload_rate * delta)
+	if extracted <= 0.0001:
+		return
+
+	var bonus_mult: float = upgrade_config.unload_full_bonus if had_full_bonus else 1.0
+	var exact_coins: float = extracted * upgrade_config.coins_per_loose_snow * bonus_mult * income_multiplier
+	_coin_remainder += exact_coins
+	var payout: int = int(floor(_coin_remainder))
+	if payout > 0:
+		_coin_remainder -= float(payout)
+		add_coins(payout)
+		if EventBus != null:
+			EventBus.snow_unloaded.emit(extracted, payout, had_full_bonus)
+		if onboarding_hint != null and onboarding_hint.current_step <= 1:
+			onboarding_hint.advance_to(2)
+
+	_unload_clump_cooldown = maxf(_unload_clump_cooldown - delta, 0.0)
+	if clump_pool != null and _unload_clump_cooldown <= 0.0:
+		clump_pool.spawn_unload_clump(player.get_backpack_world_position(), station.get_intake_world_position())
+		_unload_clump_cooldown = 0.065
+
+
 func _complete_location() -> void:
 	is_completed = true
 	if virtual_joystick != null:
@@ -242,8 +383,6 @@ func _complete_location() -> void:
 	speed_multiplier *= bonus
 	if player != null and player.tool_controller != null:
 		player.tool_controller.speed_multiplier = speed_multiplier
-	if trailer != null:
-		trailer.income_multiplier = income_multiplier
 	for h in helpers:
 		if is_instance_valid(h):
 			h.speed_multiplier = speed_multiplier
@@ -263,40 +402,73 @@ func _complete_location() -> void:
 		EventBus.location_completed.emit(location_config.location_id, bonus)
 
 
-func _spawn_manholes() -> void:
-	if manholes_root == null:
+func _spawn_stations() -> void:
+	if stations_root == null:
 		return
-	for i in range(location_config.manhole_positions.size()):
-		var mh := SteamManhole.new()
-		mh.name = "SteamManhole_%d" % i
-		manholes_root.add_child(mh)
-		mh.setup(
-			location_config.manhole_positions[i],
-			location_config.manhole_melt_radius,
-			upgrade_config.manhole_hint_radius,
-			upgrade_config.manhole_coins_per_snow
+	var bonus_r: float = upgrade_config.get_station_radius_bonus(int(upgrade_levels.get(UpgradeConfig.BRANCH_STATION_RADIUS, 1)))
+	for i in range(location_config.station_positions.size()):
+		var st := UnloadStation.new()
+		st.name = "UnloadStation_%d" % i
+		stations_root.add_child(st)
+		var cost: int = location_config.station_costs[i] if i < location_config.station_costs.size() else (i * 100)
+		var start_unlocked: bool = (i == 0 or cost <= 0)
+		st.setup(
+			StringName("station_%d" % i),
+			location_config.station_positions[i],
+			cost,
+			start_unlocked,
+			upgrade_config.station_base_unload_radius,
+			upgrade_config.station_interact_radius,
+			upgrade_config.station_unload_rate
 		)
-		manholes.append(mh)
+		st.set_radius_bonus(bonus_r)
+		stations.append(st)
+
+
+func _spawn_mounds() -> void:
+	if mounds_root == null:
+		return
+	for i in range(location_config.mound_positions.size()):
+		var mound := SnowMound.new()
+		mound.name = "SnowMound_%d" % i
+		mounds_root.add_child(mound)
+		mound.setup(location_config.mound_positions[i], 9.0, 15)
+		mounds.append(mound)
 
 
 func _spawn_helper() -> void:
-	if helpers_root == null or trailer == null:
+	if helpers_root == null or stations.is_empty():
 		return
 	var h := HelperWorker.new()
 	h.name = "Helper_%d" % helpers.size()
 	helpers_root.add_child(h)
-	h.global_position = trailer.global_position + Vector3(1.2, 0.0, 0.4 * float(helpers.size()))
+	h.global_position = stations[0].global_position + Vector3(1.4, 0.0, 0.4 * float(helpers.size()))
 	var h_lvl: int = int(upgrade_levels.get(UpgradeConfig.BRANCH_HELPER_UPGRADE, 1))
-	h.setup(grid, trailer, upgrade_config, particle_pool, h_lvl)
+	h.setup(grid, stations, upgrade_config, particle_pool, h_lvl, clump_pool)
 	h.speed_multiplier = speed_multiplier
+	h.snow_delivered.connect(_on_helper_snow_delivered)
 	helpers.append(h)
 
 
+func _on_helper_snow_delivered(amount: float, _station: UnloadStation) -> void:
+	if amount <= 0.0 or upgrade_config == null:
+		return
+	_coin_remainder += amount * upgrade_config.coins_per_loose_snow * income_multiplier
+	var payout: int = int(floor(_coin_remainder))
+	if payout > 0:
+		_coin_remainder -= float(payout)
+		add_coins(payout)
+
+
 func _clear_dynamic_entities() -> void:
-	for mh in manholes:
-		if is_instance_valid(mh):
-			mh.queue_free()
-	manholes.clear()
+	for st in stations:
+		if is_instance_valid(st):
+			st.queue_free()
+	stations.clear()
+	for m in mounds:
+		if is_instance_valid(m):
+			m.queue_free()
+	mounds.clear()
 	for h in helpers:
 		if is_instance_valid(h):
 			h.queue_free()
@@ -308,7 +480,7 @@ func _reset_upgrade_levels() -> void:
 		UpgradeConfig.BRANCH_SHOVEL: 1,
 		UpgradeConfig.BRANCH_BLOWER: 0,
 		UpgradeConfig.BRANCH_BACKPACK: 1,
-		UpgradeConfig.BRANCH_TRAILER: 1,
+		UpgradeConfig.BRANCH_STATION_RADIUS: 1,
 		UpgradeConfig.BRANCH_HELPER_HIRE: 0,
 		UpgradeConfig.BRANCH_HELPER_UPGRADE: 1,
 	}
@@ -317,11 +489,10 @@ func _reset_upgrade_levels() -> void:
 func _connect_ui_signals() -> void:
 	if virtual_joystick != null and player != null:
 		virtual_joystick.direction_changed.connect(player.set_joystick_direction)
+		virtual_joystick.tap_interceptor = try_click_station_at_screen_pos
 	if touch_controls != null:
 		touch_controls.tool_switched.connect(_on_tool_switched)
 		touch_controls.auto_work_toggled.connect(_on_auto_work_toggled)
-		touch_controls.hitch_pressed.connect(func() -> void: toggle_trailer_hitch())
-		touch_controls.unload_pressed.connect(func() -> void: unload_trailer())
 	if upgrades_button != null and upgrade_panel != null:
 		upgrades_button.pressed.connect(_on_upgrades_button_pressed)
 	if upgrade_panel != null:
@@ -354,10 +525,9 @@ func _on_upgrade_panel_purchased(branch_id: StringName, _new_level: int) -> void
 func _invalidate_hud_cache() -> void:
 	_last_clear_ratio = -1.0
 	_last_remaining_cells = -1
-	_last_can_hitch = false
-	_last_is_hitched = false
-	_last_trailer_snow = -1.0
 	_last_backpack_snow = -1.0
+	_last_backpack_cap = -1.0
+	_last_unlocked_stations = -1
 	_last_tool_id = -1
 	_last_blower_unlocked = false
 	_last_auto_select = true
@@ -392,10 +562,12 @@ func _sync_hud_if_dirty() -> void:
 
 	if player != null and player.tool_controller != null:
 		var tc: ToolController = player.tool_controller
-		if not is_equal_approx(tc.backpack_snow, _last_backpack_snow):
+		var cap: float = tc.get_backpack_capacity()
+		if not is_equal_approx(tc.backpack_snow, _last_backpack_snow) or not is_equal_approx(cap, _last_backpack_cap):
 			_last_backpack_snow = tc.backpack_snow
+			_last_backpack_cap = cap
 			if backpack_label != null:
-				backpack_label.text = "Рюкзак: %d/%d" % [int(round(tc.backpack_snow)), int(round(tc.get_backpack_capacity()))]
+				backpack_label.text = "Рюкзак: %d/%d" % [int(round(tc.backpack_snow)), int(round(cap))]
 		if tc.active_tool != _last_tool_id or tc.is_blower_unlocked() != _last_blower_unlocked or tc.auto_tool_select != _last_auto_select:
 			_last_tool_id = tc.active_tool
 			_last_blower_unlocked = tc.is_blower_unlocked()
@@ -403,16 +575,8 @@ func _sync_hud_if_dirty() -> void:
 			if touch_controls != null:
 				touch_controls.update_tool_state(tc.active_tool, tc.is_blower_unlocked(), tc.auto_tool_select)
 
-	if trailer != null and player != null:
-		var can_h: bool = trailer.can_hitch(player)
-		if can_h != _last_can_hitch or trailer.is_hitched != _last_is_hitched:
-			_last_can_hitch = can_h
-			_last_is_hitched = trailer.is_hitched
-			if touch_controls != null:
-				touch_controls.update_hitch_state(trailer.is_hitched, can_h)
-		if not is_equal_approx(trailer.current_snow, _last_trailer_snow):
-			_last_trailer_snow = trailer.current_snow
-			if trailer_label != null:
-				trailer_label.text = "Прицеп: %d/%d" % [int(round(trailer.current_snow)), int(round(trailer.get_capacity()))]
-			if touch_controls != null:
-				touch_controls.update_unload_state(trailer.current_snow, trailer.get_capacity(), trailer.preview_unload_coins())
+	var unlocked_cnt: int = get_unlocked_station_count()
+	if unlocked_cnt != _last_unlocked_stations:
+		_last_unlocked_stations = unlocked_cnt
+		if stations_label != null:
+			stations_label.text = "Станции: %d/%d" % [unlocked_cnt, stations.size()]

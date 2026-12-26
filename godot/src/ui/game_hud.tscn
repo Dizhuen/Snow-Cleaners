@@ -71,12 +71,12 @@ show_percentage = false
 [node name="BackpackLabel" type="Label" parent="RootControl/TopBar/TopMargin/TopHBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-text = "Рюкзак: 0/15"
+text = "Рюкзак: 0/25"
 
-[node name="TrailerLabel" type="Label" parent="RootControl/TopBar/TopMargin/TopHBox"]
+[node name="StationsLabel" type="Label" parent="RootControl/TopBar/TopMargin/TopHBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-text = "Прицеп: 0/60"
+text = "Станции: 1/4"
 
 [node name="Spacer" type="Control" parent="RootControl/TopBar/TopMargin/TopHBox"]
 layout_mode = 2
@@ -98,9 +98,9 @@ layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -280.0
+offset_left = -290.0
 offset_top = 82.0
-offset_right = 280.0
+offset_right = 290.0
 offset_bottom = 126.0
 grow_horizontal = 2
 script = ExtResource("4_ob")

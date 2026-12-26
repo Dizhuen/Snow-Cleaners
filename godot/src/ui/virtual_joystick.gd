@@ -1,6 +1,6 @@
 class_name TouchJoystick
 extends Control
-## Floating landscape touch/mouse virtual joystick (left zone only; never steals HUD button taps).
+## Floating landscape touch/mouse virtual joystick (left zone only; yields to clickable 3D stations via tap_interceptor).
 
 signal direction_changed(dir: Vector2)
 
@@ -8,6 +8,8 @@ signal direction_changed(dir: Vector2)
 @export var deadzone: float = 0.14
 @export var ring_color: Color = Color(1.0, 1.0, 1.0, 0.35)
 @export var knob_color: Color = Color(0.95, 0.98, 1.0, 0.82)
+
+var tap_interceptor: Callable = Callable()
 
 var _active: bool = false
 var _touch_index: int = -1
@@ -43,6 +45,10 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event as InputEventScreenTouch
 		if touch.pressed and not _active:
+			var screen_pos: Vector2 = global_position + touch.position
+			if tap_interceptor.is_valid() and bool(tap_interceptor.call(screen_pos)):
+				accept_event()
+				return
 			_start_drag(touch.index, touch.position)
 			accept_event()
 		elif (not touch.pressed or touch.canceled) and _active and touch.index == _touch_index:
@@ -57,6 +63,10 @@ func _gui_input(event: InputEvent) -> void:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed and not _active:
+				var screen_pos: Vector2 = global_position + mb.position
+				if tap_interceptor.is_valid() and bool(tap_interceptor.call(screen_pos)):
+					accept_event()
+					return
 				_start_drag(-2, mb.position)
 				accept_event()
 			elif not mb.pressed and _active and _touch_index == -2:

@@ -1,14 +1,15 @@
 extends Node3D
-## M0 Risk Prototype: 3,000-cell snow grid (60x50) on chunked MultiMeshInstance3D + ObjectPool particles.
+## Performance Benchmark Scene: 80x64 deformable heightmap snow blanket + MultiMesh snow clumps + ObjectPool puffs.
 
-@export var grid_width: int = 60
-@export var grid_height: int = 50
-@export var crust_ratio: float = 0.35
+@export var grid_width: int = 80
+@export var grid_height: int = 64
+@export var crust_ratio: float = 0.28
 @export var auto_stress_sweep: bool = true
 @export var snow_config: SnowConfig = preload("res://src/snow/snow_config.tres")
 
 var grid_data: SnowGridData = null
-var chunk_renderer: SnowChunkRenderer = null
+var blanket_renderer: SnowBlanketRenderer = null
+var clump_pool: SnowClumpPool = null
 var particle_pool: SnowParticlePool = null
 
 var _sweep_angle: float = 0.0
@@ -23,10 +24,14 @@ func _ready() -> void:
 	grid_data.setup(grid_width, grid_height, snow_config)
 	grid_data.populate_test_field(crust_ratio)
 
-	chunk_renderer = SnowChunkRenderer.new()
-	chunk_renderer.name = "SnowChunkRenderer"
-	add_child(chunk_renderer)
-	chunk_renderer.build(grid_data)
+	blanket_renderer = SnowBlanketRenderer.new()
+	blanket_renderer.name = "SnowBlanketRenderer"
+	add_child(blanket_renderer)
+	blanket_renderer.build(grid_data)
+
+	clump_pool = SnowClumpPool.new()
+	clump_pool.name = "SnowClumpPool"
+	add_child(clump_pool)
 
 	particle_pool = SnowParticlePool.new()
 	particle_pool.name = "SnowParticlePool"
@@ -34,22 +39,23 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not auto_stress_sweep or grid_data == null or chunk_renderer == null:
+	if not auto_stress_sweep or grid_data == null or blanket_renderer == null:
 		return
 
 	_sweep_angle += delta * 1.4
 	_sweep_timer += delta
 	var sweep_pos := Vector3(
-		cos(_sweep_angle) * 8.5,
+		cos(_sweep_angle) * 6.5,
 		0.0,
-		sin(_sweep_angle * 1.3) * 6.5
+		sin(_sweep_angle * 1.3) * 5.0
 	)
 	var is_shovel: bool = int(_sweep_timer * 2.0) % 2 == 0
-	var res: Dictionary = grid_data.clear_radius(sweep_pos, 1.35, delta * 3.5, is_shovel)
+	var res: Dictionary = grid_data.clear_radius(sweep_pos, 1.35, delta * 4.5, is_shovel)
 	if int(res["crust_broken"]) > 0 or int(res["cells_cleared"]) > 0:
 		particle_pool.spawn_burst(sweep_pos, int(res["crust_broken"]) > 0, 3)
+		clump_pool.spawn_unload_clump(sweep_pos, sweep_pos + Vector3(0.0, 1.4, -1.2))
 
-	chunk_renderer.sync_dirty_chunks()
+	blanket_renderer.sync_dirty()
 
 
 func _setup_lighting_and_camera() -> void:
@@ -79,7 +85,7 @@ func _setup_lighting_and_camera() -> void:
 	var cam := Camera3D.new()
 	cam.name = "MainCamera"
 	cam.fov = 28.0
-	cam.position = Vector3(0.0, 26.0, 19.0)
+	cam.position = Vector3(0.0, 20.0, 14.5)
 	cam.rotation_degrees = Vector3(-54.0, 0.0, 0.0)
 	cam.current = true
 	add_child(cam)

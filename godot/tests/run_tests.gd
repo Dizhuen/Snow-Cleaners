@@ -19,7 +19,7 @@ func _run() -> void:
 	TestCoreSystems.run_all(t, self)
 	TestSnowGrid.run_all(t, self)
 	TestToolsAndEconomy.run_all(t, self)
-	TestHelperAndManhole.run_all(t, self)
+	TestHelperAndStations.run_all(t, self)
 	TestM1VerticalSlice.run_all(t, self)
 
 	# Verify main scene loads and instantiates cleanly

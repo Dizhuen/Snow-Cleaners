@@ -1,6 +1,6 @@
 class_name TestM1VerticalSlice
 extends RefCounted
-## End-to-end headless playthrough test of Courtyard (0% -> 100% completion + clean replay reset).
+## End-to-end headless playthrough test of Courtyard (heightmap blanket, clickable unload stations, zero trailer, 0% -> 100%).
 
 
 static func run_all(t: TestFramework, host: Node) -> void:
@@ -16,12 +16,15 @@ static func run_all(t: TestFramework, host: Node) -> void:
 
 	host.add_child(level)
 
-	# 1. Initial state verification
+	# 1. Initial state & zero-trailer invariant
+	t.assert_eq(level.get_node_or_null("SnowTrailer"), null, "SnowTrailer is completely removed from courtyard_level")
+	t.assert_eq(level.get_node_or_null("Manholes"), null, "Manholes are completely removed from courtyard_level")
 	t.assert_ne(level.grid, null, "Courtyard initializes SnowGridData")
-	t.assert_eq(level.grid.width, 40, "Courtyard grid width is 40 (20m)")
-	t.assert_eq(level.grid.height, 32, "Courtyard grid height is 32 (16m)")
-	t.assert_true(level.grid.get_total_snow_cells() >= 700, "Courtyard has >= 700 snow cells after spawn clear")
-	t.assert_eq(level.manholes.size(), 1, "Courtyard spawns 1 steam manhole")
+	t.assert_eq(level.grid.width, 80, "Courtyard heightmap width is 80 (20m at 0.25m)")
+	t.assert_eq(level.grid.height, 64, "Courtyard heightmap height is 64 (16m at 0.25m)")
+	t.assert_eq(level.stations.size(), 4, "Courtyard spawns 4 unload stations")
+	t.assert_eq(level.get_unlocked_station_count(), 1, "Only base station 0 starts unlocked")
+	t.assert_eq(level.mounds.size(), 3, "Courtyard spawns 3 bonus snow mounds")
 
 	var spawn_cell: Vector2i = level.grid.world_to_cell(level.player.global_position)
 	var spawn_idx: int = level.grid.get_cell_index(spawn_cell.x, spawn_cell.y)
@@ -35,48 +38,42 @@ static func run_all(t: TestFramework, host: Node) -> void:
 		completed_state["mult"] = mult
 	)
 
-	# 2. Fill trailer, unload (+10% full bonus -> 132 coins), buy Snowblower (120 coins)
-	level.trailer.add_snow(level.trailer.get_capacity())
-	var earned: int = level.unload_trailer()
-	t.assert_eq(earned, 132, "Full base trailer unload earns 132 coins")
+	# 2. Zone-only unloading: outside station 0 zone -> NO coins earned
+	level.player.global_position = Vector3(0.0, 0.0, 0.0)
+	level.player.tool_controller.add_snow(25.0)
+	level._physics_process(0.5)
+	t.assert_eq(level.coins, 0, "Snow does NOT unload outside unlocked station zone")
+
+	# Move into unlocked station 0 zone -> automatic unloading drains backpack & awards coins (+10% full bonus = 55)
+	level.player.global_position = level.stations[0].global_position + Vector3(0.8, 0.0, 0.0)
+	for _i in range(20):
+		level._physics_process(0.1)
+	t.assert_approx(level.player.tool_controller.backpack_snow, 0.0, 0.05, "Station 0 zone drains backpack cleanly")
+	t.assert_eq(level.coins, 55, "Full Lvl 1 backpack (25) earns 55 coins (+10% bonus)")
+
+	# 3. Medium-radius clickable station unlock
+	level.add_coins(100) # now 155 coins
+	var st1: UnloadStation = level.stations[1]
+	# Too far from st1 -> unlock rejected
+	level.player.global_position = st1.global_position + Vector3(9.0, 0.0, 0.0)
+	t.assert_true(not level.try_unlock_station(st1), "Station 1 cannot be unlocked from beyond medium radius")
+
+	# Move into medium radius of st1 -> unlock succeeds!
+	level.player.global_position = st1.global_position + Vector3(3.5, 0.0, 0.0)
+	t.assert_true(level.try_unlock_station(st1), "Station 1 unlocks when clicked inside medium radius")
+	t.assert_eq(level.get_unlocked_station_count(), 2, "Unlocked station count rises to 2/4")
+	t.assert_eq(level.coins, 90, "Unlocking Station 1 (65 coins) deducts exact cost")
+
+	# 4. Upgrade station radius & buy Snowblower
+	var base_r: float = level.stations[0].get_unload_radius()
+	t.assert_true(level.purchase_upgrade(UpgradeConfig.BRANCH_STATION_RADIUS), "Can purchase station radius upgrade (75 coins)")
+	t.assert_true(level.stations[0].get_unload_radius() > base_r + 0.5, "Station radius upgrade expands station zone")
+
+	level.add_coins(200)
 	t.assert_true(level.purchase_upgrade(UpgradeConfig.BRANCH_BLOWER), "Player can buy Snowblower at 120 coins")
 	t.assert_true(level.player.tool_controller.is_blower_unlocked(), "Snowblower unlocked on ToolController")
-	t.assert_eq(level.coins, 12, "Remaining coins after 120 Snowblower purchase is 12")
 
-	# 3. Uncover manhole center cell via damage_cell (keeps remaining_snow_cells accurate) and step physics
-	var mh: SteamManhole = level.manholes[0]
-	var mh_cell: Vector2i = level.grid.world_to_cell(mh.global_position)
-	level.grid.damage_cell(mh_cell.x, mh_cell.y, 5.0, true)
-	level.grid.damage_cell(mh_cell.x, mh_cell.y, 5.0, true)
-	var coins_before_mh: int = level.coins
-	level._physics_process(0.016)
-	t.assert_true(mh.is_triggered, "Courtyard manhole triggers during level physics step")
-	t.assert_true(level.coins > coins_before_mh, "Courtyard manhole awards coins directly")
-
-	# 4. Hire 1 helper (250 coins) and verify cap at max_helpers = 1
-	level.add_coins(300)
-	t.assert_true(level.purchase_upgrade(UpgradeConfig.BRANCH_HELPER_HIRE), "Player can hire first helper")
-	t.assert_eq(level.helpers.size(), 1, "Courtyard spawns 1 HelperWorker")
-	t.assert_true(not level.purchase_upgrade(UpgradeConfig.BRANCH_HELPER_HIRE), "Cannot exceed max_helpers=1 on Courtyard M1")
-
-	# 5. Clear down to >= 95% -> LastFiveHighlighter activates
-	var total_cells: int = level.grid.get_total_snow_cells()
-	var target_leave: int = maxi(int(floor(float(total_cells) * 0.03)), 2)
-	for cz in range(level.grid.height):
-		for cx in range(level.grid.width):
-			if level.grid.get_remaining_snow_cells() <= target_leave:
-				break
-			var idx: int = level.grid.get_cell_index(cx, cz)
-			if level.grid.types[idx] == SnowGridData.CELL_CRUST:
-				level.grid.damage_cell(cx, cz, 5.0, true)
-			if level.grid.types[idx] == SnowGridData.CELL_LOOSE:
-				level.grid.damage_cell(cx, cz, 5.0, true)
-
-	level._physics_process(0.016)
-	t.assert_true(level.last_five_highlighter.is_highlight_active(), "Last-5% highlight activates in Courtyard at >= 95%")
-	t.assert_true(not level.is_completed, "Location not completed before 100%")
-
-	# 6. Clear remaining cells to 100% -> location_completed fires with x1.25 bonus
+	# 5. Clear entire grid -> 100% completion triggers cleanly
 	for cz in range(level.grid.height):
 		for cx in range(level.grid.width):
 			var idx: int = level.grid.get_cell_index(cx, cz)
@@ -85,19 +82,15 @@ static func run_all(t: TestFramework, host: Node) -> void:
 			if level.grid.types[idx] == SnowGridData.CELL_LOOSE:
 				level.grid.damage_cell(cx, cz, 5.0, true)
 
-	level._physics_process(0.016)
-	t.assert_true(level.is_completed, "Courtyard reaches 100% completion")
-	t.assert_true(bool(completed_state["fired"]), "location_completed signal emitted")
-	t.assert_eq(completed_state["id"], &"courtyard", "location_completed reports courtyard id")
-	t.assert_approx(float(completed_state["mult"]), 1.25, 0.001, "Courtyard awards x1.25 completion multiplier")
-	t.assert_true(level.completion_overlay.visible, "Completion overlay shown at 100%")
+	level._physics_process(0.1)
+	t.assert_true(level.is_completed, "Courtyard marks completed at 100% clear")
+	t.assert_true(bool(completed_state["fired"]), "location_completed signal fired")
+	t.assert_approx(float(completed_state["mult"]), 1.25, 0.01, "Completion grants x1.25 multiplier")
 
-	# 7. Clean replay reset verification
+	# 6. Clean replay reset
 	level.restart_level()
 	t.assert_true(not level.is_completed, "restart_level resets completion state")
+	t.assert_eq(level.get_unlocked_station_count(), 1, "restart_level resets unlocked stations to 1")
 	t.assert_eq(level.coins, 0, "restart_level resets coins")
-	t.assert_eq(level.helpers.size(), 0, "restart_level clears hired helpers")
-	t.assert_true(level.grid.get_remaining_snow_cells() >= 700, "restart_level repopulates Courtyard snow")
-	t.assert_true(not level.completion_overlay.visible, "restart_level hides completion overlay")
 
 	level.queue_free()

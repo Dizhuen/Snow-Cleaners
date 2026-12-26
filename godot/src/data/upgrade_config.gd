@@ -1,52 +1,50 @@
 class_name UpgradeConfig
 extends Resource
-## Data-driven balance and upgrade progression resource for Snow Cleaners (docs/GDD.md).
+## Data-driven balance and upgrade progression resource for Snow Cleaners (no trailer, station-based unloading).
 
 const BRANCH_SHOVEL: StringName = &"shovel"
 const BRANCH_BLOWER: StringName = &"blower"
 const BRANCH_BACKPACK: StringName = &"backpack"
-const BRANCH_TRAILER: StringName = &"trailer"
+const BRANCH_STATION_RADIUS: StringName = &"station_radius"
 const BRANCH_HELPER_HIRE: StringName = &"helper_hire"
 const BRANCH_HELPER_UPGRADE: StringName = &"helper_upgrade"
 
 @export_group("Economy")
 @export var coins_per_loose_snow: float = 2.0
 @export var unload_full_bonus: float = 1.10
-@export var manhole_coins_per_snow: float = 1.5
 @export var crust_to_loose_ratio: float = 1.5
 
 @export_group("Shovel (Lvl 1..5)")
 @export var shovel_costs: PackedInt32Array = PackedInt32Array([0, 40, 86, 185, 398])
-@export var shovel_radius: PackedFloat32Array = PackedFloat32Array([1.1, 1.3, 1.5, 1.7, 1.9])
-@export var shovel_crust_time: PackedFloat32Array = PackedFloat32Array([0.65, 0.55, 0.45, 0.35, 0.25])
-@export var shovel_loose_rate: PackedFloat32Array = PackedFloat32Array([2.0, 2.75, 3.5, 4.25, 5.0])
+@export var shovel_radius: PackedFloat32Array = PackedFloat32Array([1.15, 1.35, 1.55, 1.75, 1.95])
+@export var shovel_crust_time: PackedFloat32Array = PackedFloat32Array([0.60, 0.50, 0.40, 0.32, 0.24])
+@export var shovel_loose_rate: PackedFloat32Array = PackedFloat32Array([5.5, 7.5, 9.5, 12.0, 15.0])
 
 @export_group("Snowblower (Lvl 0..5)")
 @export var blower_costs: PackedInt32Array = PackedInt32Array([120, 180, 405, 911, 2050])
-@export var blower_width: PackedFloat32Array = PackedFloat32Array([0.0, 1.2, 1.5, 1.8, 2.1, 2.4])
-@export var blower_loose_rate: PackedFloat32Array = PackedFloat32Array([0.0, 4.5, 6.8, 9.2, 11.6, 14.0])
+@export var blower_width: PackedFloat32Array = PackedFloat32Array([0.0, 1.5, 1.85, 2.2, 2.55, 2.9])
+@export var blower_loose_rate: PackedFloat32Array = PackedFloat32Array([0.0, 12.0, 17.5, 23.0, 29.0, 36.0])
 
 @export_group("Backpack (Lvl 1..5)")
-@export var backpack_costs: PackedInt32Array = PackedInt32Array([0, 60, 150, 375, 940])
-@export var backpack_capacity: PackedFloat32Array = PackedFloat32Array([15.0, 25.0, 35.0, 45.0, 55.0])
+@export var backpack_costs: PackedInt32Array = PackedInt32Array([0, 55, 140, 340, 820])
+@export var backpack_capacity: PackedFloat32Array = PackedFloat32Array([25.0, 45.0, 70.0, 105.0, 150.0])
 
-@export_group("Trailer (Lvl 1..5)")
-@export var trailer_costs: PackedInt32Array = PackedInt32Array([0, 100, 260, 675, 1750])
-@export var trailer_capacity: PackedFloat32Array = PackedFloat32Array([60.0, 105.0, 150.0, 195.0, 240.0])
+@export_group("Unload Stations (Lvl 1..5)")
+@export var station_radius_costs: PackedInt32Array = PackedInt32Array([0, 75, 190, 480, 1150])
+@export var station_radius_bonus: PackedFloat32Array = PackedFloat32Array([0.0, 0.7, 1.4, 2.2, 3.2])
+@export var station_base_unload_radius: float = 2.6
+@export var station_interact_radius: float = 6.2
+@export var station_unload_rate: float = 28.0
 
 @export_group("Helpers")
 @export var helper_hire_costs: PackedInt32Array = PackedInt32Array([250, 950, 3200])
 @export var helper_upgrade_costs: PackedInt32Array = PackedInt32Array([0, 300, 750, 1875, 4680])
-@export var helper_loose_rate: PackedFloat32Array = PackedFloat32Array([1.8, 2.6, 3.4, 4.2, 5.0])
-@export var helper_backpack_capacity: PackedFloat32Array = PackedFloat32Array([10.0, 15.0, 20.0, 25.0, 30.0])
-@export var helper_move_speed: float = 3.8
+@export var helper_loose_rate: PackedFloat32Array = PackedFloat32Array([4.5, 6.5, 8.5, 11.0, 14.0])
+@export var helper_backpack_capacity: PackedFloat32Array = PackedFloat32Array([18.0, 28.0, 40.0, 55.0, 75.0])
+@export var helper_move_speed: float = 4.0
 
 @export_group("Interaction & Feel")
 @export var tool_switch_hysteresis_sec: float = 0.25
-@export var trailer_deposit_radius: float = 2.2
-@export var trailer_hitch_radius: float = 2.5
-@export var trailer_auto_detach_dist: float = 4.0
-@export var manhole_hint_radius: float = 5.5
 
 
 func get_max_level(branch_id: StringName, max_helpers_override: int = -1) -> int:
@@ -57,8 +55,8 @@ func get_max_level(branch_id: StringName, max_helpers_override: int = -1) -> int
 			return blower_costs.size()
 		BRANCH_BACKPACK:
 			return backpack_costs.size()
-		BRANCH_TRAILER:
-			return trailer_costs.size()
+		BRANCH_STATION_RADIUS:
+			return station_radius_costs.size()
 		BRANCH_HELPER_HIRE:
 			if max_helpers_override >= 0:
 				return mini(max_helpers_override, helper_hire_costs.size())
@@ -80,8 +78,8 @@ func get_next_upgrade_cost(branch_id: StringName, current_level: int, max_helper
 			return blower_costs[clampi(current_level, 0, blower_costs.size() - 1)]
 		BRANCH_BACKPACK:
 			return backpack_costs[clampi(current_level, 0, backpack_costs.size() - 1)]
-		BRANCH_TRAILER:
-			return trailer_costs[clampi(current_level, 0, trailer_costs.size() - 1)]
+		BRANCH_STATION_RADIUS:
+			return station_radius_costs[clampi(current_level, 0, station_radius_costs.size() - 1)]
 		BRANCH_HELPER_HIRE:
 			return helper_hire_costs[clampi(current_level, 0, helper_hire_costs.size() - 1)]
 		BRANCH_HELPER_UPGRADE:
@@ -120,9 +118,9 @@ func get_backpack_capacity(level: int) -> float:
 	return maxf(backpack_capacity[idx], 1.0)
 
 
-func get_trailer_capacity(level: int) -> float:
-	var idx: int = clampi(level - 1, 0, trailer_capacity.size() - 1)
-	return maxf(trailer_capacity[idx], 1.0)
+func get_station_radius_bonus(level: int) -> float:
+	var idx: int = clampi(level - 1, 0, station_radius_bonus.size() - 1)
+	return maxf(station_radius_bonus[idx], 0.0)
 
 
 func get_helper_loose_rate(level: int) -> float:

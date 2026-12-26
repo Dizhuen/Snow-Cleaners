@@ -1,13 +1,15 @@
 class_name SnowConfig
 extends Resource
-## Configuration resource for Snow Cleaners grid and MultiMesh chunk rendering.
+## Configuration resource for Snow Cleaners deformable heightmap blanket, berms, and visual palette.
 
-@export var cell_size: float = 0.5
-@export var chunk_size: int = 16
-@export var max_height: float = 0.5
+@export var cell_size: float = 0.25
+@export var max_height: float = 0.44
+@export var berm_max_height: float = 0.30
+@export var berm_push_ratio: float = 0.28
 @export var crust_to_loose_ratio: float = 1.5
-@export var auto_finish_threshold: float = 0.15
+@export var auto_finish_threshold: float = 0.14
 @export var last_five_threshold: float = 0.95
-@export var loose_color: Color = Color(0.95, 0.97, 1.0, 1.0)
-@export var crust_color: Color = Color(0.62, 0.80, 0.96, 1.0)
-@export var highlight_color: Color = Color(1.0, 0.82, 0.25, 1.0)
+@export var loose_color: Color = Color(0.96, 0.98, 1.0, 1.0)
+@export var shadow_color: Color = Color(0.73, 0.84, 0.96, 1.0)
+@export var crust_color: Color = Color(0.56, 0.79, 0.96, 1.0)
+@export var highlight_color: Color = Color(1.0, 0.84, 0.28, 1.0)

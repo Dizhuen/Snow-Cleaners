@@ -17,6 +17,7 @@ var shovel_level: int = 1
 var blower_level: int = 0
 var backpack_level: int = 1
 var backpack_snow: float = 0.0
+var full_bonus_armed: bool = false
 
 var active_tool: int = ToolType.SHOVEL
 var auto_work_enabled: bool = true
@@ -26,6 +27,7 @@ var speed_multiplier: float = 1.0
 var _pending_tool: int = ToolType.SHOVEL
 var _switch_timer: float = 0.0
 var _particle_cooldown: float = 0.0
+var _clump_cooldown: float = 0.0
 
 
 func setup(upgrade_config: UpgradeConfig) -> void:
@@ -38,6 +40,7 @@ func reset_state() -> void:
 	blower_level = 0
 	backpack_level = 1
 	backpack_snow = 0.0
+	full_bonus_armed = false
 	active_tool = ToolType.SHOVEL
 	auto_work_enabled = true
 	auto_tool_select = true
@@ -45,6 +48,7 @@ func reset_state() -> void:
 	_pending_tool = ToolType.SHOVEL
 	_switch_timer = 0.0
 	_particle_cooldown = 0.0
+	_clump_cooldown = 0.0
 	_emit_backpack()
 	_emit_tool()
 
@@ -55,7 +59,7 @@ func is_blower_unlocked() -> bool:
 
 func get_backpack_capacity() -> float:
 	if config == null:
-		return 15.0
+		return 25.0
 	return config.get_backpack_capacity(backpack_level)
 
 
@@ -69,10 +73,19 @@ func is_backpack_full() -> bool:
 
 func get_active_work_radius() -> float:
 	if config == null:
-		return 1.1
+		return 1.15
 	if active_tool == ToolType.BLOWER and is_blower_unlocked():
 		return config.get_blower_radius(blower_level)
 	return config.get_shovel_radius(shovel_level)
+
+
+func get_active_loose_rate() -> float:
+	if config == null:
+		return 5.5
+	var mult: float = maxf(speed_multiplier, 0.1)
+	if active_tool == ToolType.BLOWER and is_blower_unlocked():
+		return config.get_blower_loose_rate(blower_level) * mult
+	return config.get_shovel_loose_rate(shovel_level) * mult
 
 
 func set_auto_work(enabled: bool) -> void:
@@ -107,13 +120,31 @@ func toggle_manual_tool() -> int:
 	return active_tool
 
 
-func deposit_to_trailer(max_accept: float) -> float:
-	if backpack_snow <= 0.001 or max_accept <= 0.001:
+func add_snow(amount: float) -> float:
+	if amount <= 0.0001:
 		return 0.0
-	var moved: float = minf(backpack_snow, max_accept)
+	var cap: float = get_backpack_capacity()
+	var added: float = minf(amount, maxf(cap - backpack_snow, 0.0))
+	if added <= 0.0001:
+		return 0.0
+	backpack_snow = minf(backpack_snow + added, cap)
+	if backpack_snow >= cap * 0.98:
+		full_bonus_armed = true
+	snow_collected.emit(added)
+	if EventBus != null:
+		EventBus.snow_collected.emit(added)
+	_emit_backpack()
+	return added
+
+
+func extract_snow(max_amount: float) -> float:
+	if backpack_snow <= 0.001 or max_amount <= 0.001:
+		return 0.0
+	var moved: float = minf(backpack_snow, max_amount)
 	backpack_snow = maxf(backpack_snow - moved, 0.0)
-	if backpack_snow < 0.001:
+	if backpack_snow < 0.01:
 		backpack_snow = 0.0
+		full_bonus_armed = false
 	_emit_backpack()
 	return moved
 
@@ -128,6 +159,7 @@ func apply_upgrade(branch_id: StringName, new_level: int) -> void:
 				_switch_timer = 0.0
 		UpgradeConfig.BRANCH_BACKPACK:
 			backpack_level = maxi(new_level, 1)
+			full_bonus_armed = backpack_snow >= get_backpack_capacity() * 0.98
 			_emit_backpack()
 
 
@@ -137,13 +169,16 @@ func tick_work(
 	particle_pool: SnowParticlePool,
 	player_pos: Vector3,
 	facing_dir: Vector3,
-	is_manual_trigger: bool = false
+	is_manual_trigger: bool = false,
+	clump_pool: SnowClumpPool = null,
+	player_node: Node3D = null
 ) -> Dictionary:
 	var empty_result: Dictionary = {
 		"collected": 0.0,
 		"crust_broken": 0,
 		"cells_cleared": 0,
 		"did_work": false,
+		"work_center": player_pos,
 	}
 	if grid == null or config == null or delta <= 0.0:
 		return empty_result
@@ -156,9 +191,9 @@ func tick_work(
 	else:
 		flat_facing = flat_facing.normalized()
 
-	var work_center: Vector3 = player_pos + flat_facing * 0.70
+	var work_center: Vector3 = player_pos + flat_facing * 0.72
 
-	# Auto-tool selection with hysteresis (Risk R-04 mitigation)
+	# Auto-tool selection with hysteresis
 	if auto_tool_select:
 		_update_auto_tool(delta, grid, work_center)
 
@@ -191,22 +226,24 @@ func tick_work(
 	var hit_loose: bool = bool(res["hit_loose"])
 
 	if collected > 0.0:
-		backpack_snow = minf(backpack_snow + collected, get_backpack_capacity())
-		snow_collected.emit(collected)
-		if EventBus != null:
-			EventBus.snow_collected.emit(collected)
-		_emit_backpack()
+		add_snow(collected)
 
 	_particle_cooldown = maxf(_particle_cooldown - delta, 0.0)
 	if particle_pool != null and _particle_cooldown <= 0.0 and (hit_crust or hit_loose or crust_broken > 0):
 		particle_pool.spawn_burst(work_center, hit_crust or crust_broken > 0, 4 if crust_broken > 0 else 2)
 		_particle_cooldown = 0.08
 
+	_clump_cooldown = maxf(_clump_cooldown - delta, 0.0)
+	if clump_pool != null and player_node != null and _clump_cooldown <= 0.0 and (collected > 0.02 or crust_broken > 0):
+		clump_pool.spawn_collect_clump(work_center, player_node, Vector3(0.0, 0.96, 0.0), crust_broken > 0)
+		_clump_cooldown = 0.075 if active_tool == ToolType.BLOWER else 0.10
+
 	return {
 		"collected": collected,
 		"crust_broken": crust_broken,
 		"cells_cleared": cells_cleared,
 		"did_work": hit_crust or hit_loose or crust_broken > 0,
+		"work_center": work_center,
 	}
 
 

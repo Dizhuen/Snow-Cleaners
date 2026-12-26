@@ -1,12 +1,12 @@
 class_name OnboardingHint
 extends PanelContainer
-## Four-step isolation onboarding banner (<= 12 words per step, docs/GDD.md).
+## Four-step isolation onboarding banner (<= 12 words per step).
 
 const STEP_TEXTS: PackedStringArray = [
 	"Ведите джойстик — снег убирается сам",
-	"Подойдите к прицепу и выгрузите снег",
-	"Голубой наст — для лопаты. Откопайте парящий люк",
-	"Прицепите прицеп, чтобы подвезти его ближе",
+	"Зайдите в синий круг станции, чтобы выгрузить снег",
+	"Подойдите к закрытой станции и нажмите на неё",
+	"Голубой наст — для лопаты. Качайте зону станций!",
 ]
 
 var current_step: int = 0

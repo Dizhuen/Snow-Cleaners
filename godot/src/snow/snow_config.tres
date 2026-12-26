@@ -4,12 +4,14 @@
 
 [resource]
 script = ExtResource("1_snow_cfg")
-cell_size = 0.5
-chunk_size = 16
-max_height = 0.5
+cell_size = 0.25
+max_height = 0.44
+berm_max_height = 0.3
+berm_push_ratio = 0.28
 crust_to_loose_ratio = 1.5
-auto_finish_threshold = 0.15
+auto_finish_threshold = 0.14
 last_five_threshold = 0.95
-loose_color = Color(0.95, 0.97, 1, 1)
-crust_color = Color(0.62, 0.8, 0.96, 1)
-highlight_color = Color(1, 0.82, 0.25, 1)
+loose_color = Color(0.96, 0.98, 1, 1)
+shadow_color = Color(0.73, 0.84, 0.96, 1)
+crust_color = Color(0.56, 0.79, 0.96, 1)
+highlight_color = Color(1, 0.84, 0.28, 1)
