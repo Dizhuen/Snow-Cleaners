@@ -1,6 +1,6 @@
 class_name UpgradeConfig
 extends Resource
-## Data-driven balance and upgrade progression resource for Snow Cleaners (no trailer, station-based unloading, OBB tool dimensions).
+## Data-driven balance and upgrade progression resource for Snow Cleaners (instant OBB contact collection, width upgrades, subtle snow slowdown).
 
 const BRANCH_SHOVEL: StringName = &"shovel"
 const BRANCH_BLOWER: StringName = &"blower"
@@ -16,18 +16,21 @@ const BRANCH_HELPER_UPGRADE: StringName = &"helper_upgrade"
 
 @export_group("Shovel (Lvl 1..5)")
 @export var shovel_costs: PackedInt32Array = PackedInt32Array([0, 40, 86, 185, 398])
-@export var shovel_width: PackedFloat32Array = PackedFloat32Array([0.72, 0.92, 1.14, 1.38, 1.64])
-@export var shovel_depth: float = 0.48
+@export var shovel_width: PackedFloat32Array = PackedFloat32Array([0.85, 1.10, 1.38, 1.68, 2.00])
+@export var shovel_depth: float = 0.52
 @export var shovel_forward_offset: float = 0.68
 @export var shovel_crust_time: PackedFloat32Array = PackedFloat32Array([0.60, 0.50, 0.40, 0.32, 0.24])
-@export var shovel_loose_rate: PackedFloat32Array = PackedFloat32Array([5.5, 7.5, 9.5, 12.0, 15.0])
+@export var shovel_loose_rate: PackedFloat32Array = PackedFloat32Array([18.0, 22.0, 26.0, 32.0, 38.0])
+@export var shovel_snow_slowdown: float = 0.84
+@export var shovel_crust_slowdown: float = 0.76
 
 @export_group("Snowblower (Lvl 0..5)")
 @export var blower_costs: PackedInt32Array = PackedInt32Array([120, 180, 405, 911, 2050])
-@export var blower_width: PackedFloat32Array = PackedFloat32Array([0.0, 1.05, 1.30, 1.55, 1.85, 2.15])
-@export var blower_depth: float = 0.64
+@export var blower_width: PackedFloat32Array = PackedFloat32Array([0.0, 1.25, 1.55, 1.90, 2.25, 2.65])
+@export var blower_depth: float = 0.66
 @export var blower_forward_offset: float = 0.78
-@export var blower_loose_rate: PackedFloat32Array = PackedFloat32Array([0.0, 12.0, 17.5, 23.0, 29.0, 36.0])
+@export var blower_loose_rate: PackedFloat32Array = PackedFloat32Array([0.0, 26.0, 32.0, 38.0, 46.0, 56.0])
+@export var blower_snow_slowdown: float = 0.91
 
 @export_group("Backpack (Lvl 1..5)")
 @export var backpack_costs: PackedInt32Array = PackedInt32Array([0, 55, 140, 340, 820])
@@ -115,6 +118,12 @@ func get_shovel_loose_rate(level: int) -> float:
 	return shovel_loose_rate[idx]
 
 
+func get_shovel_slowdown_scale(level: int, hit_crust: bool) -> float:
+	var base: float = shovel_crust_slowdown if hit_crust else shovel_snow_slowdown
+	var bonus: float = float(maxi(level - 1, 0)) * 0.02
+	return clampf(base + bonus, 0.65, 0.96)
+
+
 func get_blower_width(level: int) -> float:
 	var idx: int = clampi(level, 0, blower_width.size() - 1)
 	return blower_width[idx]
@@ -131,6 +140,11 @@ func get_blower_obb_half_extents(level: int) -> Vector2:
 func get_blower_loose_rate(level: int) -> float:
 	var idx: int = clampi(level, 0, blower_loose_rate.size() - 1)
 	return blower_loose_rate[idx]
+
+
+func get_blower_slowdown_scale(level: int) -> float:
+	var bonus: float = float(maxi(level - 1, 0)) * 0.015
+	return clampf(blower_snow_slowdown + bonus, 0.78, 0.97)
 
 
 func get_backpack_capacity(level: int) -> float:

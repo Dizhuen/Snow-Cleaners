@@ -3,9 +3,9 @@ extends Resource
 ## Configuration resource for Snow Cleaners deformable heightmap blanket, berms, and visual palette.
 
 @export var cell_size: float = 0.125
-@export var max_height: float = 0.44
-@export var berm_max_height: float = 0.30
-@export var berm_push_ratio: float = 0.28
+@export var max_height: float = 0.50
+@export var berm_max_height: float = 0.32
+@export var berm_push_ratio: float = 0.30
 @export var crust_to_loose_ratio: float = 1.5
 @export var auto_finish_threshold: float = 0.14
 @export var last_five_threshold: float = 0.95

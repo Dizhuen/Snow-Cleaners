@@ -16,6 +16,8 @@ const BASE_BLOWER_MESH_DEPTH: float = 0.58
 var facing_direction: Vector3 = Vector3(0.0, 0.0, -1.0)
 var _joystick_input: Vector2 = Vector2.ZERO
 var _arena_half_extents: Vector2 = Vector2(9.4, 7.4)
+var _snow_speed_scale: float = 1.0
+var _target_snow_speed_scale: float = 1.0
 
 @onready var tool_controller: ToolController = $ToolController
 @onready var visual_root: Node3D = $VisualRoot
@@ -66,6 +68,14 @@ func set_arena_bounds(half_extents: Vector2, margin: float = 0.55) -> void:
 	)
 
 
+func set_snow_resistance_scale(scale_val: float) -> void:
+	_target_snow_speed_scale = clampf(scale_val, 0.60, 1.0)
+
+
+func get_snow_resistance_scale() -> float:
+	return _snow_speed_scale
+
+
 func get_tool_forward_direction() -> Vector3:
 	if visual_root != null:
 		var yaw: float = visual_root.rotation.y
@@ -85,7 +95,9 @@ func _physics_process(delta: float) -> void:
 	if input_dir.length_squared() > 1.0:
 		input_dir = input_dir.normalized()
 
-	var target_vel := Vector3(input_dir.x * move_speed, 0.0, input_dir.y * move_speed)
+	_snow_speed_scale = lerpf(_snow_speed_scale, _target_snow_speed_scale, minf(12.0 * delta, 1.0))
+	var eff_speed: float = move_speed * _snow_speed_scale
+	var target_vel := Vector3(input_dir.x * eff_speed, 0.0, input_dir.y * eff_speed)
 	var rate: float = acceleration if input_dir.length_squared() > 0.001 else friction
 	velocity = velocity.move_toward(target_vel, rate * delta)
 	velocity.y = 0.0

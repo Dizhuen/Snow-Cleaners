@@ -196,6 +196,7 @@ func tick_work(
 		"cells_cleared": 0,
 		"did_work": false,
 		"work_center": player_pos,
+		"move_speed_scale": 1.0,
 	}
 	if grid == null or config == null or delta <= 0.0:
 		return empty_result
@@ -216,16 +217,9 @@ func tick_work(
 	var work_center: Vector3 = player_pos + flat_facing * get_active_tool_forward_offset()
 	var half_extents: Vector2 = get_active_tool_half_extents()
 	var free_space: float = get_backpack_free_space()
-	var mult: float = maxf(speed_multiplier, 0.1)
-
-	var crust_damage: float = 0.0
-	var loose_budget: float = 0.0
-	if is_shovel:
-		crust_damage = config.get_shovel_crust_dps(shovel_level) * delta * mult
-		loose_budget = minf(config.get_shovel_loose_rate(shovel_level) * delta * mult, free_space)
-	else:
-		crust_damage = 0.0
-		loose_budget = minf(config.get_blower_loose_rate(blower_level) * delta * mult, free_space)
+	# Instant snow collection on blade/auger contact (capped strictly by remaining backpack space)
+	var crust_damage: float = 10.0 if is_shovel else 0.0
+	var loose_budget: float = free_space
 
 	var res: Dictionary = grid.work_obb_budgeted(
 		work_center,
@@ -256,12 +250,21 @@ func tick_work(
 		clump_pool.spawn_collect_clump(work_center, player_node, Vector3(0.0, 0.96, 0.0), crust_broken > 0)
 		_clump_cooldown = 0.075 if active_tool == ToolType.BLOWER else 0.10
 
+	var did_work: bool = hit_crust or hit_loose or crust_broken > 0
+	var move_speed_scale: float = 1.0
+	if did_work:
+		if is_shovel:
+			move_speed_scale = config.get_shovel_slowdown_scale(shovel_level, hit_crust or crust_broken > 0)
+		else:
+			move_speed_scale = config.get_blower_slowdown_scale(blower_level)
+
 	return {
 		"collected": collected,
 		"crust_broken": crust_broken,
 		"cells_cleared": cells_cleared,
-		"did_work": hit_crust or hit_loose or crust_broken > 0,
+		"did_work": did_work,
 		"work_center": work_center,
+		"move_speed_scale": move_speed_scale,
 	}
 
 

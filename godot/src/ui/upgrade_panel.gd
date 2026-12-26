@@ -149,6 +149,10 @@ func _refresh_row(branch_id: StringName) -> void:
 
 	if branch_id == UpgradeConfig.BRANCH_BLOWER and cur_lvl == 0:
 		info.text = "%s (не куплен)" % title
+	elif branch_id == UpgradeConfig.BRANCH_SHOVEL:
+		info.text = "%s (%.2fм) · Ур. %d/%d" % [title, _config.get_shovel_width(cur_lvl), cur_lvl, max_lvl]
+	elif branch_id == UpgradeConfig.BRANCH_BLOWER:
+		info.text = "%s (%.2fм) · Ур. %d/%d" % [title, _config.get_blower_width(cur_lvl), cur_lvl, max_lvl]
 	else:
 		info.text = "%s · Ур. %d/%d" % [title, cur_lvl, max_lvl]
 

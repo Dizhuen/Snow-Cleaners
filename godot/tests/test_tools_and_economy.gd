@@ -1,6 +1,6 @@
 class_name TestToolsAndEconomy
 extends RefCounted
-## Unit tests for NumberFormatter, UpgradeConfig (OBB dimensions, station radius), ToolController, and 1:1 PlayerController visual scaling.
+## Unit tests for NumberFormatter, UpgradeConfig (OBB widths + slowdown), instant ToolController contact collection, and 1:1 PlayerController visual scaling.
 
 
 static func run_all(t: TestFramework, host: Node) -> void:
@@ -33,6 +33,8 @@ static func _test_upgrade_config_math(t: TestFramework) -> void:
 	t.assert_true(cfg.get_station_radius_bonus(2) > 0.5, "Station radius bonus Lvl 2 expands zone")
 	t.assert_true(cfg.get_shovel_width(2) > cfg.get_shovel_width(1), "Upgrading shovel widens blade OBB")
 	t.assert_true(cfg.get_blower_width(2) > cfg.get_blower_width(1), "Upgrading snowblower widens auger OBB")
+	t.assert_true(cfg.get_shovel_slowdown_scale(1, false) > 0.70 and cfg.get_shovel_slowdown_scale(1, false) < 1.0, "Shovel snow slowdown is gentle and unobtrusive")
+	t.assert_true(cfg.get_blower_slowdown_scale(1) > cfg.get_shovel_slowdown_scale(1, false), "Snowblower has lighter snow slowdown than shovel")
 
 
 static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> void:
@@ -41,15 +43,16 @@ static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> voi
 
 	var grid := SnowGridData.new()
 	grid.setup(32, 32, scfg)
-	var crust_idx: int = grid.get_cell_index(16, 16)
+	var crust_idx: int = grid.get_cell_index(20, 20)
 	grid.types[crust_idx] = SnowGridData.CELL_CRUST
 	grid.heights[crust_idx] = 1.0
-	for dz in range(-1, 3):
-		for dx in range(-1, 3):
-			var l_idx: int = grid.get_cell_index(8 + dx, 8 + dz)
+	# Strip of loose snow ahead of player to verify instant contact scoop & walking hysteresis
+	for cz in range(4, 14):
+		for cx in range(6, 12):
+			var l_idx: int = grid.get_cell_index(cx, cz)
 			grid.types[l_idx] = SnowGridData.CELL_LOOSE
 			grid.heights[l_idx] = 1.0
-	var behind_idx: int = grid.get_cell_index(8, 20)
+	var behind_idx: int = grid.get_cell_index(8, 26)
 	grid.types[behind_idx] = SnowGridData.CELL_LOOSE
 	grid.heights[behind_idx] = 1.0
 
@@ -61,17 +64,25 @@ static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> voi
 	t.assert_true(not tc.is_blower_unlocked(), "Snowblower locked initially")
 	t.assert_true(not tc.set_manual_tool(ToolController.ToolType.BLOWER), "Cannot manually select locked Snowblower")
 
-	# Unlock Snowblower and verify hysteresis switch on loose snow strictly in front of blade
+	# Unlock Snowblower and verify instant contact collection + gentle slowdown + hysteresis switch while moving forward
 	tc.apply_upgrade(UpgradeConfig.BRANCH_BLOWER, 1)
 	t.assert_true(tc.is_blower_unlocked(), "Snowblower unlocks at level 1")
 
-	var loose_pos: Vector3 = grid.cell_to_world(8, 8)
-	var player_pos: Vector3 = loose_pos - Vector3(0.0, 0.0, -0.68)
-	tc.tick_work(0.10, grid, null, player_pos, Vector3(0.0, 0.0, -1.0))
+	var pos_step1: Vector3 = grid.cell_to_world(8, 11) - Vector3(0.0, 0.0, -0.68)
+	var r1: Dictionary = tc.tick_work(0.10, grid, null, pos_step1, Vector3(0.0, 0.0, -1.0))
+	t.assert_true(float(r1["collected"]) > 1.5, "Single contact tick instantly collects snow under blade without slow trickle")
+	t.assert_true(float(r1["move_speed_scale"]) < 1.0 and float(r1["move_speed_scale"]) >= 0.70, "Contact with snow returns subtle slowdown scale")
 	t.assert_eq(tc.active_tool, ToolController.ToolType.SHOVEL, "Hysteresis prevents instant switch before 0.25s")
-	tc.tick_work(0.20, grid, null, player_pos, Vector3(0.0, 0.0, -1.0))
+
+	# Advance into next untouched cells of the strip -> hysteresis finishes and switches to Snowblower
+	var pos_step2: Vector3 = grid.cell_to_world(8, 6) - Vector3(0.0, 0.0, -0.68)
+	tc.tick_work(0.20, grid, null, pos_step2, Vector3(0.0, 0.0, -1.0))
 	t.assert_eq(tc.active_tool, ToolController.ToolType.BLOWER, "Auto-select switches to Snowblower after hysteresis")
 	t.assert_eq(grid.types[behind_idx], SnowGridData.CELL_LOOSE, "Snow behind player is untouched by forward blade OBB")
+
+	# Clear asphalt returns 1.0 full movement speed
+	var r_clear: Dictionary = tc.tick_work(0.05, grid, null, grid.cell_to_world(28, 28), Vector3(0.0, 0.0, -1.0))
+	t.assert_approx(float(r_clear["move_speed_scale"]), 1.0, 0.001, "Clear asphalt restores 1.0 movement speed")
 
 	# Backpack full bonus arming & extraction
 	tc.add_snow(100.0)
@@ -104,5 +115,9 @@ static func _test_player_tool_visual_scaling(t: TestFramework, host: Node) -> vo
 	player.tool_controller.apply_upgrade(UpgradeConfig.BRANCH_BLOWER, 2)
 	var expected_bl2_sx: float = cfg.get_blower_width(2) / PlayerController.BASE_BLOWER_MESH_WIDTH
 	t.assert_approx(player.blower_body_mesh.scale.x, expected_bl2_sx, 0.01, "BlowerBody Lvl 2 visual width scales 1:1 with upgrade")
+
+	player.set_snow_resistance_scale(0.84)
+	player._physics_process(0.5)
+	t.assert_true(player.get_snow_resistance_scale() < 0.90, "PlayerController smoothly applies subtle snow slowdown")
 
 	player.queue_free()

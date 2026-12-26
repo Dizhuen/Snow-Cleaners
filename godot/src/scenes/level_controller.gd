@@ -85,6 +85,10 @@ func restart_level() -> void:
 	grid.populate_test_field(location_config.crust_ratio)
 	grid.clear_spawn_area(location_config.spawn_position, location_config.spawn_clear_radius)
 
+	for i in range(location_config.prop_clear_positions.size()):
+		var p_rad: float = location_config.prop_clear_radii[i] if i < location_config.prop_clear_radii.size() else 1.5
+		grid.clear_spawn_area(location_config.prop_clear_positions[i], p_rad)
+
 	_spawn_stations()
 	if not stations.is_empty():
 		grid.clear_spawn_area(stations[0].global_position, 2.1)
@@ -148,6 +152,7 @@ func _physics_process(delta: float) -> void:
 			player
 		)
 		var work_center: Vector3 = work_res["work_center"] as Vector3
+		var move_scale: float = float(work_res.get("move_speed_scale", 1.0))
 
 		# 1b. Harvest bonus dense snow mounds if within tool reach
 		if tc.auto_work_enabled and not tc.is_backpack_full():
@@ -168,9 +173,12 @@ func _physics_process(delta: float) -> void:
 					var m_got: float = float(mres["collected"])
 					if m_got > 0.0:
 						tc.add_snow(m_got)
+						move_scale = minf(move_scale, 0.84)
 					var m_bonus: int = int(mres["bonus_coins"])
 					if m_bonus > 0:
 						add_coins(int(round(float(m_bonus) * income_multiplier)))
+
+		player.set_snow_resistance_scale(move_scale)
 
 		if onboarding_hint != null and onboarding_hint.current_step == 0 and tc.backpack_snow >= tc.get_backpack_capacity() * 0.60:
 			onboarding_hint.advance_to(1)
@@ -432,7 +440,9 @@ func _spawn_mounds() -> void:
 		var mound := SnowMound.new()
 		mound.name = "SnowMound_%d" % i
 		mounds_root.add_child(mound)
-		mound.setup(location_config.mound_positions[i], 9.0, 15)
+		var s_amt: float = location_config.mound_snow_amounts[i] if i < location_config.mound_snow_amounts.size() else 9.0
+		var b_coins: int = location_config.mound_bonus_coins[i] if i < location_config.mound_bonus_coins.size() else 15
+		mound.setup(location_config.mound_positions[i], s_amt, b_coins)
 		mounds.append(mound)
 
 

@@ -68,18 +68,23 @@ func populate_test_field(crust_ratio: float = 0.22) -> void:
 			var wx: float = _origin_offset.x + (float(cx) + 0.5) * csize
 			var wz: float = _origin_offset.y + (float(cz) + 0.5) * csize
 
-			# Smooth multi-octave organic snowdrifts in world space (resolution independent)
+			# Multi-octave organic snowdrifts + wind-blown snowbanks along courtyard edges
 			var drift_a: float = sin(wx * 0.38 + wz * 0.22) * 0.5 + 0.5
 			var drift_b: float = cos(wx * 0.21 - wz * 0.44 + 1.1) * 0.5 + 0.5
-			var drift_wave: float = drift_a * 0.62 + drift_b * 0.38
+			var drift_c: float = sin(wx * 0.68 - wz * 0.52 + 0.6) * 0.5 + 0.5
+			var drift_wave: float = drift_a * 0.52 + drift_b * 0.33 + drift_c * 0.15
+			var half_w: float = maxf(float(width) * csize * 0.5, 1.0)
+			var half_h: float = maxf(float(height) * csize * 0.5, 1.0)
+			var edge_factor: float = clampf(maxf(absf(wx) / half_w, absf(wz) / half_h), 0.0, 1.0)
+			var edge_bank: float = smoothstep(0.72, 1.0, edge_factor) * 0.32
 
 			berms[idx] = 0.0
 			if drift_wave < clamped_ratio:
 				types[idx] = CELL_CRUST
-				heights[idx] = 0.92 + 0.16 * drift_b
+				heights[idx] = clampf(0.86 + 0.18 * drift_b + edge_bank * 0.45, 0.5, 1.0)
 			else:
 				types[idx] = CELL_LOOSE
-				heights[idx] = 0.64 + 0.36 * drift_wave
+				heights[idx] = clampf(0.56 + 0.42 * drift_wave + edge_bank, 0.45, 1.15)
 
 			_total_snow_cells += 1
 			_remaining_snow_cells += 1
@@ -434,14 +439,8 @@ func work_obb_budgeted(
 					if bool(rc["crust_broken"]):
 						summary["crust_broken"] = int(summary["crust_broken"]) + 1
 			elif ctype == CELL_LOOSE and remaining_loose_budget > 0.0001:
-				var nx: float = absf(local_x) / maxf(half_width, 0.01)
-				var nz: float = absf(local_z) / maxf(half_depth, 0.01)
-				var edge_norm: float = maxf(nx, nz)
-				var falloff: float = 1.0 if edge_norm <= 0.78 else lerpf(1.0, 0.48, (edge_norm - 0.78) / 0.22)
 				var max_h_from_budget: float = remaining_loose_budget / vol_scale
-				var take_h: float = minf(max_h_from_budget, heights[idx] * falloff)
-				if take_h <= 0.0001:
-					take_h = minf(max_h_from_budget, heights[idx])
+				var take_h: float = minf(max_h_from_budget, heights[idx])
 				var rl: Dictionary = damage_cell(cx, cz, take_h, is_shovel)
 				var got: float = float(rl["collected"])
 				if got > 0.0:

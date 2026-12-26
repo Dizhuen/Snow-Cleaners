@@ -24,7 +24,7 @@ static func run_all(t: TestFramework, host: Node) -> void:
 	t.assert_eq(level.grid.height, 128, "Courtyard heightmap height is 128 (16m at 0.125m)")
 	t.assert_eq(level.stations.size(), 4, "Courtyard spawns 4 unload stations")
 	t.assert_eq(level.get_unlocked_station_count(), 1, "Only base station 0 starts unlocked")
-	t.assert_eq(level.mounds.size(), 3, "Courtyard spawns 3 bonus snow mounds")
+	t.assert_eq(level.mounds.size(), 6, "Courtyard spawns 6 bonus snow mounds")
 
 	var spawn_cell: Vector2i = level.grid.world_to_cell(level.player.global_position)
 	var spawn_idx: int = level.grid.get_cell_index(spawn_cell.x, spawn_cell.y)

@@ -18,8 +18,17 @@ extends Resource
 ])
 @export var station_costs: PackedInt32Array = PackedInt32Array([0, 65, 160, 320])
 @export var mound_positions: PackedVector3Array = PackedVector3Array([
-	Vector3(-6.2, 0.0, -4.6),
+	Vector3(-5.0, 0.0, -4.6),
+	Vector3(-1.6, 0.0, -5.4),
 	Vector3(1.8, 0.0, 4.4),
-	Vector3(3.2, 0.0, -4.8),
+	Vector3(3.4, 0.0, -4.5),
+	Vector3(7.6, 0.0, -0.4),
+	Vector3(-7.6, 0.0, -0.6),
 ])
+@export var mound_snow_amounts: PackedFloat32Array = PackedFloat32Array([10.0, 7.5, 9.0, 11.5, 8.0, 9.5])
+@export var mound_bonus_coins: PackedInt32Array = PackedInt32Array([16, 12, 15, 20, 14, 16])
+@export var prop_clear_positions: PackedVector3Array = PackedVector3Array([
+	Vector3(-7.0, 0.0, -6.1),
+])
+@export var prop_clear_radii: PackedFloat32Array = PackedFloat32Array([1.65])
 @export var max_helpers: int = 1

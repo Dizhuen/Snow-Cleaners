@@ -55,7 +55,8 @@ func harvest(
 	if dx * dx + dz * dz > touch_r * touch_r:
 		return out
 
-	var take: float = minf(minf(rate * delta * 1.25, remaining_snow), free_space)
+	var scoop_rate: float = maxf(rate * 1.6, 22.0)
+	var take: float = minf(minf(scoop_rate * delta, remaining_snow), free_space)
 	if take <= 0.0001:
 		return out
 
@@ -88,7 +89,8 @@ func _process(delta: float) -> void:
 	if is_cleared or _visual_root == null:
 		return
 	var ratio: float = clampf(remaining_snow / maxf(max_snow, 1.0), 0.22, 1.0)
-	var base_s: float = lerpf(0.38, 1.0, ratio)
+	var size_mult: float = clampf(sqrt(max_snow / 9.0), 0.78, 1.25)
+	var base_s: float = lerpf(0.38, 1.0, ratio) * size_mult
 	var squash_x: float = 1.0
 	var squash_y: float = 1.0
 	if _jiggle_timer > 0.0:
