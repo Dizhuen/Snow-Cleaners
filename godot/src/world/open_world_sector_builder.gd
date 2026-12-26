@@ -318,12 +318,15 @@ func unload_sector(sector_coord: Vector2i) -> void:
 
 
 func sync_with_streamer(diff: Dictionary) -> int:
-	var to_unload: Array = diff.get("sectors_to_unload", []) as Array
+	var to_unload: Array = diff.get("sector_unload", diff.get("sectors_to_unload", [])) as Array
 	for s in to_unload:
 		unload_sector(s as Vector2i)
 	var built: int = 0
-	var to_load: Array = diff.get("sectors_to_load", []) as Array
+	var max_per_frame: int = WorldStreamer.MAX_SECTOR_INSTANTIATIONS_PER_FRAME
+	var to_load: Array = diff.get("sector_activate", diff.get("sectors_to_load", [])) as Array
 	for s in to_load:
+		if built >= max_per_frame:
+			break
 		if build_sector(s as Vector2i) != null:
 			built += 1
 	return built

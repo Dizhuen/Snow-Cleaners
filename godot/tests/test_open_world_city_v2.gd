@@ -5,7 +5,6 @@ extends RefCounted
 
 
 static func run_all(t: TestFramework, _host: Node = null) -> void:
-	t.begin_suite("Open World Seamless City V2 (Map, Weather, Physical Helpers)")
 
 	# 1. WorldSurfaceMaps 512x512 urban network SDF & biome splat
 	var splat: Image = WorldSurfaceMaps.generate_biome_splat_image(64)
