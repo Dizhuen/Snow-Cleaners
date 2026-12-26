@@ -1,229 +1,336 @@
 class_name WorldAtmosphere
 extends RefCounted
-## Open-World 14-minute Weather Cycle & 12-minute Day-Night Cycle (4 Filmic presets) (M4).
-## Drives DirectionalLight3D, WorldEnvironment, AmbientSnowfall, and lazy blizzard regrowth.
-
-const WEATHER_CYCLE_SEC: float = 840.0  # 14 minutes
-const DAY_NIGHT_CYCLE_SEC: float = 720.0 # 12 minutes
+## Dynamic Weather (14-minute cycle) and Day-Night Filmic Lighting (12-minute cycle)
+## for the seamless 192x192 m winter city.
+## Drives DirectionalLight3D, ProceduralSkyMaterial + exponential fog, global shader
+## uniform `tod_night_factor` (for warm glowing windows/streetlamps/headlights),
+## wind gust vectors, blizzard snow regrowth, and sunny thaw melt bonuses.
 
 const WEATHER_CALM: StringName = &"calm"
 const WEATHER_FLURRY: StringName = &"flurry"
 const WEATHER_BLIZZARD: StringName = &"blizzard"
 const WEATHER_SUNNY_THAW: StringName = &"sunny_thaw"
 
+const WEATHER_CYCLE_DURATION_SEC: float = 840.0 # 14 minutes
+const DAY_NIGHT_CYCLE_DURATION_SEC: float = 720.0 # 12 minutes
+
 const TOD_MORNING_FROST: StringName = &"morning_frost"
 const TOD_NOON_CRISP: StringName = &"noon_crisp"
 const TOD_GOLDEN_DUSK: StringName = &"golden_dusk"
 const TOD_STARRY_NIGHT: StringName = &"starry_night"
 
+const WEATHER_PHASES: Array[Dictionary] = [
+	{
+		"id": WEATHER_CALM,
+		"name": "Штиль",
+		"duration_sec": 240.0,
+		"snow_particle_scale": 0.45,
+		"fog_distance_mult": 1.15,
+		"fog_density": 0.0065,
+		"wind_strength": 0.0,
+		"snow_regrowth_rate": 0.0,
+		"melt_bonus": 0.0,
+	},
+	{
+		"id": WEATHER_FLURRY,
+		"name": "Снегопад",
+		"duration_sec": 210.0,
+		"snow_particle_scale": 1.0,
+		"fog_distance_mult": 0.90,
+		"fog_density": 0.0125,
+		"wind_strength": 0.38,
+		"snow_regrowth_rate": 0.015,
+		"melt_bonus": 0.0,
+	},
+	{
+		"id": WEATHER_BLIZZARD,
+		"name": "Метель",
+		"duration_sec": 180.0,
+		"snow_particle_scale": 1.95,
+		"fog_distance_mult": 0.56,
+		"fog_density": 0.026,
+		"wind_strength": 1.0,
+		"snow_regrowth_rate": 0.06,
+		"melt_bonus": 0.0,
+	},
+	{
+		"id": WEATHER_SUNNY_THAW,
+		"name": "Солнечная оттепель",
+		"duration_sec": 210.0,
+		"snow_particle_scale": 0.15,
+		"fog_distance_mult": 1.35,
+		"fog_density": 0.0042,
+		"wind_strength": 0.08,
+		"snow_regrowth_rate": 0.0,
+		"melt_bonus": 0.25,
+	},
+]
+
+const TOD_PRESETS: Array[Dictionary] = [
+	{
+		"id": TOD_MORNING_FROST,
+		"name": "Морозное утро",
+		"sun_color": Color(1.0, 0.93, 0.84, 1.0),
+		"sun_energy": 1.32,
+		"sun_pitch_deg": -38.0,
+		"sun_yaw_deg": -48.0,
+		"ambient_color": Color(0.58, 0.72, 0.92, 1.0),
+		"ambient_energy": 0.62,
+		"fog_color": Color(0.76, 0.85, 0.96, 1.0),
+		"sky_top": Color(0.36, 0.56, 0.84, 1.0),
+		"sky_horizon": Color(0.84, 0.89, 0.96, 1.0),
+		"night_factor": 0.12,
+	},
+	{
+		"id": TOD_NOON_CRISP,
+		"name": "Ясный полдень",
+		"sun_color": Color(1.0, 0.98, 0.94, 1.0),
+		"sun_energy": 1.50,
+		"sun_pitch_deg": -56.0,
+		"sun_yaw_deg": -12.0,
+		"ambient_color": Color(0.66, 0.78, 0.95, 1.0),
+		"ambient_energy": 0.72,
+		"fog_color": Color(0.82, 0.89, 0.98, 1.0),
+		"sky_top": Color(0.28, 0.54, 0.88, 1.0),
+		"sky_horizon": Color(0.82, 0.91, 0.99, 1.0),
+		"night_factor": 0.0,
+	},
+	{
+		"id": TOD_GOLDEN_DUSK,
+		"name": "Золотой закат",
+		"sun_color": Color(1.0, 0.70, 0.42, 1.0),
+		"sun_energy": 1.08,
+		"sun_pitch_deg": -22.0,
+		"sun_yaw_deg": 52.0,
+		"ambient_color": Color(0.42, 0.40, 0.60, 1.0),
+		"ambient_energy": 0.48,
+		"fog_color": Color(0.62, 0.54, 0.66, 1.0),
+		"sky_top": Color(0.24, 0.28, 0.54, 1.0),
+		"sky_horizon": Color(0.95, 0.64, 0.44, 1.0),
+		"night_factor": 0.58,
+	},
+	{
+		"id": TOD_STARRY_NIGHT,
+		"name": "Звёздная ночь",
+		"sun_color": Color(0.58, 0.74, 1.0, 1.0),
+		"sun_energy": 0.36,
+		"sun_pitch_deg": -44.0,
+		"sun_yaw_deg": 130.0,
+		"ambient_color": Color(0.20, 0.28, 0.46, 1.0),
+		"ambient_energy": 0.38,
+		"fog_color": Color(0.11, 0.16, 0.28, 1.0),
+		"sky_top": Color(0.05, 0.08, 0.18, 1.0),
+		"sky_horizon": Color(0.14, 0.21, 0.36, 1.0),
+		"night_factor": 1.0,
+	},
+]
+
 var weather_time_sec: float = 0.0
-var day_time_sec: float = 60.0 # Start in crisp morning frost
-var current_weather_id: StringName = WEATHER_CALM
-var current_tod_id: StringName = TOD_MORNING_FROST
+var day_time_sec: float = 0.0
+var _current_weather_id: StringName = WEATHER_CALM
+var _current_tod_id: StringName = TOD_MORNING_FROST
+var _wind_clock_sec: float = 0.0
 
 
-static func get_weather_phases() -> Array[Dictionary]:
-	return [
-		{
-			"id": WEATHER_CALM,
-			"name": "Штиль",
-			"start_sec": 0.0,
-			"end_sec": 240.0,
-			"intensity": 0.0,
-			"snow_regrowth_rate": 0.0,
-			"melt_bonus": 0.0,
-			"particle_scale": 0.35,
-			"fog_mult": 1.0,
-		},
-		{
-			"id": WEATHER_FLURRY,
-			"name": "Позёмка",
-			"start_sec": 240.0,
-			"end_sec": 480.0,
-			"intensity": 0.40,
-			"snow_regrowth_rate": 0.008,
-			"melt_bonus": 0.0,
-			"particle_scale": 0.85,
-			"fog_mult": 0.85,
-		},
-		{
-			"id": WEATHER_BLIZZARD,
-			"name": "Метель",
-			"start_sec": 480.0,
-			"end_sec": 660.0,
-			"intensity": 1.0,
-			"snow_regrowth_rate": 0.025,
-			"melt_bonus": 0.0,
-			"particle_scale": 1.85,
-			"fog_mult": 0.58,
-		},
-		{
-			"id": WEATHER_SUNNY_THAW,
-			"name": "Солнечная оттепель",
-			"start_sec": 660.0,
-			"end_sec": 840.0,
-			"intensity": 0.10,
-			"snow_regrowth_rate": 0.0,
-			"melt_bonus": 0.25,
-			"particle_scale": 0.15,
-			"fog_mult": 1.15,
-		},
-	]
-
-
-static func get_day_night_presets() -> Array[Dictionary]:
-	return [
-		{
-			"id": TOD_MORNING_FROST,
-			"name": "Морозное утро",
-			"sun_color": Color(0.95, 0.96, 1.0),
-			"sun_energy": 1.08,
-			"ambient_color": Color(0.56, 0.70, 0.90),
-			"ambient_energy": 0.36,
-			"sky_color": Color(0.54, 0.66, 0.82),
-			"fog_color": Color(0.68, 0.75, 0.86),
-			"exposure": 0.78,
-			"sun_pitch_deg": -48.0,
-		},
-		{
-			"id": TOD_NOON_CRISP,
-			"name": "Ясный полдень",
-			"sun_color": Color(1.0, 0.99, 0.95),
-			"sun_energy": 1.25,
-			"ambient_color": Color(0.66, 0.78, 0.94),
-			"ambient_energy": 0.42,
-			"sky_color": Color(0.60, 0.75, 0.92),
-			"fog_color": Color(0.75, 0.83, 0.93),
-			"exposure": 0.84,
-			"sun_pitch_deg": -62.0,
-		},
-		{
-			"id": TOD_GOLDEN_DUSK,
-			"name": "Золотой закат",
-			"sun_color": Color(1.0, 0.68, 0.40),
-			"sun_energy": 0.92,
-			"ambient_color": Color(0.54, 0.46, 0.64),
-			"ambient_energy": 0.32,
-			"sky_color": Color(0.46, 0.38, 0.56),
-			"fog_color": Color(0.66, 0.52, 0.58),
-			"exposure": 0.76,
-			"sun_pitch_deg": -28.0,
-		},
-		{
-			"id": TOD_STARRY_NIGHT,
-			"name": "Звёздная ночь",
-			"sun_color": Color(0.52, 0.68, 0.96),
-			"sun_energy": 0.46,
-			"ambient_color": Color(0.24, 0.34, 0.54),
-			"ambient_energy": 0.28,
-			"sky_color": Color(0.11, 0.16, 0.28),
-			"fog_color": Color(0.18, 0.24, 0.38),
-			"exposure": 0.72,
-			"sun_pitch_deg": -42.0,
-		},
-	]
+func reset() -> void:
+	weather_time_sec = 0.0
+	day_time_sec = 0.0
+	_wind_clock_sec = 0.0
+	_current_weather_id = WEATHER_CALM
+	_current_tod_id = TOD_MORNING_FROST
 
 
 func tick(delta: float) -> Dictionary:
-	weather_time_sec = fposmod(weather_time_sec + maxf(delta, 0.0), WEATHER_CYCLE_SEC)
-	day_time_sec = fposmod(day_time_sec + maxf(delta, 0.0), DAY_NIGHT_CYCLE_SEC)
+	if delta > 0.0:
+		weather_time_sec = fposmod(weather_time_sec + delta, WEATHER_CYCLE_DURATION_SEC)
+		day_time_sec = fposmod(day_time_sec + delta, DAY_NIGHT_CYCLE_DURATION_SEC)
+		_wind_clock_sec += delta
 
 	var w_info: Dictionary = get_current_weather()
-	var new_wid: StringName = w_info["id"] as StringName
-	if new_wid != current_weather_id:
-		current_weather_id = new_wid
-		if EventBus != null:
-			EventBus.weather_changed.emit(new_wid, float(w_info["intensity"]))
+	var w_id: StringName = w_info["id"] as StringName
+	var weather_changed: bool = (w_id != _current_weather_id)
+	if weather_changed:
+		_current_weather_id = w_id
+		EventBus.weather_changed.emit(w_id)
 
 	var tod_info: Dictionary = get_current_tod_blended()
-	current_tod_id = tod_info["id"] as StringName
+	_current_tod_id = tod_info["id"] as StringName
+
 	return {
 		"weather": w_info,
 		"tod": tod_info,
+		"weather_changed": weather_changed,
+		"wind_vector": get_wind_vector(),
+		"night_factor": float(tod_info.get("night_factor", 0.0)),
+		"melt_multiplier": get_melt_multiplier(),
 	}
 
 
 func get_current_weather() -> Dictionary:
-	for phase in get_weather_phases():
-		if weather_time_sec >= float(phase["start_sec"]) and weather_time_sec < float(phase["end_sec"]):
+	var acc: float = 0.0
+	for phase in WEATHER_PHASES:
+		var dur: float = float(phase["duration_sec"])
+		if weather_time_sec < acc + dur:
 			return phase
-	return get_weather_phases()[0]
+		acc += dur
+	return WEATHER_PHASES[0]
+
+
+func get_current_weather_id() -> StringName:
+	return get_current_weather()["id"] as StringName
+
+
+func get_current_tod_id() -> StringName:
+	return get_current_tod_blended()["id"] as StringName
+
+
+func get_night_factor() -> float:
+	return float(get_current_tod_blended().get("night_factor", 0.0))
+
+
+func get_melt_multiplier() -> float:
+	var w: Dictionary = get_current_weather()
+	return 1.0 + float(w.get("melt_bonus", 0.0))
+
+
+func get_wind_vector() -> Vector3:
+	var w: Dictionary = get_current_weather()
+	var strength: float = float(w.get("wind_strength", 0.0))
+	if strength <= 0.001:
+		return Vector3.ZERO
+	var ang: float = 0.45 + 0.25 * sin(_wind_clock_sec * 0.12)
+	var gust: float = 0.78 + 0.22 * sin(_wind_clock_sec * 0.65)
+	var mag: float = strength * gust
+	return Vector3(cos(ang) * mag, 0.0, sin(ang) * mag)
+
+
+func set_weather_phase(weather_id: StringName) -> bool:
+	var acc: float = 0.0
+	for phase in WEATHER_PHASES:
+		if phase["id"] == weather_id:
+			weather_time_sec = acc + 1.0
+			_current_weather_id = weather_id
+			EventBus.weather_changed.emit(weather_id)
+			return true
+		acc += float(phase["duration_sec"])
+	return false
+
+
+func cycle_weather_next() -> StringName:
+	var cur: StringName = get_current_weather_id()
+	for i in range(WEATHER_PHASES.size()):
+		if WEATHER_PHASES[i]["id"] == cur:
+			var next_id: StringName = WEATHER_PHASES[(i + 1) % WEATHER_PHASES.size()]["id"] as StringName
+			set_weather_phase(next_id)
+			return next_id
+	return cur
+
+
+func set_tod_preset(tod_id: StringName) -> bool:
+	var seg_len: float = DAY_NIGHT_CYCLE_DURATION_SEC / float(TOD_PRESETS.size())
+	for i in range(TOD_PRESETS.size()):
+		if TOD_PRESETS[i]["id"] == tod_id:
+			day_time_sec = float(i) * seg_len + 1.0
+			_current_tod_id = tod_id
+			return true
+	return false
+
+
+func cycle_tod_next() -> StringName:
+	var cur: StringName = get_current_tod_id()
+	for i in range(TOD_PRESETS.size()):
+		if TOD_PRESETS[i]["id"] == cur:
+			var next_id: StringName = TOD_PRESETS[(i + 1) % TOD_PRESETS.size()]["id"] as StringName
+			set_tod_preset(next_id)
+			return next_id
+	return cur
 
 
 func get_current_tod_blended() -> Dictionary:
-	var presets: Array[Dictionary] = get_day_night_presets()
-	var seg_len: float = DAY_NIGHT_CYCLE_SEC / float(presets.size())
-	var raw_idx: float = day_time_sec / seg_len
-	var idx0: int = int(floor(raw_idx)) % presets.size()
-	var idx1: int = (idx0 + 1) % presets.size()
-	var blend_t: float = clampf(raw_idx - floor(raw_idx), 0.0, 1.0)
-	# Smoothstep over the last 30% of each phase for calm transitions
-	var s_t: float = smoothstep(0.70, 1.0, blend_t)
+	var count: int = TOD_PRESETS.size()
+	var seg_len: float = DAY_NIGHT_CYCLE_DURATION_SEC / float(count)
+	var idx: int = int(floor(day_time_sec / seg_len)) % count
+	var next_idx: int = (idx + 1) % count
+	var blend_t: float = fposmod(day_time_sec, seg_len) / seg_len
+	var smooth_t: float = smoothstep(0.65, 1.0, blend_t)
 
-	var p0: Dictionary = presets[idx0]
-	var p1: Dictionary = presets[idx1]
+	var p0: Dictionary = TOD_PRESETS[idx]
+	var p1: Dictionary = TOD_PRESETS[next_idx]
 	return {
 		"id": p0["id"],
 		"name": p0["name"],
-		"sun_color": (p0["sun_color"] as Color).lerp(p1["sun_color"] as Color, s_t),
-		"sun_energy": lerpf(float(p0["sun_energy"]), float(p1["sun_energy"]), s_t),
-		"ambient_color": (p0["ambient_color"] as Color).lerp(p1["ambient_color"] as Color, s_t),
-		"ambient_energy": lerpf(float(p0["ambient_energy"]), float(p1["ambient_energy"]), s_t),
-		"sky_color": (p0["sky_color"] as Color).lerp(p1["sky_color"] as Color, s_t),
-		"fog_color": (p0["fog_color"] as Color).lerp(p1["fog_color"] as Color, s_t),
-		"exposure": lerpf(float(p0["exposure"]), float(p1["exposure"]), s_t),
-		"sun_pitch_deg": lerpf(float(p0["sun_pitch_deg"]), float(p1["sun_pitch_deg"]), s_t),
+		"sun_color": (p0["sun_color"] as Color).lerp(p1["sun_color"] as Color, smooth_t),
+		"sun_energy": lerpf(float(p0["sun_energy"]), float(p1["sun_energy"]), smooth_t),
+		"sun_pitch_deg": lerpf(float(p0["sun_pitch_deg"]), float(p1["sun_pitch_deg"]), smooth_t),
+		"sun_yaw_deg": lerpf(float(p0["sun_yaw_deg"]), float(p1["sun_yaw_deg"]), smooth_t),
+		"ambient_color": (p0["ambient_color"] as Color).lerp(p1["ambient_color"] as Color, smooth_t),
+		"ambient_energy": lerpf(float(p0["ambient_energy"]), float(p1["ambient_energy"]), smooth_t),
+		"fog_color": (p0["fog_color"] as Color).lerp(p1["fog_color"] as Color, smooth_t),
+		"sky_top": (p0["sky_top"] as Color).lerp(p1["sky_top"] as Color, smooth_t),
+		"sky_horizon": (p0["sky_horizon"] as Color).lerp(p1["sky_horizon"] as Color, smooth_t),
+		"night_factor": lerpf(float(p0["night_factor"]), float(p1["night_factor"]), smooth_t),
 	}
 
 
-func cycle_weather_next() -> Dictionary:
-	var phases: Array[Dictionary] = get_weather_phases()
-	for i in range(phases.size()):
-		if phases[i]["id"] == current_weather_id:
-			var nxt: Dictionary = phases[(i + 1) % phases.size()]
-			weather_time_sec = float(nxt["start_sec"]) + 1.0
-			return tick(0.0)["weather"] as Dictionary
-	weather_time_sec = 0.0
-	return tick(0.0)["weather"] as Dictionary
-
-
-func cycle_tod_next() -> Dictionary:
-	var presets: Array[Dictionary] = get_day_night_presets()
-	var seg_len: float = DAY_NIGHT_CYCLE_SEC / float(presets.size())
-	var cur_idx: int = int(floor(day_time_sec / seg_len)) % presets.size()
-	var next_idx: int = (cur_idx + 1) % presets.size()
-	day_time_sec = float(next_idx) * seg_len + 10.0
-	return tick(0.0)["tod"] as Dictionary
-
-
+## Applies current atmosphere state directly to live scene nodes (DirectionalLight3D,
+## WorldEnvironment, global night-glow shader uniform, and optional legacy CPUParticles3D).
 func apply_to_scene(
 	sun_light: DirectionalLight3D,
 	world_env: WorldEnvironment,
-	snowfall: CPUParticles3D
+	snowfall: CPUParticles3D = null
 ) -> void:
 	var tod: Dictionary = get_current_tod_blended()
-	var w: Dictionary = get_current_weather()
-	var w_intensity: float = float(w["intensity"])
-	var fog_mult: float = float(w["fog_mult"])
+	var weather: Dictionary = get_current_weather()
+	var night_factor: float = float(tod["night_factor"])
+
+	# Push global shader uniform so all city windows, streetlamps, and headlights glow at dusk/night
+	if RenderingServer != null:
+		RenderingServer.global_shader_parameter_set(&"tod_night_factor", night_factor)
 
 	if sun_light != null:
 		sun_light.light_color = tod["sun_color"] as Color
-		sun_light.light_energy = float(tod["sun_energy"]) * lerpf(1.0, 0.72, w_intensity)
-		var rot: Vector3 = sun_light.rotation_degrees
-		rot.x = float(tod["sun_pitch_deg"])
-		sun_light.rotation_degrees = rot
+		var w_energy_mult: float = 0.72 if weather["id"] == WEATHER_BLIZZARD else (1.10 if weather["id"] == WEATHER_SUNNY_THAW else 1.0)
+		sun_light.light_energy = float(tod["sun_energy"]) * w_energy_mult
+		sun_light.rotation_degrees = Vector3(float(tod["sun_pitch_deg"]), float(tod["sun_yaw_deg"]), 0.0)
 
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment
-		env.background_color = tod["sky_color"] as Color
 		env.ambient_light_color = tod["ambient_color"] as Color
 		env.ambient_light_energy = float(tod["ambient_energy"])
-		env.fog_light_color = tod["fog_color"] as Color
-		env.tonemap_exposure = float(tod["exposure"])
-		env.fog_depth_begin = 34.0 * fog_mult
-		env.fog_depth_end = 74.0 * fog_mult
+		var fog_col: Color = tod["fog_color"] as Color
+		if weather["id"] == WEATHER_BLIZZARD:
+			fog_col = fog_col.lerp(Color(0.84, 0.90, 0.98, 1.0), 0.35 * (1.0 - night_factor * 0.6))
+		env.fog_light_color = fog_col
+		env.background_color = fog_col
+		env.fog_enabled = true
+		env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+		env.fog_density = float(weather.get("fog_density", 0.008)) * lerpf(1.0, 1.25, night_factor)
+
+		# Update ProceduralSkyMaterial if attached
+		if env.sky != null and env.sky.sky_material is ProceduralSkyMaterial:
+			var sky_mat: ProceduralSkyMaterial = env.sky.sky_material as ProceduralSkyMaterial
+			sky_mat.sky_top_color = tod["sky_top"] as Color
+			sky_mat.sky_horizon_color = tod["sky_horizon"] as Color
+			sky_mat.ground_horizon_color = fog_col
+			sky_mat.ground_bottom_color = fog_col.darkened(0.28)
 
 	if snowfall != null:
-		var p_scale: float = float(w["particle_scale"])
-		snowfall.emitting = p_scale > 0.05
-		snowfall.speed_scale = clampf(0.75 + p_scale * 0.65, 0.5, 2.2)
+		var scale_f: float = float(weather["snow_particle_scale"])
+		snowfall.emitting = scale_f > 0.05
+		snowfall.speed_scale = clampf(0.55 + scale_f * 0.65, 0.4, 2.2)
+
+
+func serialize() -> Dictionary:
+	return {
+		"weather_time_sec": weather_time_sec,
+		"day_time_sec": day_time_sec,
+	}
+
+
+func deserialize(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	weather_time_sec = fposmod(float(data.get("weather_time_sec", 0.0)), WEATHER_CYCLE_DURATION_SEC)
+	day_time_sec = fposmod(float(data.get("day_time_sec", 0.0)), DAY_NIGHT_CYCLE_DURATION_SEC)
+	_current_weather_id = get_current_weather_id()
+	_current_tod_id = get_current_tod_id()

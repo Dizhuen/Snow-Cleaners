@@ -125,6 +125,10 @@ func hire_helper(type_id: StringName, district_id: StringName, coins: int, progr
 		"district_id": district_id,
 		"level": 1,
 		"sim_mode": SIM_MODE_STATISTICAL,
+		"world_pos": _default_spawn_for_district(district_id),
+		"heading_rad": 0.0,
+		"carried_snow": 0.0,
+		"state": &"patrol",
 	}
 	helpers.append(entry)
 	return {
@@ -185,7 +189,8 @@ func get_visible_helpers_in_district(district_id: StringName) -> Array[Dictionar
 func tick_fleet(
 	delta: float,
 	active_district_id: StringName,
-	progression: DistrictProgression = null
+	progression: DistrictProgression = null,
+	physical_active_uids: Dictionary = {}
 ) -> Dictionary:
 	# 1. Assign sim modes: first 3 helpers in active_district_id -> FULL, all others -> STATISTICAL
 	var visible_in_active: int = 0
@@ -272,3 +277,20 @@ func deserialize(data: Dictionary) -> void:
 				"level": maxi(1, int(d.get("level", 1))),
 				"sim_mode": SIM_MODE_STATISTICAL,
 			})
+
+
+static func _default_spawn_for_district(district_id: StringName) -> Vector3:
+	var d_info: Dictionary = WorldDistricts.get_district_by_id(district_id)
+	var b: Rect2 = d_info.get("bounds", Rect2(-10, -8, 20, 16)) as Rect2
+	var c: Vector2 = b.get_center()
+	return Vector3(c.x, 0.0, c.y)
+
+
+func set_helper_runtime_state(uid: int, pos: Vector3, heading: float, carried: float, state_name: StringName) -> void:
+	for entry in helpers:
+		if int(entry["uid"]) == uid:
+			entry["world_pos"] = pos
+			entry["heading_rad"] = heading
+			entry["carried_snow"] = carried
+			entry["state"] = state_name
+			return

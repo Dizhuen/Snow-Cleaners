@@ -50,6 +50,15 @@ var world_minimap: WorldMinimap = null
 var open_world_panel: OpenWorldPanel = null
 var fleet_panel: FleetAssignmentPanel = null
 var world_status_label: Label = null
+var atmosphere_rig: AtmosphereRig3D = null
+var district_gates: DistrictGateManager = null
+var world_nav: WorldNavigation = null
+var helper_fleet_director: HelperFleetDirector = null
+var sparse_snow_world: SparseSnowWorld = null
+var snow_chunk_pool: SnowChunkPool = null
+var gate_prompt_btn: Button = null
+var _near_locked_gate_district: StringName = &""
+var _blizzard_drift_timer: float = 0.0
 var _world_ui_timer: float = 0.0
 
 @onready var snow_renderer: SnowBlanketRenderer = $SnowBlanketRenderer
@@ -662,10 +671,84 @@ func _setup_open_world_live_systems() -> void:
 	helper_fleet = HelperFleetManager.new()
 	open_world_vehicles = OpenWorldVehicles.new()
 	world_streamer = WorldStreamer.new()
+	world_nav = WorldNavigation.new()
+	world_nav.rebuild_from_progression(district_progression, district_hazards)
 
+	# 1. Apply 512x512 urban road/sidewalk/canal/roundabout ground material across full 192x192 m city
+	var ground_mesh: MeshInstance3D = get_node_or_null("GroundBody/CourtyardGround") as MeshInstance3D
+	if ground_mesh != null:
+		ground_mesh.material_override = WorldSurfaceMaps.build_ground_material(WorldSurfaceMaps.DEFAULT_MAP_RES)
+
+	# 2. Attach ProceduralSkyMaterial to WorldEnvironment for real dawn/noon/dusk/night sky gradient
+	if world_env != null and world_env.environment != null:
+		var env: Environment = world_env.environment
+		if env.sky == null:
+			var sky := Sky.new()
+			sky.sky_material = ProceduralSkyMaterial.new()
+			env.sky = sky
+		env.background_mode = Environment.BG_SKY
+
+	# 3. Seamless 192x192 m SparseSnowWorld + 64-slot SnowChunkPool for outer city districts
+	sparse_snow_world = SparseSnowWorld.new()
+	snow_chunk_pool = SnowChunkPool.new()
+	snow_chunk_pool.name = "OpenWorldSnowChunks"
+	add_child(snow_chunk_pool)
+	snow_chunk_pool.initialize_pool()
+
+	# 4. Camera-anchored multi-layer weather rig + capped 6-OmniLight3D night pool
+	if ambient_snowfall != null:
+		ambient_snowfall.emitting = false
+		ambient_snowfall.visible = false
+	atmosphere_rig = AtmosphereRig3D.new()
+	atmosphere_rig.name = "AtmosphereRig3D"
+	add_child(atmosphere_rig)
+	for f in FurnaceFastTravel.FURNACE_CATALOG:
+		atmosphere_rig.register_light_anchor(Vector2i(99, 99), (f["pos"] as Vector3) + Vector3(0.0, 2.2, 0.0), &"furnace")
+	for lp in [Vector3(-10.25, 3.2, -8.1), Vector3(10.25, 3.2, -8.1), Vector3(-9.2, 3.2, 8.55), Vector3(10.25, 3.2, 8.1)]:
+		atmosphere_rig.register_light_anchor(Vector2i(0, 0), lp, &"lamp")
+
+	# 5. Zoned city architecture sector builder (streams unconditionally from Frame 0!)
 	sector_builder = OpenWorldSectorBuilder.new()
 	sector_builder.name = "OpenWorldSectors"
+	sector_builder.set_light_anchor_callback(func(sec: Vector2i, pos: Vector3, kind: StringName) -> void:
+		if atmosphere_rig != null:
+			atmosphere_rig.register_light_anchor(sec, pos, kind)
+	)
+	sector_builder.set_sector_unload_callback(func(sec: Vector2i) -> void:
+		if atmosphere_rig != null:
+			atmosphere_rig.unregister_sector_anchors(sec)
+	)
 	add_child(sector_builder)
+
+	# 6. Physical unlockable district roadblock gates (walk/drive through on unlock — no forced teleports!)
+	district_gates = DistrictGateManager.new()
+	district_gates.name = "DistrictGates"
+	add_child(district_gates)
+	district_gates.setup(district_progression)
+
+	# 7. Physical 3D Helper Fleet Director (live visible bots <= 55m, 1 Hz statistical beyond 60m)
+	helper_fleet_director = HelperFleetDirector.new()
+	helper_fleet_director.name = "HelperFleetDirector"
+	add_child(helper_fleet_director)
+	helper_fleet_director.configure(
+		helper_fleet,
+		grid,
+		sparse_snow_world,
+		world_nav,
+		district_hazards,
+		furnace_fast_travel,
+		district_progression
+	)
+	helper_fleet_director.helper_coins_deposited.connect(func(amount: int, _pos: Vector3) -> void:
+		add_coins(amount)
+	)
+
+	# Allow full asymmetric 192x192 m city bounds right from start; physical DistrictGates bound locked districts
+	if player != null:
+		player.set_world_bounds(
+			Vector2(WorldDistricts.WORLD_MIN_X, WorldDistricts.WORLD_MIN_Z),
+			Vector2(WorldDistricts.WORLD_MAX_X, WorldDistricts.WORLD_MAX_Z)
+		)
 
 	if hud_root != null:
 		# Interactive 192x192 m Minimap pinned top-right below TopBar
@@ -693,8 +776,24 @@ func _setup_open_world_live_systems() -> void:
 		world_status_label = Label.new()
 		world_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		world_status_label.add_theme_font_size_override("font_size", 13)
-		world_status_label.text = "D0 · Штиль · Утро · ★0 💎0"
+		world_status_label.text = "D0 · Штиль · Морозное утро · ★0 💎0"
 		status_panel.add_child(world_status_label)
+
+		# Diegetic proximity gate-unlock button (appears when walking up to a locked roadblock gate)
+		gate_prompt_btn = Button.new()
+		gate_prompt_btn.name = "GateUnlockPrompt"
+		gate_prompt_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		gate_prompt_btn.offset_left = -190.0
+		gate_prompt_btn.offset_top = -124.0
+		gate_prompt_btn.offset_right = 190.0
+		gate_prompt_btn.offset_bottom = -74.0
+		gate_prompt_btn.add_theme_font_size_override("font_size", 16)
+		gate_prompt_btn.visible = false
+		gate_prompt_btn.pressed.connect(func() -> void:
+			if _near_locked_gate_district != &"":
+				_on_district_unlock_requested(_near_locked_gate_district)
+		)
+		hud_root.add_child(gate_prompt_btn)
 
 		# Open-World Overlay Panel
 		open_world_panel = OpenWorldPanel.new()
@@ -741,25 +840,85 @@ func _setup_open_world_live_systems() -> void:
 		fleet_btn.pressed.connect(_on_fleet_button_pressed)
 		top_hbox.add_child(fleet_btn)
 
+	# Initial frame-0 streaming so the full city streetscape is visible immediately through D0 exits
+	if player != null and world_streamer != null and sector_builder != null:
+		var init_diff: Dictionary = world_streamer.update_focus(player.global_position, Vector3.ZERO)
+		sector_builder.sync_with_streamer(init_diff)
+		if snow_chunk_pool != null and sparse_snow_world != null:
+			snow_chunk_pool.sync_with_streamer(init_diff, sparse_snow_world, player.global_position)
+
 	if world_atmosphere != null:
-		world_atmosphere.apply_to_scene(sun_light, world_env, ambient_snowfall)
+		var init_atmo: Dictionary = world_atmosphere.tick(0.0)
+		world_atmosphere.apply_to_scene(sun_light, world_env, null)
+		if atmosphere_rig != null and player != null:
+			atmosphere_rig.update_rig(0.0, player.global_position, init_atmo)
 
 
 func _tick_open_world_live(delta: float) -> void:
+	var atmo_state: Dictionary = {}
+	var melt_mult: float = 1.0
 	if world_atmosphere != null:
-		world_atmosphere.tick(delta)
-		world_atmosphere.apply_to_scene(sun_light, world_env, ambient_snowfall)
+		atmo_state = world_atmosphere.tick(delta)
+		melt_mult = float(atmo_state.get("melt_multiplier", 1.0))
+		world_atmosphere.apply_to_scene(sun_light, world_env, null)
+		if atmosphere_rig != null and player != null:
+			atmosphere_rig.update_rig(delta, player.global_position, atmo_state)
+		if player != null:
+			player.set_wind_velocity(atmo_state.get("wind_vector", Vector3.ZERO) as Vector3)
 
+		# Physical Blizzard snow drift re-accumulation at 2 Hz (respecting 4.5 m furnace heat radii)
+		var regrowth: float = float((atmo_state.get("weather", {}) as Dictionary).get("snow_regrowth_rate", 0.0))
+		if regrowth > 0.001 and player != null:
+			_blizzard_drift_timer += delta
+			if _blizzard_drift_timer >= 0.50:
+				_blizzard_drift_timer = 0.0
+				var heated: Array[Vector3] = []
+				if furnace_fast_travel != null:
+					for f in furnace_fast_travel.get_unlocked_furnaces():
+						heated.append(f["pos"] as Vector3)
+				var drift_pos := player.global_position + Vector3(randf_range(-10.0, 10.0), 0.0, randf_range(-10.0, 10.0))
+				if grid != null and absf(drift_pos.x) <= 9.5 and absf(drift_pos.z) <= 7.5:
+					grid.add_snow_drift(drift_pos, 1.35, regrowth * 1.4, heated, 4.5, 0.35)
+				elif sparse_snow_world != null:
+					sparse_snow_world.add_snow_drift(drift_pos, 1.4, regrowth * 1.4, heated, 4.5, 0.35)
+
+	# Stream city sectors & outer open-world snow chunks unconditionally around the player
 	if district_progression != null and grid != null:
 		district_progression.set_district_clear_ratio(&"D0", grid.get_clear_ratio())
 		if player != null:
 			district_progression.update_player_district(player.global_position)
-			if district_progression.get_unlocked_district_ids().size() > 1 and world_streamer != null and sector_builder != null:
+			if world_streamer != null:
 				var diff: Dictionary = world_streamer.update_focus(player.global_position, player.velocity)
-				sector_builder.sync_with_streamer(diff)
+				if sector_builder != null:
+					sector_builder.sync_with_streamer(diff)
+				if snow_chunk_pool != null and sparse_snow_world != null:
+					snow_chunk_pool.sync_with_streamer(diff, sparse_snow_world, player.global_position)
+					# Clear outer city snow seamlessly when player walks/drives outside D0!
+					if district_progression.current_district_id != &"D0" and player.velocity.length_squared() > 0.04:
+						var outer_res: Dictionary = sparse_snow_world.work_radius_world(
+							player.global_position + player.get_tool_forward_direction() * 0.75,
+							1.05,
+							delta * 2.4 * melt_mult,
+							true
+						)
+						var outer_vol: float = float(outer_res.get("cleared_volume", 0.0))
+						if outer_vol > 0.001:
+							district_progression.add_cleared_snow(district_progression.current_district_id, outer_vol)
+							snow_chunk_pool.flush_dirty_chunks(sparse_snow_world)
+
+	# Step live physical 3D helper bots (<= 55m) and statistical off-screen fleet (> 60m)
+	var physical_uids: Dictionary = {}
+	if helper_fleet_director != null and player != null:
+		helper_fleet_director.tick(delta, player.global_position, melt_mult)
+		physical_uids = helper_fleet_director.get_physical_active_uids()
 
 	if helper_fleet != null and district_progression != null:
-		var sim_res: Dictionary = helper_fleet.tick_fleet(delta, district_progression.current_district_id, district_progression)
+		var sim_res: Dictionary = helper_fleet.tick_fleet(
+			delta,
+			district_progression.current_district_id,
+			district_progression,
+			physical_uids
+		)
 		var earned: int = int(sim_res["coins_earned"])
 		if earned > 0:
 			add_coins(earned)
@@ -769,7 +928,25 @@ func _tick_open_world_live(delta: float) -> void:
 		_world_ui_timer = 0.25
 		if world_minimap != null and player != null:
 			world_minimap.update_player_marker(player.global_position, player.get_tool_forward_direction())
+		_update_gate_proximity_prompt()
 		_refresh_world_status_badge()
+
+
+func _update_gate_proximity_prompt() -> void:
+	if gate_prompt_btn == null or district_gates == null or player == null:
+		return
+	var near: Dictionary = district_gates.get_nearest_locked_gate(player.global_position, 5.5)
+	if near.is_empty():
+		gate_prompt_btn.visible = false
+		_near_locked_gate_district = &""
+		return
+	var target_d: StringName = near["to"] as StringName
+	_near_locked_gate_district = target_d
+	var d_info: Dictionary = WorldDistricts.get_district_by_id(target_d)
+	var d_name: String = str(d_info.get("name", String(target_d)))
+	var cost: int = int(d_info.get("unlock_cost", 0))
+	gate_prompt_btn.text = "Открыть проезд: %s (%d монет)" % [d_name, cost]
+	gate_prompt_btn.visible = true
 
 
 func _refresh_world_status_badge() -> void:

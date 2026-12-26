@@ -90,3 +90,42 @@ func find_path(from_pos: Vector3, to_pos: Vector3) -> PackedVector3Array:
 	for i in range(id_path.size()):
 		out[i] = nav_cell_to_world(id_path[i])
 	return out
+
+
+## Finds the nearest non-solid cell within max_r cells of `cell`.
+func find_nearest_walkable_cell(cell: Vector2i, max_r: int = 6) -> Vector2i:
+	if not _grid.is_in_boundsv(cell):
+		cell = Vector2i(clampi(cell.x, 0, GRID_W - 1), clampi(cell.y, 0, GRID_H - 1))
+	if not _grid.is_point_solid(cell):
+		return cell
+	for r in range(1, max_r + 1):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if abs(dx) != r and abs(dy) != r:
+					continue
+				var c := Vector2i(cell.x + dx, cell.y + dy)
+				if _grid.is_in_boundsv(c) and not _grid.is_point_solid(c):
+					return c
+	return cell
+
+
+## Computes an A* path with nearest-walkable fallback and simple waypoint thinning.
+func find_path_smoothed(from_pos: Vector3, to_pos: Vector3) -> PackedVector3Array:
+	var c0: Vector2i = find_nearest_walkable_cell(world_to_cell(from_pos), 6)
+	var c1: Vector2i = find_nearest_walkable_cell(world_to_cell(to_pos), 6)
+	var raw: PackedVector2Array = _grid.get_point_path(c0, c1)
+	var out := PackedVector3Array()
+	if raw.is_empty():
+		return out
+	var last_dir := Vector2.ZERO
+	for i in range(raw.size()):
+		var pt := Vector2(raw[i].x, raw[i].y)
+		if i == 0 or i == raw.size() - 1:
+			out.append(cell_to_world(Vector2i(int(round(pt.x)), int(round(pt.y)))))
+		else:
+			var prev := Vector2(raw[i - 1].x, raw[i - 1].y)
+			var d: Vector2 = (pt - prev).normalized()
+			if d.dot(last_dir) < 0.98:
+				out.append(cell_to_world(Vector2i(int(round(pt.x)), int(round(pt.y)))))
+				last_dir = d
+	return out

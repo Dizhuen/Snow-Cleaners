@@ -41,6 +41,8 @@ func initialize_pool() -> void:
 		if _shader != null:
 			mat.shader = _shader
 			mat.set_shader_parameter("snow_map", tex)
+			mat.set_shader_parameter("uv_remap", Vector4(64.0 / 66.0, 64.0 / 66.0, 1.0 / 66.0, 1.0 / 66.0))
+			mat.set_shader_parameter("texel_size", Vector2(1.0 / 66.0, 1.0 / 66.0))
 
 		var mi := MeshInstance3D.new()
 		mi.name = "SnowPoolSlot_%02d" % i

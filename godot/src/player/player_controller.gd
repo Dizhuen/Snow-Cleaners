@@ -39,6 +39,9 @@ const STEP_DURATION_BASE: float = 0.155
 var facing_direction: Vector3 = Vector3(0.0, 0.0, -1.0)
 var _joystick_input: Vector2 = Vector2.ZERO
 var _arena_half_extents: Vector2 = Vector2(9.4, 7.4)
+var _world_min_xz: Vector2 = Vector2(-9.4, -7.4)
+var _world_max_xz: Vector2 = Vector2(9.4, 7.4)
+var _wind_vector: Vector3 = Vector3.ZERO
 var _snow_speed_scale: float = 1.0
 var _target_snow_speed_scale: float = 1.0
 var _backpack_fill_ratio: float = 0.0
@@ -200,6 +203,18 @@ func set_arena_bounds(half_extents: Vector2, margin: float = 0.55) -> void:
 		maxf(half_extents.x - margin, 1.0),
 		maxf(half_extents.y - margin, 1.0)
 	)
+	_world_min_xz = -_arena_half_extents
+	_world_max_xz = _arena_half_extents
+
+
+func set_world_bounds(min_xz: Vector2, max_xz: Vector2, margin: float = 0.55) -> void:
+	_world_min_xz = Vector2(min_xz.x + margin, min_xz.y + margin)
+	_world_max_xz = Vector2(max_xz.x - margin, max_xz.y - margin)
+	_arena_half_extents = (_world_max_xz - _world_min_xz) * 0.5
+
+
+func set_wind_velocity(wind: Vector3) -> void:
+	_wind_vector = wind
 
 
 func set_snow_resistance_scale(scale_val: float) -> void:
@@ -251,12 +266,12 @@ func _physics_process(delta: float) -> void:
 				_wall_bump_side = clampf(col.get_normal().dot(right), -1.0, 1.0)
 				break
 
-	var clamped_x: float = clampf(global_position.x, -_arena_half_extents.x, _arena_half_extents.x)
-	var clamped_z: float = clampf(global_position.z, -_arena_half_extents.y, _arena_half_extents.y)
+	var clamped_x: float = clampf(global_position.x, _world_min_xz.x, _world_max_xz.x)
+	var clamped_z: float = clampf(global_position.z, _world_min_xz.y, _world_max_xz.y)
 	if (absf(global_position.x - clamped_x) > 0.002 or absf(global_position.z - clamped_z) > 0.002) and input_dir.length_squared() > 0.05:
 		hit_wall = true
 		_wall_bump_side = sin(_anim_time * 7.0) * 0.6
-	global_position = Vector3(clamped_x, 0.0, clamped_z)
+	global_position = Vector3(clamped_x, maxf(global_position.y, 0.0), clamped_z)
 
 	if hit_wall and _wall_bump_timer <= 0.08:
 		_wall_bump_timer = 0.30

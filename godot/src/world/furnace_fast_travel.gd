@@ -59,7 +59,7 @@ static func get_all_furnaces() -> Array[Dictionary]:
 			"id": &"furnace_d0b_alley",
 			"district_id": &"D0b",
 			"name": "Печь Фонарного переулка",
-			"world_pos": Vector3(28.0, 0.0, 0.0),
+			"world_pos": Vector3(28.0, 0.0, -4.4),
 			"unlock_cost": 220,
 			"default_unlocked": false,
 		},

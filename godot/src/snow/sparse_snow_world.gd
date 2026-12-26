@@ -470,3 +470,53 @@ func import_deltas_from_save_v2(deltas: Dictionary, now_sec: float = 0.0) -> voi
 			}
 			_chunk_states[coord] = STATE_MODIFIED
 			_dirty_chunks[coord] = true
+
+
+## Deposits thin blizzard snow drift on outer open-world chunks outside heated furnace radii.
+func add_snow_drift(
+	world_pos: Vector3,
+	radius: float,
+	amount: float,
+	exclude_furnaces: Array[Vector3] = [],
+	exclude_radius: float = 4.5,
+	max_height: float = 0.35,
+	now_sec: float = 0.0
+) -> int:
+	if radius <= 0.0 or amount <= 0.0:
+		return 0
+	var ex_r_sq: float = exclude_radius * exclude_radius
+	for fpos in exclude_furnaces:
+		var fx: float = world_pos.x - fpos.x
+		var fz: float = world_pos.z - fpos.z
+		if fx * fx + fz * fz <= ex_r_sq:
+			return 0
+	var coord: Vector2i = world_to_chunk(world_pos)
+	if not is_valid_chunk(coord):
+		return 0
+	if get_chunk_state(coord) == STATE_PRISTINE:
+		return 0
+	var rec: Dictionary = _ensure_modified_chunk(coord, now_sec)
+	var h: PackedByteArray = rec["heights"] as PackedByteArray
+	var local: Vector2i = world_to_local_cell(world_pos)
+	var r_cells: int = maxi(1, int(ceil(radius / CELL_SIZE_M)))
+	var max_byte: int = clampi(int(round(max_height * 255.0)), 1, 255)
+	var add_byte: int = maxi(1, int(round(amount * 255.0)))
+	var added: int = 0
+	for dy in range(-r_cells, r_cells + 1):
+		for dx in range(-r_cells, r_cells + 1):
+			var cx: int = local.x + dx
+			var cy: int = local.y + dy
+			if cx < 0 or cx >= CHUNK_CELLS or cy < 0 or cy >= CHUNK_CELLS:
+				continue
+			if dx * dx + dy * dy > r_cells * r_cells:
+				continue
+			var idx: int = cy * CHUNK_CELLS + cx
+			if h[idx] < max_byte:
+				if h[idx] == 0:
+					rec["remaining"] = int(rec["remaining"]) + 1
+					added += 1
+				h[idx] = mini(max_byte, h[idx] + add_byte)
+	if added > 0:
+		_chunk_states[coord] = STATE_MODIFIED
+		_dirty_chunks[coord] = true
+	return added

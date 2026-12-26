@@ -772,3 +772,58 @@ func _mark_cell_dirty(cx: int, cz: int) -> void:
 		_dirty_chunks[Vector2i(ch_x - 1, ch_z + 1)] = true
 	if right_edge and bottom_edge:
 		_dirty_chunks[Vector2i(ch_x + 1, ch_z + 1)] = true
+
+
+## Re-accumulates light loose snow drifts during blizzards outside heated furnace radii.
+## Caps regrown drift height at max_height (<= 0.35) so cleared streets never reset to 100% buried.
+func add_snow_drift(
+	world_pos: Vector3,
+	radius: float,
+	amount: float,
+	exclude_furnaces: Array[Vector3] = [],
+	exclude_radius: float = 4.5,
+	max_height: float = 0.35
+) -> int:
+	if radius <= 0.0 or amount <= 0.0:
+		return 0
+	var center: Vector2i = world_to_cell(world_pos)
+	var r_cells: int = maxi(1, int(ceil(radius / cell_size)))
+	var r_sq: float = radius * radius
+	var ex_r_sq: float = exclude_radius * exclude_radius
+	var added_cells: int = 0
+	var min_x: int = maxi(0, center.x - r_cells)
+	var max_x: int = mini(grid_width - 1, center.x + r_cells)
+	var min_y: int = maxi(0, center.y - r_cells)
+	var max_y: int = mini(grid_height - 1, center.y + r_cells)
+
+	for cy in range(min_y, max_y + 1):
+		for cx in range(min_x, max_x + 1):
+			var idx: int = cy * grid_width + cx
+			if _blocked_cells[idx] != 0:
+				continue
+			var wp: Vector3 = cell_to_world(cx, cy)
+			var dx: float = wp.x - world_pos.x
+			var dz: float = wp.z - world_pos.z
+			if dx * dx + dz * dz > r_sq:
+				continue
+			var heated: bool = false
+			for fpos in exclude_furnaces:
+				var fx: float = wp.x - fpos.x
+				var fz: float = wp.z - fpos.z
+				if fx * fx + fz * fz <= ex_r_sq:
+					heated = true
+					break
+			if heated:
+				continue
+			var cur_h: float = heights[idx]
+			if cur_h >= max_height:
+				continue
+			var was_empty: bool = (cur_h <= 0.001)
+			var new_h: float = minf(max_height, cur_h + amount)
+			heights[idx] = new_h
+			if was_empty and new_h > 0.001:
+				cell_types[idx] = CELL_LOOSE
+				_remaining_snow_cells += 1
+				added_cells += 1
+			_mark_dirty_rect(cx, cy, cx, cy)
+	return added_cells
