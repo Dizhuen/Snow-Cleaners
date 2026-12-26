@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "snow_blower",
-  "timestamp_utc": "2026-12-26T13:31:15Z",
+  "timestamp_utc": "2026-12-26T14:55:43Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 5,
-      "vertices": 4092,
-      "edges": 8142,
-      "faces": 4208,
-      "triangles": 7868,
+      "vertices": 2988,
+      "edges": 6104,
+      "faces": 3220,
+      "triangles": 5768,
       "face_types": {
-        "quads": 3660,
-        "tris": 548,
+        "quads": 2548,
+        "tris": 672,
         "ngons": 0,
-        "quad_ratio": 0.8698
+        "quad_ratio": 0.7913
       }
     },
     "integrity": {
@@ -39,23 +39,23 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.665,
-        -0.3625,
+        -0.625,
+        -0.3549,
         0.0
       ],
       "world_bbox_max_m": [
-        0.665,
-        0.4495,
-        0.9885
+        0.625,
+        0.423,
+        0.9678
       ],
       "dimensions_m": [
-        1.33,
-        0.812,
-        0.9885
+        1.25,
+        0.7779,
+        0.9678
       ],
       "bottom_center_m": [
         0.0,
-        0.0435,
+        0.034,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -66,14 +66,13 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 6,
+      "slot_count": 5,
       "names": [
-        "Blower_AccentYellow",
-        "Blower_DarkMetal",
-        "Blower_LED",
+        "Blower_Charcoal",
         "Blower_Orange",
-        "Blower_Steel",
-        "Blower_Tire"
+        "Blower_Rubber",
+        "Blower_Silver",
+        "Blower_Snow"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -97,8 +96,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 7868,
-      "threshold": "<= 11500"
+      "value": 5768,
+      "threshold": "<= 6000"
     },
     {
       "id": "non_manifold_edges",

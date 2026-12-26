@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "parked_car_lowpoly",
-  "timestamp_utc": "2026-12-26T08:47:22Z",
+  "timestamp_utc": "2026-12-26T14:55:19Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 1,
-      "vertices": 3904,
-      "edges": 7728,
-      "faces": 3986,
-      "triangles": 7484,
+      "vertices": 1186,
+      "edges": 2496,
+      "faces": 1364,
+      "triangles": 2264,
       "face_types": {
-        "quads": 3498,
-        "tris": 488,
+        "quads": 900,
+        "tris": 464,
         "ngons": 0,
-        "quad_ratio": 0.8776
+        "quad_ratio": 0.6598
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -1.47,
-        -0.805,
+        -0.7962,
+        -1.36,
         0.0
       ],
       "world_bbox_max_m": [
-        1.47,
-        0.805,
-        1.4987
+        0.7962,
+        1.36,
+        1.428
       ],
       "dimensions_m": [
-        2.94,
-        1.61,
-        1.4987
+        1.5925,
+        2.72,
+        1.428
       ],
       "bottom_center_m": [
         0.0,
@@ -68,15 +68,15 @@
     "materials": {
       "slot_count": 9,
       "names": [
-        "Car_AmberSignal",
-        "Car_Chrome",
-        "Car_CobaltPaint",
-        "Car_GraphiteTrim",
+        "Car_Glass",
         "Car_Headlight",
+        "Car_Hubcap",
+        "Car_Plate",
+        "Car_SlateBlue",
         "Car_Snow",
-        "Car_TaillightRed",
-        "Car_TintedGlass",
-        "Car_TireRubber"
+        "Car_Taillight",
+        "Car_Tire",
+        "Car_Trim"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -100,8 +100,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 7484,
-      "threshold": "<= 10000"
+      "value": 2264,
+      "threshold": "<= 2600"
     },
     {
       "id": "non_manifold_edges",

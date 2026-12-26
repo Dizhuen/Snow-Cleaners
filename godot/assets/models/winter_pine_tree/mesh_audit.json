@@ -1,0 +1,185 @@
+{
+  "schema_version": "1.0.0",
+  "blender_version": "5.3.1",
+  "asset": "winter_pine_tree",
+  "timestamp_utc": "2026-12-26T14:56:50Z",
+  "overall_status": "PASS",
+  "summary": {
+    "pass": 16,
+    "warn": 0,
+    "fail": 0
+  },
+  "metrics": {
+    "geometry": {
+      "object_count": 1,
+      "vertices": 266,
+      "edges": 586,
+      "faces": 338,
+      "triangles": 496,
+      "face_types": {
+        "quads": 158,
+        "tris": 180,
+        "ngons": 0,
+        "quad_ratio": 0.4675
+      }
+    },
+    "integrity": {
+      "non_manifold_edges": 0,
+      "boundary_edges": 0,
+      "loose_vertices": 0,
+      "loose_edges": 0,
+      "interior_faces": 0,
+      "degenerate_zero_area_faces": 0,
+      "inverted_normal_objects": []
+    },
+    "transforms": {
+      "unapplied_scale_objects": [],
+      "unapplied_rotation_objects": [],
+      "negative_scale_objects": []
+    },
+    "spatial": {
+      "world_bbox_min_m": [
+        -1.2136,
+        -1.2448,
+        0.0
+      ],
+      "world_bbox_max_m": [
+        1.2136,
+        1.2448,
+        3.395
+      ],
+      "dimensions_m": [
+        2.4272,
+        2.4896,
+        3.395
+      ],
+      "bottom_center_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ground_z_error_m": 0.0
+    },
+    "uvs": {
+      "objects_missing_uv": [],
+      "out_of_bounds_uv_faces": 0,
+      "zero_area_uv_faces": 0
+    },
+    "materials": {
+      "slot_count": 3,
+      "names": [
+        "Pine_Foliage",
+        "Pine_Snow",
+        "Pine_Trunk"
+      ],
+      "empty_material_slots": [],
+      "unassigned_mesh_objects": [],
+      "missing_image_textures": []
+    },
+    "rigging": {
+      "is_rigged": false,
+      "armature_count": 0,
+      "bone_count": 0,
+      "unweighted_vertices": 0,
+      "orphan_armature_modifiers": []
+    }
+  },
+  "checks": [
+    {
+      "id": "mesh_objects_present",
+      "status": "PASS",
+      "value": 1,
+      "threshold": "> 0"
+    },
+    {
+      "id": "triangles",
+      "status": "PASS",
+      "value": 496,
+      "threshold": "<= 1200"
+    },
+    {
+      "id": "non_manifold_edges",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "boundary_edges",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0 (closed)"
+    },
+    {
+      "id": "loose_vertices",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "loose_edges",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "interior_faces",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "degenerate_zero_area_faces",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "inverted_normal_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "negative_scale_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "unapplied_scale_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "ground_z_error_m",
+      "status": "PASS",
+      "value": 0.0,
+      "threshold": "<= 0.005 m"
+    },
+    {
+      "id": "objects_missing_uv",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "out_of_bounds_uv_faces",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0 (in [0, 1])"
+    },
+    {
+      "id": "unassigned_mesh_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "missing_image_textures",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    }
+  ]
+}

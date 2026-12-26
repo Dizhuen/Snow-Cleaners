@@ -2,25 +2,25 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "player_cleaner",
-  "timestamp_utc": "2026-12-26T13:31:08Z",
-  "overall_status": "PASS",
+  "timestamp_utc": "2026-12-26T14:55:32Z",
+  "overall_status": "WARN",
   "summary": {
-    "pass": 16,
-    "warn": 0,
+    "pass": 15,
+    "warn": 1,
     "fail": 0
   },
   "metrics": {
     "geometry": {
       "object_count": 8,
-      "vertices": 5368,
-      "edges": 11046,
-      "faces": 5824,
-      "triangles": 10444,
+      "vertices": 4382,
+      "edges": 9100,
+      "faces": 4790,
+      "triangles": 8620,
       "face_types": {
-        "quads": 4620,
-        "tris": 1204,
+        "quads": 3830,
+        "tris": 960,
         "ngons": 0,
-        "quad_ratio": 0.7933
+        "quad_ratio": 0.7996
       }
     },
     "integrity": {
@@ -39,23 +39,23 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.4377,
-        -0.2374,
+        -0.3492,
+        -0.2406,
         0.0
       ],
       "world_bbox_max_m": [
-        0.4377,
-        0.423,
-        1.698
+        0.3492,
+        0.4539,
+        1.626
       ],
       "dimensions_m": [
-        0.8755,
-        0.6604,
-        1.698
+        0.6985,
+        0.6945,
+        1.626
       ],
       "bottom_center_m": [
         0.0,
-        0.0928,
+        0.1067,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -66,19 +66,18 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 11,
+      "slot_count": 10,
       "names": [
-        "Hero_BootSole",
-        "Hero_BrushedSteel",
-        "Hero_CobaltBeanie",
-        "Hero_CrimsonScarf",
-        "Hero_DarkTrim",
-        "Hero_FurTrim",
-        "Hero_GoggleCyan",
-        "Hero_NavyPants",
-        "Hero_OrangeParka",
-        "Hero_Skin",
-        "Hero_WinterBoot"
+        "Hero_BeigeFur",
+        "Hero_BrownBoot",
+        "Hero_CharcoalLeg",
+        "Hero_DotEye",
+        "Hero_LeatherStrap",
+        "Hero_MustardJacket",
+        "Hero_PeachSkin",
+        "Hero_RedKnit",
+        "Hero_Snowball",
+        "Hero_WovenPack"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -101,9 +100,9 @@
     },
     {
       "id": "triangles",
-      "status": "PASS",
-      "value": 10444,
-      "threshold": "<= 14500"
+      "status": "WARN",
+      "value": 8620,
+      "threshold": "<= 7500 (warn <= 115%)"
     },
     {
       "id": "non_manifold_edges",

@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "snow_shovel",
-  "timestamp_utc": "2026-12-26T12:37:56Z",
+  "timestamp_utc": "2026-12-26T14:56:07Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 1,
-      "vertices": 1632,
-      "edges": 3325,
-      "faces": 1721,
-      "triangles": 3208,
+      "vertices": 854,
+      "edges": 1734,
+      "faces": 904,
+      "triangles": 1660,
       "face_types": {
-        "quads": 1487,
-        "tris": 234,
+        "quads": 756,
+        "tris": 148,
         "ngons": 0,
-        "quad_ratio": 0.864
+        "quad_ratio": 0.8363
       }
     },
     "integrity": {
@@ -40,22 +40,22 @@
     "spatial": {
       "world_bbox_min_m": [
         -0.425,
-        -0.2955,
+        -0.2811,
         0.0
       ],
       "world_bbox_max_m": [
         0.425,
-        0.2955,
-        0.5704
+        0.287,
+        0.569
       ],
       "dimensions_m": [
         0.85,
-        0.591,
-        0.5704
+        0.5681,
+        0.569
       ],
       "bottom_center_m": [
         0.0,
-        0.0,
+        0.003,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -66,12 +66,11 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 4,
+      "slot_count": 3,
       "names": [
-        "Shovel_AlumShaft",
-        "Shovel_DarkRubber",
-        "Shovel_OrangePoly",
-        "Shovel_SteelEdge"
+        "Shovel_DarkSteel",
+        "Shovel_GripWood",
+        "Shovel_WarmWood"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -95,8 +94,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 3208,
-      "threshold": "<= 6000"
+      "value": 1660,
+      "threshold": "<= 2000"
     },
     {
       "id": "non_manifold_edges",

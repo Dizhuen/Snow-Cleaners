@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "unload_station",
-  "timestamp_utc": "2026-12-26T13:29:12Z",
+  "timestamp_utc": "2026-12-26T14:56:39Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 3,
-      "vertices": 7328,
-      "edges": 14414,
-      "faces": 7434,
-      "triangles": 13960,
+      "vertices": 2300,
+      "edges": 4664,
+      "faces": 2468,
+      "triangles": 4392,
       "face_types": {
-        "quads": 6526,
-        "tris": 908,
+        "quads": 1924,
+        "tris": 544,
         "ngons": 0,
-        "quad_ratio": 0.8779
+        "quad_ratio": 0.7796
       }
     },
     "integrity": {
@@ -39,23 +39,23 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.76,
-        -0.86,
+        -0.73,
+        -0.74,
         0.0
       ],
       "world_bbox_max_m": [
-        0.76,
-        0.74,
-        2.4
+        0.73,
+        0.75,
+        2.381
       ],
       "dimensions_m": [
-        1.52,
-        1.6,
-        2.4
+        1.46,
+        1.49,
+        2.381
       ],
       "bottom_center_m": [
         0.0,
-        -0.06,
+        0.005,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -63,23 +63,19 @@
     "uvs": {
       "objects_missing_uv": [],
       "out_of_bounds_uv_faces": 0,
-      "zero_area_uv_faces": 40
+      "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 12,
+      "slot_count": 8,
       "names": [
-        "Stove_BrassLatch",
-        "Stove_BrickRed",
-        "Stove_BrickRusset",
-        "Stove_CastIron",
-        "Stove_EmbersGlow",
-        "Stove_HearthStone",
-        "Stove_IronDark",
-        "Stove_LogBark",
-        "Stove_LogCut",
-        "Stove_MeltWater",
-        "Stove_MeltingSnow",
-        "Stove_Mortar"
+        "Hearth_DarkIron",
+        "Hearth_FireboxEmbers",
+        "Hearth_LogBark",
+        "Hearth_LogCut",
+        "Hearth_SnowCap",
+        "Hearth_StoneMantle",
+        "Hearth_Terracotta",
+        "Hearth_TerracottaDeep"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -103,8 +99,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 13960,
-      "threshold": "<= 25000"
+      "value": 4392,
+      "threshold": "<= 7000"
     },
     {
       "id": "non_manifold_edges",

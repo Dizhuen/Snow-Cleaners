@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "helper_worker",
-  "timestamp_utc": "2026-12-26T13:28:35Z",
+  "timestamp_utc": "2026-12-26T14:54:56Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 6,
-      "vertices": 4756,
-      "edges": 9622,
-      "faces": 5034,
-      "triangles": 9176,
+      "vertices": 2486,
+      "edges": 5144,
+      "faces": 2728,
+      "triangles": 4832,
       "face_types": {
-        "quads": 4142,
-        "tris": 892,
+        "quads": 2104,
+        "tris": 624,
         "ngons": 0,
-        "quad_ratio": 0.8228
+        "quad_ratio": 0.7713
       }
     },
     "integrity": {
@@ -39,23 +39,23 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.4087,
-        -0.408,
+        -0.3552,
+        -0.356,
         0.0
       ],
       "world_bbox_max_m": [
-        0.4087,
-        0.383,
-        0.419
+        0.3552,
+        0.2625,
+        0.485
       ],
       "dimensions_m": [
-        0.8173,
-        0.791,
-        0.419
+        0.7104,
+        0.6185,
+        0.485
       ],
       "bottom_center_m": [
         0.0,
-        -0.0125,
+        -0.0468,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -63,21 +63,18 @@
     "uvs": {
       "objects_missing_uv": [],
       "out_of_bounds_uv_faces": 0,
-      "zero_area_uv_faces": 40
+      "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 10,
+      "slot_count": 7,
       "names": [
-        "Robot_Amber",
-        "Robot_BeaconGlow",
-        "Robot_Charcoal",
-        "Robot_EyeCyan",
-        "Robot_HopperGlass",
-        "Robot_Rubber",
-        "Robot_Steel",
-        "Robot_TealShell",
-        "Robot_TealTrim",
-        "Robot_Visor"
+        "Bot_AmberBeacon",
+        "Bot_CyanEye",
+        "Bot_DarkVisor",
+        "Bot_RubberTrack",
+        "Bot_Snow",
+        "Bot_SteelPlow",
+        "Bot_TealBody"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -101,8 +98,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 9176,
-      "threshold": "<= 25000"
+      "value": 4832,
+      "threshold": "<= 6000"
     },
     {
       "id": "non_manifold_edges",

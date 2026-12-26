@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "courtyard_porch",
-  "timestamp_utc": "2026-12-26T08:46:38Z",
+  "timestamp_utc": "2026-12-26T14:54:43Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 1,
-      "vertices": 2148,
-      "edges": 4138,
-      "faces": 2092,
-      "triangles": 4092,
+      "vertices": 1590,
+      "edges": 3158,
+      "faces": 1684,
+      "triangles": 2948,
       "face_types": {
-        "quads": 2000,
-        "tris": 92,
+        "quads": 1264,
+        "tris": 420,
         "ngons": 0,
-        "quad_ratio": 0.956
+        "quad_ratio": 0.7506
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -1.81,
-        -0.8361,
+        -3.16,
+        -0.9814,
         0.0
       ],
       "world_bbox_max_m": [
-        1.81,
-        0.8361,
-        2.673
+        3.16,
+        0.9814,
+        5.2285
       ],
       "dimensions_m": [
-        3.62,
-        1.6723,
-        2.673
+        6.32,
+        1.9629,
+        5.2285
       ],
       "bottom_center_m": [
         0.0,
@@ -68,15 +68,15 @@
     "materials": {
       "slot_count": 9,
       "names": [
-        "Porch_Brass",
-        "Porch_Granite",
-        "Porch_Plaster",
-        "Porch_SlateRoof",
-        "Porch_Snow",
-        "Porch_Timber",
-        "Porch_WalnutDoor",
-        "Porch_WarmWindow",
-        "Porch_WroughtIron"
+        "Facade_Brass",
+        "Facade_Brick",
+        "Facade_DoorWood",
+        "Facade_Plaster",
+        "Facade_Roof",
+        "Facade_Snow",
+        "Facade_Stone",
+        "Facade_WinFrame",
+        "Facade_WindowGlow"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -100,8 +100,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 4092,
-      "threshold": "<= 8500"
+      "value": 2948,
+      "threshold": "<= 3500"
     },
     {
       "id": "non_manifold_edges",

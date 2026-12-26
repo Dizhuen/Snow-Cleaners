@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "winter_planter",
-  "timestamp_utc": "2026-12-26T08:41:25Z",
+  "timestamp_utc": "2026-12-26T14:57:01Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 1,
-      "vertices": 1534,
-      "edges": 3146,
-      "faces": 1658,
-      "triangles": 2976,
+      "vertices": 328,
+      "edges": 702,
+      "faces": 396,
+      "triangles": 612,
       "face_types": {
-        "quads": 1318,
-        "tris": 340,
+        "quads": 216,
+        "tris": 180,
         "ngons": 0,
-        "quad_ratio": 0.7949
+        "quad_ratio": 0.5455
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.6747,
-        -0.6661,
+        -0.6285,
+        -0.6446,
         0.0
       ],
       "world_bbox_max_m": [
-        0.6747,
-        0.6661,
-        2.19
+        0.6285,
+        0.6446,
+        2.175
       ],
       "dimensions_m": [
-        1.3494,
-        1.3321,
-        2.19
+        1.2569,
+        1.2892,
+        2.175
       ],
       "bottom_center_m": [
         0.0,
@@ -66,14 +66,12 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 6,
+      "slot_count": 4,
       "names": [
-        "Planter_Bark",
-        "Planter_Bronze",
-        "Planter_Granite",
-        "Planter_Limestone",
-        "Planter_NordicPine",
-        "Planter_Snow"
+        "Planter_Pine",
+        "Planter_Snow",
+        "Planter_Stone",
+        "Planter_Trunk"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -97,8 +95,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 2976,
-      "threshold": "<= 6500"
+      "value": 612,
+      "threshold": "<= 1800"
     },
     {
       "id": "non_manifold_edges",
