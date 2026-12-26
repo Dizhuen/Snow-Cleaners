@@ -89,8 +89,8 @@ size = Vector3(3.0, 1.4, 1.6)
 [sub_resource type="SphereMesh" id="Mesh_outer_drift"]
 radius = 2.4
 height = 1.6
-radial_segments = 14
-rings = 8
+radial_segments = 12
+rings = 6
 
 [node name="CourtyardLevel" type="Node3D"]
 script = ExtResource("1_lc")
@@ -107,6 +107,7 @@ light_color = Color(1, 0.96, 0.9, 1)
 light_energy = 0.98
 shadow_enabled = true
 directional_shadow_mode = 0
+directional_shadow_max_distance = 32.0
 
 [node name="GroundBody" type="StaticBody3D" parent="."]
 collision_layer = 1
@@ -119,51 +120,61 @@ shape = SubResource("Shape_ground")
 [node name="AsphaltMesh" type="MeshInstance3D" parent="GroundBody"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
 material_override = SubResource("Mat_asphalt")
+cast_shadow = 0
 mesh = SubResource("Mesh_asphalt")
 
 [node name="WalkwayMainZ" type="MeshInstance3D" parent="GroundBody"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.5, 0.002, 0)
 material_override = SubResource("Mat_walkway")
+cast_shadow = 0
 mesh = SubResource("Mesh_walkway_z")
 
 [node name="WalkwayCrossX" type="MeshInstance3D" parent="GroundBody"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.002, 0.2)
 material_override = SubResource("Mat_walkway")
+cast_shadow = 0
 mesh = SubResource("Mesh_walkway_x")
 
 [node name="ParkingStripe1" type="MeshInstance3D" parent="GroundBody"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.6, 0.004, -6.2)
 material_override = SubResource("Mat_stripe")
+cast_shadow = 0
 mesh = SubResource("Mesh_stripe")
 
 [node name="ParkingStripe2" type="MeshInstance3D" parent="GroundBody"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.6, 0.004, -6.2)
 material_override = SubResource("Mat_stripe")
+cast_shadow = 0
 mesh = SubResource("Mesh_stripe")
 
 [node name="ParkingStripe3" type="MeshInstance3D" parent="GroundBody"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.4, 0.004, -6.2)
 material_override = SubResource("Mat_stripe")
+cast_shadow = 0
 mesh = SubResource("Mesh_stripe")
 
 [node name="CurbNorth" type="MeshInstance3D" parent="GroundBody"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.21, -8.3)
 material_override = SubResource("Mat_curb")
+cast_shadow = 0
 mesh = SubResource("Mesh_curb_h")
 
 [node name="CurbSouth" type="MeshInstance3D" parent="GroundBody"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.21, 8.3)
 material_override = SubResource("Mat_curb")
+cast_shadow = 0
 mesh = SubResource("Mesh_curb_h")
 
 [node name="CurbWest" type="MeshInstance3D" parent="GroundBody"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.3, 0.21, 0)
 material_override = SubResource("Mat_curb")
+cast_shadow = 0
 mesh = SubResource("Mesh_curb_v")
 
 [node name="CurbEast" type="MeshInstance3D" parent="GroundBody"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10.3, 0.21, 0)
 material_override = SubResource("Mat_curb")
+cast_shadow = 0
 mesh = SubResource("Mesh_curb_v")
 
 [node name="CourtyardProps" type="Node3D" parent="."]
@@ -203,16 +214,19 @@ shape = SubResource("Shape_car")
 [node name="OuterDriftNorth" type="MeshInstance3D" parent="CourtyardProps"]
 transform = Transform3D(2.6, 0, 0, 0, 0.85, 0, 0, 0, 1.1, 5.5, 0.25, -10.2)
 material_override = SubResource("Mat_snow_decor")
+cast_shadow = 0
 mesh = SubResource("Mesh_outer_drift")
 
 [node name="OuterDriftEast" type="MeshInstance3D" parent="CourtyardProps"]
 transform = Transform3D(1.1, 0, 0, 0, 0.9, 0, 0, 0, 2.4, 12.1, 0.28, -1.2)
 material_override = SubResource("Mat_snow_decor")
+cast_shadow = 0
 mesh = SubResource("Mesh_outer_drift")
 
 [node name="OuterDriftWest" type="MeshInstance3D" parent="CourtyardProps"]
 transform = Transform3D(1.05, 0, 0, 0, 0.8, 0, 0, 0, 2.1, -12.1, 0.24, 1.4)
 material_override = SubResource("Mat_snow_decor")
+cast_shadow = 0
 mesh = SubResource("Mesh_outer_drift")
 
 [node name="SnowBlanketRenderer" type="Node3D" parent="."]

@@ -1,6 +1,6 @@
 class_name UnloadStation
 extends Node3D
-## Unlockable cozy brick snow-melting stove station: clickable in medium radius to unlock, zone-only unloading, lightweight procedural ember/chimney visuals.
+## Unlockable cozy brick snow-melting stove station: clickable in medium radius to unlock, zone-only unloading, cached state visuals.
 
 signal station_unlocked(station: UnloadStation, cost: int)
 
@@ -35,9 +35,18 @@ var _anim_time: float = 0.0
 var _unlock_pop_timer: float = 0.0
 var _deny_shake_timer: float = 0.0
 
+# Visual state cache to prevent per-tick Label3D rebuilds & string allocations
+var _visual_cache_valid: bool = false
+var _cached_unlocked: bool = false
+var _cached_in_range: bool = false
+var _cached_unloading: bool = false
+var _cached_can_afford: bool = false
+var _cached_cost: int = -1
+
 
 func _ready() -> void:
 	_build_visuals()
+	_visual_cache_valid = false
 	_apply_state_visuals(0)
 
 
@@ -73,6 +82,8 @@ func setup(
 	is_player_unloading = false
 	_unlock_pop_timer = 0.0
 	_deny_shake_timer = 0.0
+	_visual_cache_valid = false
+	_update_ring_scale()
 	_apply_state_visuals(0)
 
 
@@ -128,6 +139,8 @@ func try_unlock(player_pos: Vector3, available_coins: int) -> Dictionary:
 
 	is_unlocked = true
 	_unlock_pop_timer = 0.36
+	_visual_cache_valid = false
+	_update_ring_scale()
 	_apply_state_visuals(available_coins - unlock_cost)
 	station_unlocked.emit(self, unlock_cost)
 	if EventBus != null:
@@ -175,9 +188,10 @@ func update_visuals(delta: float, player_pos: Vector3, player_coins: int, unload
 
 	_apply_state_visuals(player_coins)
 
-	if _label_3d != null:
-		var bob: float = sin(_anim_time * 3.8) * 0.08 if (not is_unlocked and is_player_in_interact_range) else 0.0
-		_label_3d.position.y = 2.72 + bob
+	if _label_3d != null and (not is_unlocked and is_player_in_interact_range):
+		_label_3d.position.y = 2.72 + sin(_anim_time * 3.8) * 0.08
+	elif _label_3d != null and not is_equal_approx(_label_3d.position.y, 2.72):
+		_label_3d.position.y = 2.72
 
 	# Warm cozy firebox coal flicker
 	if _embers_mat != null:
@@ -198,6 +212,24 @@ func update_visuals(delta: float, player_pos: Vector3, player_coins: int, unload
 
 
 func _apply_state_visuals(player_coins: int) -> void:
+	var can_afford: bool = player_coins >= unlock_cost
+	if (
+		_visual_cache_valid
+		and _cached_unlocked == is_unlocked
+		and _cached_in_range == is_player_in_interact_range
+		and _cached_unloading == is_player_unloading
+		and _cached_can_afford == can_afford
+		and _cached_cost == unlock_cost
+	):
+		return
+
+	_visual_cache_valid = true
+	_cached_unlocked = is_unlocked
+	_cached_in_range = is_player_in_interact_range
+	_cached_unloading = is_player_unloading
+	_cached_can_afford = can_afford
+	_cached_cost = unlock_cost
+
 	_update_ring_scale()
 	if _locked_cap != null:
 		_locked_cap.visible = not is_unlocked
@@ -218,7 +250,6 @@ func _apply_state_visuals(player_coins: int) -> void:
 			_label_3d.text = "ПЕЧЬ-ПЛАВИЛКА" if not is_player_unloading else "ТОПИМ СНЕГ..."
 			_label_3d.modulate = Color(1.0, 0.88, 0.68, 0.92) if not is_player_unloading else Color(1.0, 0.74, 0.36, 1.0)
 	else:
-		var can_afford: bool = player_coins >= unlock_cost
 		if _zone_ring != null:
 			_zone_ring.visible = is_player_in_interact_range
 		if _ring_mat != null:
@@ -305,8 +336,8 @@ func _build_visuals() -> void:
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.90
 	torus.outer_radius = 1.00
-	torus.rings = 28
-	torus.ring_segments = 8
+	torus.rings = 24
+	torus.ring_segments = 6
 	_zone_ring.mesh = torus
 	_zone_ring.material_override = _ring_mat
 	_zone_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

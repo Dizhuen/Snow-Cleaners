@@ -1,15 +1,15 @@
 class_name SnowBlanketRenderer
 extends Node3D
-## Single-draw-call deformable heightmap snow blanket renderer backed by RGBA8 ImageTexture (GL Compatibility safe).
+## Single-draw-call deformable heightmap snow blanket renderer backed by PackedByteArray + RGBA8 ImageTexture (GL Compatibility safe).
 
 const SHADER_PATH: String = "res://src/snow/snow_blanket.gdshader"
 
 var _grid: SnowGridData = null
 var _mesh_instance: MeshInstance3D = null
 var _image: Image = null
+var _pixel_bytes: PackedByteArray = PackedByteArray()
 var _texture: ImageTexture = null
 var _shader_mat: ShaderMaterial = null
-var _time_sec: float = 0.0
 var _highlight_active: bool = false
 var _sync_count: int = 0
 
@@ -24,14 +24,16 @@ func build(grid_data: SnowGridData) -> void:
 	var h: int = _grid.height
 	var world_sz: Vector2 = _grid.get_world_size()
 
+	_pixel_bytes = PackedByteArray()
+	_pixel_bytes.resize(w * h * 4)
 	_image = Image.create(w, h, false, Image.FORMAT_RGBA8)
 	_write_rect_to_image(Rect2i(0, 0, w, h))
 	_texture = ImageTexture.create_from_image(_image)
 
 	var plane := PlaneMesh.new()
 	plane.size = world_sz
-	plane.subdivide_width = clampi(w - 1, 1, 128)
-	plane.subdivide_depth = clampi(h - 1, 1, 104)
+	plane.subdivide_width = clampi(w / 2, 1, 80)
+	plane.subdivide_depth = clampi(h / 2, 1, 64)
 
 	var shader: Shader = load(SHADER_PATH) as Shader
 	_shader_mat = ShaderMaterial.new()
@@ -42,7 +44,6 @@ func build(grid_data: SnowGridData) -> void:
 	_shader_mat.set_shader_parameter("max_snow_height", _grid.config.max_height)
 	_shader_mat.set_shader_parameter("berm_height", _grid.config.berm_max_height)
 	_shader_mat.set_shader_parameter("highlight_active", 0.0)
-	_shader_mat.set_shader_parameter("time_sec", 0.0)
 	_shader_mat.set_shader_parameter("loose_color", _grid.config.loose_color)
 	_shader_mat.set_shader_parameter("shadow_color", _grid.config.shadow_color)
 	_shader_mat.set_shader_parameter("crust_color", _grid.config.crust_color)
@@ -60,13 +61,6 @@ func build(grid_data: SnowGridData) -> void:
 	_highlight_active = _grid.is_last_five_active()
 	_shader_mat.set_shader_parameter("highlight_active", 1.0 if _highlight_active else 0.0)
 	_sync_count = 1
-
-
-func _process(delta: float) -> void:
-	if _shader_mat == null:
-		return
-	_time_sec += delta
-	_shader_mat.set_shader_parameter("time_sec", _time_sec)
 
 
 func sync_dirty() -> bool:
@@ -100,25 +94,37 @@ func get_texture_size() -> Vector2i:
 
 
 func _write_rect_to_image(rect: Rect2i) -> void:
-	var min_x: int = clampi(rect.position.x, 0, _grid.width - 1)
-	var min_z: int = clampi(rect.position.y, 0, _grid.height - 1)
-	var max_x: int = clampi(rect.position.x + rect.size.x - 1, 0, _grid.width - 1)
-	var max_z: int = clampi(rect.position.y + rect.size.y - 1, 0, _grid.height - 1)
+	var w: int = _grid.width
+	var h_max: int = _grid.height
+	var min_x: int = clampi(rect.position.x, 0, w - 1)
+	var min_z: int = clampi(rect.position.y, 0, h_max - 1)
+	var max_x: int = clampi(rect.position.x + rect.size.x - 1, 0, w - 1)
+	var max_z: int = clampi(rect.position.y + rect.size.y - 1, 0, h_max - 1)
+
+	var types: PackedByteArray = _grid.types
+	var heights: PackedFloat32Array = _grid.heights
+	var berms: PackedFloat32Array = _grid.berms
 
 	for cz in range(min_z, max_z + 1):
-		var row_off: int = cz * _grid.width
+		var row_off: int = cz * w
 		for cx in range(min_x, max_x + 1):
 			var idx: int = row_off + cx
-			var ctype: int = _grid.types[idx]
-			var h: float = _grid.heights[idx]
-			var b: float = clampf(_grid.berms[idx], 0.0, 1.0)
-			var r_val: float = 0.0
-			var g_val: float = 0.0
+			var ctype: int = types[idx]
+			var cell_h: float = heights[idx]
+			var r_byte: int = 0
+			var g_byte: int = 0
 			if ctype == SnowGridData.CELL_LOOSE:
-				r_val = clampf(h / 1.5, 0.0, 1.0)
+				r_byte = int(clampf(cell_h * 170.0, 0.0, 255.0))
 			elif ctype == SnowGridData.CELL_CRUST:
-				g_val = clampf(h, 0.0, 1.0)
-			_image.set_pixel(cx, cz, Color(r_val, g_val, b, 1.0))
+				g_byte = int(clampf(cell_h * 255.0, 0.0, 255.0))
+			var b_byte: int = int(clampf(berms[idx] * 255.0, 0.0, 255.0))
+			var p_off: int = idx * 4
+			_pixel_bytes[p_off] = r_byte
+			_pixel_bytes[p_off + 1] = g_byte
+			_pixel_bytes[p_off + 2] = b_byte
+			_pixel_bytes[p_off + 3] = 255
+
+	_image.set_data(w, h_max, false, Image.FORMAT_RGBA8, _pixel_bytes)
 
 
 func _clear_mesh() -> void:
@@ -126,5 +132,6 @@ func _clear_mesh() -> void:
 		_mesh_instance.queue_free()
 	_mesh_instance = null
 	_image = null
+	_pixel_bytes = PackedByteArray()
 	_texture = null
 	_shader_mat = null

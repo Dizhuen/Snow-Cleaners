@@ -23,6 +23,8 @@ var helpers: Array[HelperWorker] = []
 
 var _coin_remainder: float = 0.0
 var _unload_clump_cooldown: float = 0.0
+var _snow_sync_timer: float = 0.0
+var _last_five_timer: float = 0.0
 var _last_clear_ratio: float = -1.0
 var _last_remaining_cells: int = -1
 var _last_backpack_snow: float = -1.0
@@ -65,6 +67,7 @@ func _ready() -> void:
 	if location_config == null:
 		location_config = LocationConfig.new()
 
+	_disable_static_prop_shadows()
 	_connect_ui_signals()
 	restart_level()
 
@@ -74,6 +77,8 @@ func restart_level() -> void:
 	coins = 0
 	_coin_remainder = 0.0
 	_unload_clump_cooldown = 0.0
+	_snow_sync_timer = 0.0
+	_last_five_timer = 0.0
 	income_multiplier = 1.0
 	speed_multiplier = 1.0
 	_reset_upgrade_levels()
@@ -105,6 +110,8 @@ func restart_level() -> void:
 		player.global_position = location_config.spawn_position
 		player.velocity = Vector3.ZERO
 		player.set_arena_bounds(half_ext)
+		if player.has_method("reset_procedural_pose"):
+			player.reset_procedural_pose()
 		if player.tool_controller != null:
 			player.tool_controller.setup(upgrade_config)
 
@@ -195,11 +202,16 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(st):
 			st.update_visuals(delta, player.global_position, coins, unloading_now and st == active_station)
 
-	# 4. Sync heightmap snow blanket texture & last-5% highlight markers
-	if snow_renderer != null:
+	# 4. Throttled heightmap snow blanket upload (~30 Hz) & last-5% highlight markers (~3 Hz)
+	_snow_sync_timer = maxf(_snow_sync_timer - delta, 0.0)
+	_last_five_timer = maxf(_last_five_timer - delta, 0.0)
+	if snow_renderer != null and _snow_sync_timer <= 0.0:
 		var updated: bool = snow_renderer.sync_dirty()
-		if updated and last_five_highlighter != null:
-			last_five_highlighter.refresh()
+		if updated:
+			_snow_sync_timer = 0.033
+			if last_five_highlighter != null and _last_five_timer <= 0.0:
+				last_five_highlighter.refresh()
+				_last_five_timer = 0.35
 
 	# 5. Check 100% completion
 	if grid.get_remaining_snow_cells() <= 0 and not is_completed:
@@ -548,7 +560,8 @@ func _refresh_coins_and_upgrades_ui() -> void:
 	if coins_label != null:
 		coins_label.text = "Монеты: %s" % NumberFormatter.format_compact(float(coins), 1)
 	if upgrade_panel != null:
-		upgrade_panel.refresh(coins, upgrade_levels)
+		if upgrade_panel.visible:
+			upgrade_panel.refresh(coins, upgrade_levels)
 		if upgrades_button != null:
 			var can_buy: bool = upgrade_panel.has_affordable_upgrade(coins, upgrade_levels)
 			upgrades_button.modulate = Color(1.0, 0.92, 0.45, 1.0) if can_buy else Color.WHITE
@@ -590,3 +603,16 @@ func _sync_hud_if_dirty() -> void:
 		_last_unlocked_stations = unlocked_cnt
 		if stations_label != null:
 			stations_label.text = "Станции: %d/%d" % [unlocked_cnt, stations.size()]
+
+
+func _disable_static_prop_shadows() -> void:
+	var props_root: Node = get_node_or_null("CourtyardProps")
+	if props_root == null:
+		return
+	var stack: Array[Node] = [props_root]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is GeometryInstance3D:
+			(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for child in cur.get_children():
+			stack.append(child)

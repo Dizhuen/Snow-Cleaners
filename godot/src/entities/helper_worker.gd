@@ -240,12 +240,12 @@ func try_acquire_loose_target(delta: float) -> bool:
 	_seek_cooldown -= delta
 	if _seek_cooldown > 0.0:
 		return false
-	_seek_cooldown = SEEK_RETRY_INTERVAL
 	var found: Vector2i = grid.find_nearest_cell_of_type(global_position, SnowGridData.CELL_LOOSE)
 	if found.x >= 0:
 		target_cell = found
 		_seek_cooldown = 0.0
 		return true
+	_seek_cooldown = 1.4
 	return false
 
 

@@ -14,10 +14,12 @@ var is_cleared: bool = false
 var _visual_root: Node3D = null
 var _jiggle_timer: float = 0.0
 var _clump_cooldown: float = 0.0
+var _scale_dirty: bool = true
 
 
 func _ready() -> void:
 	_build_visuals()
+	_apply_scale(1.0, 1.0)
 
 
 func setup(world_pos: Vector3, snow_amount: float = 9.0, reward_coins: int = 15) -> void:
@@ -27,8 +29,10 @@ func setup(world_pos: Vector3, snow_amount: float = 9.0, reward_coins: int = 15)
 	bonus_coins = maxi(reward_coins, 0)
 	is_cleared = false
 	visible = true
+	_jiggle_timer = 0.0
+	_scale_dirty = true
 	if _visual_root != null:
-		_visual_root.scale = Vector3.ONE
+		_apply_scale(1.0, 1.0)
 
 
 func harvest(
@@ -62,6 +66,7 @@ func harvest(
 
 	remaining_snow = maxf(remaining_snow - take, 0.0)
 	_jiggle_timer = 0.22
+	_scale_dirty = true
 	out["collected"] = take
 
 	_clump_cooldown = maxf(_clump_cooldown - delta, 0.0)
@@ -76,6 +81,8 @@ func harvest(
 		remaining_snow = 0.0
 		is_cleared = true
 		visible = false
+		_jiggle_timer = 0.0
+		_scale_dirty = false
 		out["just_cleared"] = true
 		out["bonus_coins"] = bonus_coins
 		if particle_pool != null:
@@ -88,9 +95,8 @@ func harvest(
 func _process(delta: float) -> void:
 	if is_cleared or _visual_root == null:
 		return
-	var ratio: float = clampf(remaining_snow / maxf(max_snow, 1.0), 0.22, 1.0)
-	var size_mult: float = clampf(sqrt(max_snow / 9.0), 0.78, 1.25)
-	var base_s: float = lerpf(0.38, 1.0, ratio) * size_mult
+	if _jiggle_timer <= 0.0 and not _scale_dirty:
+		return
 	var squash_x: float = 1.0
 	var squash_y: float = 1.0
 	if _jiggle_timer > 0.0:
@@ -98,6 +104,17 @@ func _process(delta: float) -> void:
 		var w: float = sin(_jiggle_timer * 38.0) * (_jiggle_timer / 0.22) * 0.16
 		squash_x = 1.0 + w
 		squash_y = 1.0 - w
+	_apply_scale(squash_x, squash_y)
+	if _jiggle_timer <= 0.0:
+		_scale_dirty = false
+
+
+func _apply_scale(squash_x: float, squash_y: float) -> void:
+	if _visual_root == null:
+		return
+	var ratio: float = clampf(remaining_snow / maxf(max_snow, 1.0), 0.22, 1.0)
+	var size_mult: float = clampf(sqrt(max_snow / 9.0), 0.78, 1.25)
+	var base_s: float = lerpf(0.38, 1.0, ratio) * size_mult
 	_visual_root.scale = Vector3(base_s * squash_x, base_s * squash_y, base_s * squash_x)
 
 
@@ -119,13 +136,14 @@ func _build_visuals() -> void:
 	var main_sph := SphereMesh.new()
 	main_sph.radius = 0.92
 	main_sph.height = 1.05
-	main_sph.radial_segments = 14
-	main_sph.rings = 8
+	main_sph.radial_segments = 12
+	main_sph.rings = 6
 
 	var main_m := MeshInstance3D.new()
 	main_m.name = "MainDrift"
 	main_m.mesh = main_sph
 	main_m.material_override = snow_mat
+	main_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	main_m.position = Vector3(0.0, 0.26, 0.0)
 	main_m.scale = Vector3(1.15, 0.72, 1.05)
 	_visual_root.add_child(main_m)
@@ -133,13 +151,14 @@ func _build_visuals() -> void:
 	var side_sph := SphereMesh.new()
 	side_sph.radius = 0.56
 	side_sph.height = 0.68
-	side_sph.radial_segments = 12
-	side_sph.rings = 6
+	side_sph.radial_segments = 10
+	side_sph.rings = 5
 
 	var side_a := MeshInstance3D.new()
 	side_a.name = "SideDriftA"
 	side_a.mesh = side_sph
 	side_a.material_override = frost_mat
+	side_a.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	side_a.position = Vector3(0.55, 0.18, 0.28)
 	side_a.scale = Vector3(1.1, 0.7, 1.0)
 	_visual_root.add_child(side_a)
@@ -148,6 +167,7 @@ func _build_visuals() -> void:
 	side_b.name = "SideDriftB"
 	side_b.mesh = side_sph
 	side_b.material_override = snow_mat
+	side_b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	side_b.position = Vector3(-0.48, 0.20, -0.32)
 	side_b.scale = Vector3(1.0, 0.75, 1.1)
 	_visual_root.add_child(side_b)

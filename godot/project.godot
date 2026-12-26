@@ -14,6 +14,7 @@ config/name="Snow Cleaners"
 config/description="Cozy 2.5D top-down snow-clearing incremental game for Android (Godot 4.8-stable + Blender 5.3.1)."
 config/version="0.3.0"
 run/main_scene="res://src/scenes/courtyard_level.tscn"
+run/max_fps=60
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
 
@@ -81,6 +82,7 @@ pause={
 
 [physics]
 
+common/physics_ticks_per_second=60
 3d/physics_engine="Jolt Physics"
 
 [rendering]
@@ -88,3 +90,8 @@ pause={
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
+scaling_3d/scale=0.75
+lights_and_shadows/directional_shadow/size=1024
+lights_and_shadows/directional_shadow/size.mobile=1024
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
+anti_aliasing/quality/msaa_3d=0

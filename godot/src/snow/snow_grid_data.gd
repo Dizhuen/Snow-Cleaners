@@ -566,27 +566,35 @@ func find_nearest_cell_of_type(world_pos: Vector3, cell_type: int) -> Vector2i:
 		var min_z: int = maxi(cz0 - r, 0)
 		var max_z: int = mini(cz0 + r, height - 1)
 
-		# Top & bottom edges of ring r
-		for edge_z in [cz0 - r, cz0 + r]:
+		# Top & bottom edges of ring r (zero temporary Array allocations)
+		for side_z in range(2):
+			var edge_z: int = (cz0 - r) if side_z == 0 else (cz0 + r)
 			if edge_z < 0 or edge_z >= height:
 				continue
 			var row_off: int = edge_z * width
+			var dz: int = edge_z - cz0
+			var dz_sq: int = dz * dz
 			for cx in range(min_x, max_x + 1):
 				if types[row_off + cx] != cell_type:
 					continue
-				var dsq: float = float((cx - cx0) * (cx - cx0) + (edge_z - cz0) * (edge_z - cz0))
+				var dx: int = cx - cx0
+				var dsq: float = float(dx * dx + dz_sq)
 				if dsq < best_dist_sq:
 					best_dist_sq = dsq
 					best_cell = Vector2i(cx, edge_z)
 
 		# Left & right edges of ring r (excluding corners already checked)
-		for edge_x in [cx0 - r, cx0 + r]:
+		for side_x in range(2):
+			var edge_x: int = (cx0 - r) if side_x == 0 else (cx0 + r)
 			if edge_x < 0 or edge_x >= width:
 				continue
+			var dx: int = edge_x - cx0
+			var dx_sq: int = dx * dx
 			for cz in range(min_z + 1, max_z):
 				if types[cz * width + edge_x] != cell_type:
 					continue
-				var dsq: float = float((edge_x - cx0) * (edge_x - cx0) + (cz - cz0) * (cz - cz0))
+				var dz: int = cz - cz0
+				var dsq: float = float(dx_sq + dz * dz)
 				if dsq < best_dist_sq:
 					best_dist_sq = dsq
 					best_cell = Vector2i(edge_x, cz)

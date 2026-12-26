@@ -15,6 +15,7 @@ var _active: bool = false
 var _touch_index: int = -1
 var _base_pos: Vector2 = Vector2.ZERO
 var _knob_offset: Vector2 = Vector2.ZERO
+var _last_drawn_knob: Vector2 = Vector2.ZERO
 var _current_dir: Vector2 = Vector2.ZERO
 
 
@@ -35,6 +36,7 @@ func reset_joystick() -> void:
 	_active = false
 	_touch_index = -1
 	_knob_offset = Vector2.ZERO
+	_last_drawn_knob = Vector2.ZERO
 	if _current_dir != Vector2.ZERO:
 		_current_dir = Vector2.ZERO
 		direction_changed.emit(Vector2.ZERO)
@@ -84,6 +86,7 @@ func _start_drag(index: int, local_pos: Vector2) -> void:
 	_touch_index = index
 	_base_pos = local_pos
 	_knob_offset = Vector2.ZERO
+	_last_drawn_knob = Vector2.ZERO
 	_current_dir = Vector2.ZERO
 	direction_changed.emit(Vector2.ZERO)
 	queue_redraw()
@@ -105,7 +108,9 @@ func _update_drag(local_pos: Vector2) -> void:
 	if not next_dir.is_equal_approx(_current_dir):
 		_current_dir = next_dir
 		direction_changed.emit(_current_dir)
-	queue_redraw()
+	if _knob_offset.distance_squared_to(_last_drawn_knob) >= 1.5:
+		_last_drawn_knob = _knob_offset
+		queue_redraw()
 
 
 func _draw() -> void:
