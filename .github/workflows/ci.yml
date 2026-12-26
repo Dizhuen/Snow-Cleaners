@@ -127,17 +127,23 @@ jobs:
           chmod +x tools/setup_godot.sh
           INSTALL_TEMPLATES=1 ./tools/setup_godot.sh
 
-      - name: Configure Android SDK & release signing keystore
+      - name: Configure Android SDK & fixed release signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD}" ] || [ -z "${ANDROID_KEY_ALIAS}" ]; then
+            echo "::error::Missing fixed Android signing secrets (ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS)."
+            exit 1
+          fi
           mkdir -p ~/.config/godot /tmp/android-signing
           SDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           JDK_PATH="${JAVA_HOME}"
-          keytool -genkeypair -v \
-            -keystore /tmp/android-signing/release.keystore \
-            -alias snowcleaners \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass snowcleaners123 -keypass snowcleaners123 \
-            -dname "CN=Snow Cleaners, OU=Dev, O=Dizhuen, L=Chisinau, S=MD, C=MD"
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 -d > /tmp/android-signing/release.keystore
+          chmod 600 /tmp/android-signing/release.keystore
           cat > ~/.config/godot/editor_settings-4.8.tres << EOF
           [gd_resource type="EditorSettings" format=3]
 
@@ -145,9 +151,28 @@ jobs:
           export/android/android_sdk_path = "${SDK_PATH}"
           export/android/java_sdk_path = "${JDK_PATH}"
           export/android/debug_keystore = "/tmp/android-signing/release.keystore"
-          export/android/debug_keystore_user = "snowcleaners"
-          export/android/debug_keystore_pass = "snowcleaners123"
+          export/android/debug_keystore_user = "${ANDROID_KEY_ALIAS}"
+          export/android/debug_keystore_pass = "${ANDROID_KEYSTORE_PASSWORD}"
           EOF
+
+      - name: Stamp monotonic Android versionCode & versionName
+        run: |
+          python3 - << 'PYEOF'
+          import os, re
+          run_num = int(os.environ.get("GITHUB_RUN_NUMBER", "1"))
+          with open("godot/project.godot", "r", encoding="utf-8") as f:
+              proj = f.read()
+          m = re.search(r'config/version="([^"]+)"', proj)
+          base_ver = m.group(1) if m else "0.2.0"
+          ver_name = f"{base_ver}-rev{run_num}"
+          with open("godot/export_presets.cfg", "r", encoding="utf-8") as f:
+              cfg = f.read()
+          cfg = re.sub(r'version/code=\d+', f'version/code={run_num}', cfg)
+          cfg = re.sub(r'version/name="[^"]*"', f'version/name="{ver_name}"', cfg)
+          with open("godot/export_presets.cfg", "w", encoding="utf-8") as f:
+              f.write(cfg)
+          print(f"Stamped Android versionCode={run_num}, versionName={ver_name}")
+          PYEOF
 
       - name: Import project resources
         run: |
@@ -156,8 +181,8 @@ jobs:
       - name: Export Android APK (arm64-v8a release)
         env:
           GODOT_ANDROID_KEYSTORE_RELEASE_PATH: "/tmp/android-signing/release.keystore"
-          GODOT_ANDROID_KEYSTORE_RELEASE_USER: "snowcleaners"
-          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: "snowcleaners123"
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEY_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           mkdir -p build/android
           SHORT_SHA="${GITHUB_SHA::7}"
@@ -166,7 +191,7 @@ jobs:
           test -s "build/android/${APK_NAME}"
           APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner | sort -V | tail -n 1)
           if [ -n "${APKSIGNER}" ]; then
-            "${APKSIGNER}" verify --verbose "build/android/${APK_NAME}"
+            "${APKSIGNER}" verify --verbose --print-certs "build/android/${APK_NAME}"
           fi
           ls -lh build/android/
           echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
@@ -214,5 +239,5 @@ jobs:
           COMMIT_MSG=$(git log -1 --pretty=%s)
           gh release create "${TAG}" "build/android/${APK_NAME}" \
             --title "Snow Cleaners ${TAG}" \
-            --notes "Automated Android APK build (arm64-v8a, GL Compatibility, Sensor Landscape) for commit \`${SHORT_SHA}\`: ${COMMIT_MSG}" \
+            --notes "Automated Android APK build (arm64-v8a, GL Compatibility, Sensor Landscape, fixed release signing key, versionCode=${GITHUB_RUN_NUMBER}) for commit \`${SHORT_SHA}\`: ${COMMIT_MSG}" \
             --target "${GITHUB_SHA}"
