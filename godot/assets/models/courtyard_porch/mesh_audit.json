@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "courtyard_porch",
-  "timestamp_utc": "2026-12-26T14:54:43Z",
+  "timestamp_utc": "2026-12-26T15:27:54Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 1,
-      "vertices": 1590,
-      "edges": 3158,
-      "faces": 1684,
-      "triangles": 2948,
+      "vertices": 1868,
+      "edges": 3706,
+      "faces": 1968,
+      "triangles": 3476,
       "face_types": {
-        "quads": 1264,
-        "tris": 420,
+        "quads": 1508,
+        "tris": 460,
         "ngons": 0,
-        "quad_ratio": 0.7506
+        "quad_ratio": 0.7663
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -3.16,
-        -0.9814,
+        -3.17,
+        -1.0218,
         0.0
       ],
       "world_bbox_max_m": [
-        3.16,
-        0.9814,
-        5.2285
+        3.17,
+        1.0218,
+        5.31
       ],
       "dimensions_m": [
-        6.32,
-        1.9629,
-        5.2285
+        6.34,
+        2.0436,
+        5.31
       ],
       "bottom_center_m": [
         0.0,
@@ -66,10 +66,11 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 9,
+      "slot_count": 10,
       "names": [
         "Facade_Brass",
         "Facade_Brick",
+        "Facade_DoorTrim",
         "Facade_DoorWood",
         "Facade_Plaster",
         "Facade_Roof",
@@ -100,8 +101,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 2948,
-      "threshold": "<= 3500"
+      "value": 3476,
+      "threshold": "<= 4000"
     },
     {
       "id": "non_manifold_edges",

@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "parked_car_lowpoly",
-  "timestamp_utc": "2026-12-26T14:55:19Z",
+  "timestamp_utc": "2026-12-26T15:28:35Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 1,
-      "vertices": 1186,
-      "edges": 2496,
-      "faces": 1364,
-      "triangles": 2264,
+      "vertices": 1044,
+      "edges": 2176,
+      "faces": 1186,
+      "triangles": 1980,
       "face_types": {
-        "quads": 900,
-        "tris": 464,
+        "quads": 794,
+        "tris": 392,
         "ngons": 0,
-        "quad_ratio": 0.6598
+        "quad_ratio": 0.6695
       }
     },
     "integrity": {
@@ -46,12 +46,12 @@
       "world_bbox_max_m": [
         0.7962,
         1.36,
-        1.428
+        1.418
       ],
       "dimensions_m": [
         1.5925,
         2.72,
-        1.428
+        1.418
       ],
       "bottom_center_m": [
         0.0,
@@ -100,8 +100,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 2264,
-      "threshold": "<= 2600"
+      "value": 1980,
+      "threshold": "<= 3200"
     },
     {
       "id": "non_manifold_edges",

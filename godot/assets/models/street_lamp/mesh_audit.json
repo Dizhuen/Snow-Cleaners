@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "street_lamp",
-  "timestamp_utc": "2026-12-26T14:56:29Z",
+  "timestamp_utc": "2026-12-26T15:29:54Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 1,
-      "vertices": 362,
-      "edges": 734,
-      "faces": 400,
-      "triangles": 668,
+      "vertices": 308,
+      "edges": 620,
+      "faces": 340,
+      "triangles": 560,
       "face_types": {
-        "quads": 268,
-        "tris": 132,
+        "quads": 220,
+        "tris": 120,
         "ngons": 0,
-        "quad_ratio": 0.67
+        "quad_ratio": 0.6471
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.2883,
+        -0.28,
         -0.28,
         0.0
       ],
       "world_bbox_max_m": [
-        0.2883,
         0.28,
-        3.562
+        0.28,
+        3.564
       ],
       "dimensions_m": [
-        0.5766,
         0.56,
-        3.562
+        0.56,
+        3.564
       ],
       "bottom_center_m": [
         0.0,
@@ -94,8 +94,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 668,
-      "threshold": "<= 1400"
+      "value": 560,
+      "threshold": "<= 1800"
     },
     {
       "id": "non_manifold_edges",

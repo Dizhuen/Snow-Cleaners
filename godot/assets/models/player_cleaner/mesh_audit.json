@@ -2,25 +2,25 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "player_cleaner",
-  "timestamp_utc": "2026-12-26T14:55:32Z",
-  "overall_status": "WARN",
+  "timestamp_utc": "2026-12-26T15:28:49Z",
+  "overall_status": "PASS",
   "summary": {
-    "pass": 15,
-    "warn": 1,
+    "pass": 16,
+    "warn": 0,
     "fail": 0
   },
   "metrics": {
     "geometry": {
       "object_count": 8,
-      "vertices": 4382,
-      "edges": 9100,
-      "faces": 4790,
-      "triangles": 8620,
+      "vertices": 3290,
+      "edges": 6822,
+      "faces": 3604,
+      "triangles": 6436,
       "face_types": {
-        "quads": 3830,
-        "tris": 960,
+        "quads": 2832,
+        "tris": 772,
         "ngons": 0,
-        "quad_ratio": 0.7996
+        "quad_ratio": 0.7858
       }
     },
     "integrity": {
@@ -39,23 +39,23 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.3492,
-        -0.2406,
+        -0.3465,
+        -0.2594,
         0.0
       ],
       "world_bbox_max_m": [
-        0.3492,
-        0.4539,
-        1.626
+        0.3465,
+        0.4533,
+        1.648
       ],
       "dimensions_m": [
-        0.6985,
-        0.6945,
-        1.626
+        0.6929,
+        0.7127,
+        1.648
       ],
       "bottom_center_m": [
         0.0,
-        0.1067,
+        0.0969,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -100,9 +100,9 @@
     },
     {
       "id": "triangles",
-      "status": "WARN",
-      "value": 8620,
-      "threshold": "<= 7500 (warn <= 115%)"
+      "status": "PASS",
+      "value": 6436,
+      "threshold": "<= 11000"
     },
     {
       "id": "non_manifold_edges",

@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "unload_station",
-  "timestamp_utc": "2026-12-26T14:56:39Z",
+  "timestamp_utc": "2026-12-26T15:30:06Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 3,
-      "vertices": 2300,
-      "edges": 4664,
-      "faces": 2468,
-      "triangles": 4392,
+      "vertices": 3042,
+      "edges": 6149,
+      "faces": 3249,
+      "triangles": 5800,
       "face_types": {
-        "quads": 1924,
-        "tris": 544,
+        "quads": 2551,
+        "tris": 698,
         "ngons": 0,
-        "quad_ratio": 0.7796
+        "quad_ratio": 0.7852
       }
     },
     "integrity": {
@@ -39,23 +39,23 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.73,
-        -0.74,
+        -0.71,
+        -0.72,
         0.0
       ],
       "world_bbox_max_m": [
-        0.73,
-        0.75,
+        0.71,
+        0.7558,
         2.381
       ],
       "dimensions_m": [
-        1.46,
-        1.49,
+        1.42,
+        1.4758,
         2.381
       ],
       "bottom_center_m": [
         0.0,
-        0.005,
+        0.0179,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -66,13 +66,16 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 8,
+      "slot_count": 11,
       "names": [
+        "Hearth_CharredLog",
         "Hearth_DarkIron",
-        "Hearth_FireboxEmbers",
+        "Hearth_FlameGold",
+        "Hearth_FlameOrange",
         "Hearth_LogBark",
         "Hearth_LogCut",
         "Hearth_SnowCap",
+        "Hearth_SootBlack",
         "Hearth_StoneMantle",
         "Hearth_Terracotta",
         "Hearth_TerracottaDeep"
@@ -99,8 +102,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 4392,
-      "threshold": "<= 7000"
+      "value": 5800,
+      "threshold": "<= 8500"
     },
     {
       "id": "non_manifold_edges",

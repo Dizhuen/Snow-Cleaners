@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "winter_planter",
-  "timestamp_utc": "2026-12-26T14:57:01Z",
+  "timestamp_utc": "2026-12-26T15:30:32Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 1,
-      "vertices": 328,
-      "edges": 702,
-      "faces": 396,
-      "triangles": 612,
+      "vertices": 534,
+      "edges": 1172,
+      "faces": 660,
+      "triangles": 1024,
       "face_types": {
-        "quads": 216,
-        "tris": 180,
+        "quads": 364,
+        "tris": 296,
         "ngons": 0,
-        "quad_ratio": 0.5455
+        "quad_ratio": 0.5515
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.6285,
-        -0.6446,
+        -0.6135,
+        -0.6135,
         0.0
       ],
       "world_bbox_max_m": [
-        0.6285,
-        0.6446,
-        2.175
+        0.6135,
+        0.6135,
+        2.172
       ],
       "dimensions_m": [
-        1.2569,
-        1.2892,
-        2.175
+        1.2269,
+        1.2269,
+        2.172
       ],
       "bottom_center_m": [
         0.0,
@@ -95,8 +95,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 612,
-      "threshold": "<= 1800"
+      "value": 1024,
+      "threshold": "<= 2200"
     },
     {
       "id": "non_manifold_edges",

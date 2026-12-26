@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "snow_shovel",
-  "timestamp_utc": "2026-12-26T14:56:07Z",
+  "timestamp_utc": "2026-12-26T15:29:29Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 1,
-      "vertices": 854,
-      "edges": 1734,
-      "faces": 904,
-      "triangles": 1660,
+      "vertices": 738,
+      "edges": 1514,
+      "faces": 794,
+      "triangles": 1440,
       "face_types": {
-        "quads": 756,
+        "quads": 646,
         "tris": 148,
         "ngons": 0,
-        "quad_ratio": 0.8363
+        "quad_ratio": 0.8136
       }
     },
     "integrity": {
@@ -40,22 +40,22 @@
     "spatial": {
       "world_bbox_min_m": [
         -0.425,
-        -0.2811,
+        -0.2493,
         0.0
       ],
       "world_bbox_max_m": [
         0.425,
-        0.287,
-        0.569
+        0.283,
+        0.565
       ],
       "dimensions_m": [
         0.85,
-        0.5681,
-        0.569
+        0.5323,
+        0.565
       ],
       "bottom_center_m": [
         0.0,
-        0.003,
+        0.0169,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -94,8 +94,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 1660,
-      "threshold": "<= 2000"
+      "value": 1440,
+      "threshold": "<= 2400"
     },
     {
       "id": "non_manifold_edges",

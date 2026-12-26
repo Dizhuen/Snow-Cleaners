@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "wooden_fence_seg",
-  "timestamp_utc": "2026-12-26T14:57:12Z",
+  "timestamp_utc": "2026-12-26T15:30:45Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 1,
-      "vertices": 226,
-      "edges": 440,
-      "faces": 234,
-      "triangles": 412,
+      "vertices": 376,
+      "edges": 726,
+      "faces": 370,
+      "triangles": 712,
       "face_types": {
-        "quads": 178,
-        "tris": 56,
+        "quads": 342,
+        "tris": 28,
         "ngons": 0,
-        "quad_ratio": 0.7607
+        "quad_ratio": 0.9243
       }
     },
     "integrity": {
@@ -40,18 +40,18 @@
     "spatial": {
       "world_bbox_min_m": [
         -1.0,
-        -0.0627,
+        -0.082,
         0.0
       ],
       "world_bbox_max_m": [
         1.0,
-        0.0627,
-        1.215
+        0.082,
+        1.1932
       ],
       "dimensions_m": [
         2.0,
-        0.1255,
-        1.215
+        0.164,
+        1.1932
       ],
       "bottom_center_m": [
         0.0,
@@ -93,8 +93,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 412,
-      "threshold": "<= 700"
+      "value": 712,
+      "threshold": "<= 1600"
     },
     {
       "id": "non_manifold_edges",

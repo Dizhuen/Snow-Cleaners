@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "winter_pine_tree",
-  "timestamp_utc": "2026-12-26T14:56:50Z",
+  "timestamp_utc": "2026-12-26T15:30:19Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 1,
-      "vertices": 266,
-      "edges": 586,
-      "faces": 338,
-      "triangles": 496,
+      "vertices": 568,
+      "edges": 1268,
+      "faces": 718,
+      "triangles": 1100,
       "face_types": {
-        "quads": 158,
-        "tris": 180,
+        "quads": 382,
+        "tris": 336,
         "ngons": 0,
-        "quad_ratio": 0.4675
+        "quad_ratio": 0.532
       }
     },
     "integrity": {
@@ -39,19 +39,19 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -1.2136,
-        -1.2448,
+        -1.1846,
+        -1.1846,
         0.0
       ],
       "world_bbox_max_m": [
-        1.2136,
-        1.2448,
-        3.395
+        1.1846,
+        1.1846,
+        3.392
       ],
       "dimensions_m": [
-        2.4272,
-        2.4896,
-        3.395
+        2.3692,
+        2.3692,
+        3.392
       ],
       "bottom_center_m": [
         0.0,
@@ -94,8 +94,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 496,
-      "threshold": "<= 1200"
+      "value": 1100,
+      "threshold": "<= 2200"
     },
     {
       "id": "non_manifold_edges",

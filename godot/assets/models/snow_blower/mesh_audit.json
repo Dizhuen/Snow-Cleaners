@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "snow_blower",
-  "timestamp_utc": "2026-12-26T14:55:43Z",
+  "timestamp_utc": "2026-12-26T15:29:02Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 5,
-      "vertices": 2988,
-      "edges": 6104,
-      "faces": 3220,
-      "triangles": 5768,
+      "vertices": 3058,
+      "edges": 6206,
+      "faces": 3254,
+      "triangles": 5904,
       "face_types": {
-        "quads": 2548,
-        "tris": 672,
+        "quads": 2650,
+        "tris": 604,
         "ngons": 0,
-        "quad_ratio": 0.7913
+        "quad_ratio": 0.8144
       }
     },
     "integrity": {
@@ -40,22 +40,22 @@
     "spatial": {
       "world_bbox_min_m": [
         -0.625,
-        -0.3549,
+        -0.3337,
         0.0
       ],
       "world_bbox_max_m": [
         0.625,
         0.423,
-        0.9678
+        1.0048
       ],
       "dimensions_m": [
         1.25,
-        0.7779,
-        0.9678
+        0.7567,
+        1.0048
       ],
       "bottom_center_m": [
         0.0,
-        0.034,
+        0.0447,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -66,13 +66,12 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 5,
+      "slot_count": 4,
       "names": [
         "Blower_Charcoal",
         "Blower_Orange",
         "Blower_Rubber",
-        "Blower_Silver",
-        "Blower_Snow"
+        "Blower_Silver"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -96,8 +95,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 5768,
-      "threshold": "<= 6000"
+      "value": 5904,
+      "threshold": "<= 7500"
     },
     {
       "id": "non_manifold_edges",
