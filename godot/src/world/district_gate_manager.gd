@@ -69,7 +69,7 @@ func sync_with_progression() -> void:
 		var rec: Dictionary = _gates[gid] as Dictionary
 		var d_from: StringName = rec["from"] as StringName
 		var d_to: StringName = rec["to"] as StringName
-		var should_open: bool = _progression.is_unlocked(d_from) and _progression.is_unlocked(d_to)
+		var should_open: bool = _progression.is_district_unlocked(d_from) and _progression.is_district_unlocked(d_to)
 		if should_open and not bool(rec["open"]):
 			_open_gate(gid, false)
 
@@ -81,7 +81,7 @@ func on_district_unlocked(district_id: StringName) -> void:
 		var rec: Dictionary = _gates[gid] as Dictionary
 		var d_from: StringName = rec["from"] as StringName
 		var d_to: StringName = rec["to"] as StringName
-		if (d_from == district_id or d_to == district_id) and _progression.is_unlocked(d_from) and _progression.is_unlocked(d_to):
+		if (d_from == district_id or d_to == district_id) and _progression.is_district_unlocked(d_from) and _progression.is_district_unlocked(d_to):
 			if not bool(rec["open"]):
 				_open_gate(gid, true)
 
