@@ -263,7 +263,21 @@ def make_swept_tube(
     if isinstance(radii, (int, float)):
         r_list = [float(radii)] * n
     else:
-        r_list = [float(r) for r in radii]
+        raw_r = [float(r) for r in radii]
+        if len(raw_r) == 0:
+            raise ValueError("make_swept_tube requires at least one radius")
+        elif len(raw_r) == 1:
+            r_list = raw_r * n
+        elif len(raw_r) == n:
+            r_list = raw_r
+        else:
+            m = len(raw_r) - 1
+            r_list = []
+            for i in range(n):
+                u = (i / (n - 1)) * m
+                j = min(int(u), m - 1)
+                frac = u - j
+                r_list.append(raw_r[j] * (1.0 - frac) + raw_r[j + 1] * frac)
     bm = bmesh.new()
     rings: list[list[bmesh.types.BMVert]] = []
 
