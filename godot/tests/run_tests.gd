@@ -23,6 +23,7 @@ func _run() -> void:
 	TestM1VerticalSlice.run_all(t, self)
 	TestM2GlbAssets.run_all(t, self)
 	TestOpenWorldM0M1.run_all(t, self)
+	TestOpenWorldM1Sparse.run_all(t, self)
 
 	# Verify main scene loads and instantiates cleanly
 	var main_packed: PackedScene = load("res://src/scenes/courtyard_level.tscn")
