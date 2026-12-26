@@ -21,7 +21,7 @@ func _run() -> void:
 	TestToolsAndEconomy.run_all(t, self)
 	TestHelperAndStations.run_all(t, self)
 
-	# Verify full 224x224 m main scene: lazy chunk streaming, 10 district stations, camera rotation, & x-ray occluders
+	# Verify full 224x224 m main scene: lazy chunk streaming, 10 district stations, FreeOrbitCamera, & building-only LOS occluders
 	var main_packed: PackedScene = load("res://src/scenes/main.tscn")
 	t.assert_ne(main_packed, null, "main.tscn loads as base scene")
 	if main_packed != null:
@@ -39,22 +39,26 @@ func _run() -> void:
 			t.assert_approx(sgrid.get_world_size().y, 224.0, 0.1, "Full open world snow grid spans 224m Z")
 		if srend != null:
 			t.assert_eq(srend.get_chunk_count(), 196, "224x224m world splits into 14x14 = 196 chunks")
-			t.assert_true(srend.get_materialized_chunk_count() < 60, "Lazy streaming builds only nearby chunks at startup")
+			t.assert_true(srend.get_materialized_chunk_count() <= 24, "Lazy streaming builds only tight local chunks at startup")
 		var stations_arr: Array = inst.get("_stations")
 		t.assert_eq(stations_arr.size(), 10, "All 10 districts have an UnloadStation stove")
-		var occluders_arr: Array = inst.get("_occluder_materials")
-		t.assert_true(occluders_arr.size() > 0, "WinterWorld occluder materials upgraded to see-through cutout shader")
+		var buildings_arr: Array = inst.get("_building_occluders")
+		t.assert_true(buildings_arr.size() > 10, "Tall buildings registered for exact LOS transparency fade")
 
 		var p_node: PlayerController = inst.get("player") as PlayerController
 		t.assert_ne(p_node, null, "main.tscn has PlayerController")
 		if p_node != null:
+			t.assert_ne(p_node.orbit_camera, null, "Player initializes FreeOrbitCamera")
 			var start_x: float = p_node.global_position.x
 			p_node.set_joystick_direction(Vector2(1.0, 0.0))
 			p_node._physics_process(0.1)
 			t.assert_true(p_node.global_position.x > start_x, "Player moves when TouchJoystick emits direction")
-			p_node.snap_camera_yaw(PI * 0.5)
+			var start_dist: float = p_node.orbit_camera.get_distance()
+			p_node.orbit_camera.add_orbit(0.8, -10.0)
+			p_node.orbit_camera.add_zoom(-6.0)
 			p_node._physics_process(0.25)
-			t.assert_true(absf(p_node.get_camera_yaw()) > 0.1, "Camera yaw rotates smoothly")
+			t.assert_true(absf(p_node.orbit_camera.get_yaw()) > 0.1, "FreeOrbitCamera orbits yaw smoothly")
+			t.assert_true(p_node.orbit_camera.get_distance() < start_dist - 0.5, "FreeOrbitCamera zooms smoothly")
 			p_node.set_joystick_direction(Vector2.ZERO)
 		inst.queue_free()
 

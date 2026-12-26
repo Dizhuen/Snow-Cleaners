@@ -1,17 +1,12 @@
 class_name TouchControls
 extends Control
-## Right-hand Android landscape action controls: camera rotation buttons, auto-work toggle, and tool switch.
+## Right-hand Android landscape action controls: auto-work toggle and tool switch (camera is free-orbit touch).
 
 signal tool_switched(tool_id: int)
 signal auto_work_toggled(enabled: bool)
-signal camera_rotate_requested(delta_rad: float)
-
-const CAM_SNAP_STEP_RAD: float = PI * 0.25 # 45 degrees per tap
 
 var _tool_btn: Button = null
 var _auto_btn: Button = null
-var _cam_left_btn: Button = null
-var _cam_right_btn: Button = null
 
 var _auto_enabled: bool = true
 var _blower_unlocked: bool = false
@@ -26,7 +21,7 @@ func _ready() -> void:
 func _build_buttons() -> void:
 	var vbox := VBoxContainer.new()
 	vbox.name = "ActionStack"
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 12)
 	vbox.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	vbox.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	vbox.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -34,26 +29,11 @@ func _build_buttons() -> void:
 	vbox.offset_bottom = -24.0
 	add_child(vbox)
 
-	var cam_hbox := HBoxContainer.new()
-	cam_hbox.name = "CameraRotateRow"
-	cam_hbox.add_theme_constant_override("separation", 8)
-	vbox.add_child(cam_hbox)
-
-	_cam_left_btn = _make_action_button("⟲", Vector2(74.0, 52.0))
-	_cam_left_btn.add_theme_font_size_override("font_size", 24)
-	_cam_left_btn.pressed.connect(_on_cam_left_pressed)
-	cam_hbox.add_child(_cam_left_btn)
-
-	_cam_right_btn = _make_action_button("⟳", Vector2(74.0, 52.0))
-	_cam_right_btn.add_theme_font_size_override("font_size", 24)
-	_cam_right_btn.pressed.connect(_on_cam_right_pressed)
-	cam_hbox.add_child(_cam_right_btn)
-
-	_auto_btn = _make_action_button("Авто: ВКЛ", Vector2(156.0, 58.0))
+	_auto_btn = _make_action_button("Авто: ВКЛ", Vector2(156.0, 60.0))
 	_auto_btn.pressed.connect(_on_auto_pressed)
 	vbox.add_child(_auto_btn)
 
-	_tool_btn = _make_action_button("Лопата", Vector2(156.0, 58.0))
+	_tool_btn = _make_action_button("Лопата", Vector2(156.0, 60.0))
 	_tool_btn.pressed.connect(_on_tool_pressed)
 	vbox.add_child(_tool_btn)
 
@@ -82,14 +62,6 @@ func update_tool_state(active_tool: int, blower_unlocked: bool, auto_select: boo
 			_tool_btn.text = "Снегоуб." + mode_tag
 		else:
 			_tool_btn.text = "Лопата" + mode_tag
-
-
-func _on_cam_left_pressed() -> void:
-	camera_rotate_requested.emit(-CAM_SNAP_STEP_RAD)
-
-
-func _on_cam_right_pressed() -> void:
-	camera_rotate_requested.emit(CAM_SNAP_STEP_RAD)
 
 
 func _on_auto_pressed() -> void:

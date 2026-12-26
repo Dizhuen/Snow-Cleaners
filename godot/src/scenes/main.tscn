@@ -29,7 +29,7 @@ fog_light_color = Color(0.768627, 0.862745, 0.960784, 1)
 fog_density = 0.55
 fog_depth_curve = 1.35
 fog_depth_begin = 26.0
-fog_depth_end = 165.0
+fog_depth_end = 128.0
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -44,7 +44,7 @@ light_energy = 1.35
 shadow_enabled = true
 shadow_bias = 0.04
 directional_shadow_mode = 0
-directional_shadow_max_distance = 48.0
+directional_shadow_max_distance = 32.0
 
 [node name="WinterLookdev" type="Node" parent="."]
 script = ExtResource("2_lookdev")

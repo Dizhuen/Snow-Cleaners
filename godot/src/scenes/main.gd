@@ -1,13 +1,12 @@
 extends Node3D
 ## Complete playable 2.5D Open-World gameplay loop for Snow Cleaners (Godot 4.8 Mobile):
-## - Full 224x224 m WinterWorld (.glb) with distance culling, building-footprint snow masking, & Day/Dusk Lookdev
-## - Lazy-streamed 896x896 (224x224 m) deformable SnowGridData + anti-aliased terrain-following SnowBlanketRenderer
+## - Full 224x224 m WinterWorld (.glb) with aggressive mobile culling, shadow budget, & Day/Dusk Lookdev
+## - Lazy-streamed 896x896 (224x224 m) deformable SnowGridData + lean 5-tap terrain-following SnowBlanketRenderer
 ## - 10 unlockable UnloadStation stoves across all districts D0-D8 + terrain-following HelperWorker robots
-## - Smooth camera rotation (touch drag, HUD snap buttons, desktop Q/E & RMB) + see-through-walls occluder cutout
+## - FreeOrbitCamera (360-deg free orbit, pitch tilt, pinch/wheel zoom) + exact building-only LOS fade
 
 const SNOW_CONFIG_RES: SnowConfig = preload("res://src/snow/snow_config.tres")
 const BALANCE_CONFIG_RES: UpgradeConfig = preload("res://src/data/balance_default.tres")
-const OCCLUDER_SHADER: Shader = preload("res://src/world/world_occluder_cutout.gdshader")
 
 # Full 224x224 m playable open world (896x896 cells @ 0.25 m = 14x14 lazy-streamed chunks)
 const SNOW_GRID_CELLS: int = 896
@@ -15,12 +14,12 @@ const WORLD_CELL_SIZE: float = 0.25
 const WORLD_GRID_CENTER := Vector2(0.0, -14.0)
 const WORLD_MIN_XZ := Vector2(-106.0, -118.0)
 const WORLD_MAX_XZ := Vector2(106.0, 90.0)
-const SNOW_STREAM_ACTIVE_RADIUS: float = 52.0
-const SNOW_STREAM_LOD_RADIUS: float = 26.0
+const SNOW_STREAM_ACTIVE_RADIUS: float = 34.0
+const SNOW_STREAM_LOD_RADIUS: float = 18.0
 
 const MAX_HELPERS: int = 3
 const PRESTIGE_STEP: float = 1.25
-const CAMERA_DRAG_SENSITIVITY: float = 0.0065
+const BUILDING_FADE_TRANSPARENCY: float = 0.74
 
 @onready var lookdev: WinterLookdev = $WinterLookdev
 @onready var winter_world: Node3D = $WinterWorld
@@ -36,7 +35,10 @@ var _last_five: LastFiveHighlighter = null
 
 var _stations: Array[UnloadStation] = []
 var _helpers: Array[HelperWorker] = []
-var _occluder_materials: Array[ShaderMaterial] = []
+
+# Tall buildings only (never benches, lamps, cars, fences) for exact camera->player LOS fade
+var _building_occluders: Array[Dictionary] = [] # {aabb: AABB, mesh: MeshInstance3D, alpha: float, occluded: bool}
+var _occluder_check_accum: float = 0.0
 
 # Economy & progression state
 var coins: int = 0
@@ -53,10 +55,6 @@ var _completed_shown: bool = false
 var _unload_clump_cd: float = 0.0
 var _hud_sync_accum: float = 0.0
 var _stream_accum: float = 0.0
-
-# Camera orbit drag state (touch & right-mouse button)
-var _cam_drag_touch_idx: int = -1
-var _cam_rmb_dragging: bool = false
 
 # HUD references
 var _joystick: TouchJoystick = null
@@ -129,19 +127,19 @@ func _setup_snow_and_vfx() -> void:
 
 
 func _optimize_world_and_mask_snow() -> void:
-	## Single startup pass over WinterWorld:
-	## 1. Distance-based visibility_range_end & shadow culling for smooth mobile FPS
-	## 2. Masks building/vehicle footprints out of SnowGridData (0% unreachable snow)
-	## 3. Upgrades shared building/wall/tree materials to Bayer 4x4 see-through cutout shader
+	## Single startup pass over WinterWorld (100% native opaque StandardMaterial3D for full Early-Z FPS):
+	## 1. Distance culling & strict shadow budget (only tall buildings cast directional shadows)
+	## 2. Masks building/vehicle footprints out of SnowGridData
+	## 3. Registers ONLY tall buildings in _building_occluders for exact camera->player LOS fade
 	if winter_world == null:
 		return
-	var mat_cache: Dictionary = {} # Material -> ShaderMaterial
-	_process_world_node_recursive(winter_world, mat_cache)
+	_building_occluders.clear()
+	_process_world_node_recursive(winter_world)
 	if _snow_renderer != null:
 		_snow_renderer.sync_dirty()
 
 
-func _process_world_node_recursive(node: Node, mat_cache: Dictionary) -> void:
+func _process_world_node_recursive(node: Node) -> void:
 	if node is MeshInstance3D:
 		var mi: MeshInstance3D = node as MeshInstance3D
 		var nlow: String = mi.name.to_lower()
@@ -169,22 +167,24 @@ func _process_world_node_recursive(node: Node, mat_cache: Dictionary) -> void:
 			or "ranger_cabin" in nlow
 		)
 
-		# 1. Distance culling & shadow budget optimization
+		# 1. Strict mobile culling & shadow budget (saves ~80% shadow pass draw calls!)
 		if is_ground:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		elif is_small_prop:
-			mi.visibility_range_end = 44.0
+			mi.visibility_range_end = 36.0
 			mi.visibility_range_end_margin = 4.0
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		elif is_med_prop:
-			mi.visibility_range_end = 70.0
-			mi.visibility_range_end_margin = 6.0
+			mi.visibility_range_end = 56.0
+			mi.visibility_range_end_margin = 5.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		elif is_tree:
-			mi.visibility_range_end = 96.0
-			mi.visibility_range_end_margin = 8.0
+			mi.visibility_range_end = 78.0
+			mi.visibility_range_end_margin = 6.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		elif is_building:
-			mi.visibility_range_end = 150.0
-			mi.visibility_range_end_margin = 10.0
+			mi.visibility_range_end = 130.0
+			mi.visibility_range_end_margin = 8.0
 
 		# 2. Mask solid building & vehicle footprints out of SnowGridData
 		if _snow_grid != null and (is_building or "car_" in nlow or "stall" in nlow or "woodshed" in nlow):
@@ -198,34 +198,58 @@ func _process_world_node_recursive(node: Node, mat_cache: Dictionary) -> void:
 					world_aabb.position.z + pad,
 					world_aabb.end.z - pad
 				)
-
-		# 3. Convert occluder materials (buildings, walls, fences, trees, stalls) to see-through cutout shader
-		var is_occluder: bool = not is_ground and not ("snowbank" in nlow) and not ("wire" in nlow)
-		if is_occluder and mi.mesh != null:
-			for s in range(mi.mesh.get_surface_count()):
-				var base_mat: Material = mi.get_active_material(s)
-				if base_mat == null or not (base_mat is BaseMaterial3D):
-					continue
-				var smat: ShaderMaterial = mat_cache.get(base_mat, null) as ShaderMaterial
-				if smat == null:
-					var bm: BaseMaterial3D = base_mat as BaseMaterial3D
-					smat = ShaderMaterial.new()
-					smat.shader = OCCLUDER_SHADER
-					smat.set_shader_parameter("albedo_color", bm.albedo_color)
-					smat.set_shader_parameter("roughness_val", bm.roughness)
-					smat.set_shader_parameter("metallic_val", bm.metallic)
-					if bm.emission_enabled:
-						smat.set_shader_parameter("emission_color", bm.emission)
-						smat.set_shader_parameter("emission_energy", bm.emission_energy_multiplier)
-					else:
-						smat.set_shader_parameter("emission_color", Color(0.0, 0.0, 0.0, 1.0))
-						smat.set_shader_parameter("emission_energy", 0.0)
-					mat_cache[base_mat] = smat
-					_occluder_materials.append(smat)
-				mi.set_surface_override_material(s, smat)
+				# 3. Register ONLY tall buildings for exact camera-to-player line-of-sight transparency
+				if is_building:
+					_building_occluders.append({
+						"aabb": world_aabb.grow(0.15),
+						"mesh": mi,
+						"alpha": 0.0,
+						"occluded": false,
+					})
 
 	for child in node.get_children():
-		_process_world_node_recursive(child, mat_cache)
+		_process_world_node_recursive(child)
+
+
+func _update_building_occlusion(delta: float) -> void:
+	## Exact line-of-sight fade for ONLY tall buildings standing between camera and player/nearby snow.
+	if _building_occluders.is_empty() or player == null or player.camera_3d == null:
+		return
+
+	_occluder_check_accum += delta
+	if _occluder_check_accum >= 0.06:
+		_occluder_check_accum = 0.0
+		var cam: Camera3D = player.camera_3d
+		var cam_pos: Vector3 = cam.global_position
+		var cam_right: Vector3 = cam.global_transform.basis.x
+		cam_right.y = 0.0
+		cam_right = cam_right.normalized() if cam_right.length_squared() > 0.001 else Vector3.RIGHT
+
+		var p_center: Vector3 = player.global_position + Vector3(0.0, 0.75, 0.0)
+		var p_left: Vector3 = player.global_position - cam_right * 1.6 + Vector3(0.0, 0.35, 0.0)
+		var p_right: Vector3 = player.global_position + cam_right * 1.6 + Vector3(0.0, 0.35, 0.0)
+
+		for entry in _building_occluders:
+			var aabb: AABB = entry["aabb"] as AABB
+			var blocked: bool = (
+				aabb.intersects_segment(cam_pos, p_center)
+				or aabb.intersects_segment(cam_pos, p_left)
+				or aabb.intersects_segment(cam_pos, p_right)
+			)
+			entry["occluded"] = blocked
+
+	var fade_step: float = minf(10.0 * delta, 1.0)
+	for entry in _building_occluders:
+		var cur_a: float = float(entry["alpha"])
+		var target_a: float = BUILDING_FADE_TRANSPARENCY if bool(entry["occluded"]) else 0.0
+		if absf(cur_a - target_a) > 0.004:
+			cur_a = lerpf(cur_a, target_a, fade_step)
+			if cur_a < 0.01 and target_a == 0.0:
+				cur_a = 0.0
+			entry["alpha"] = cur_a
+			var mi: MeshInstance3D = entry["mesh"] as MeshInstance3D
+			if mi != null:
+				mi.transparency = cur_a
 
 
 func _setup_stations() -> void:
@@ -316,7 +340,6 @@ func _setup_hud() -> void:
 	if _touch_controls != null and player != null and player.tool_controller != null:
 		_touch_controls.tool_switched.connect(_on_touch_tool_switched)
 		_touch_controls.auto_work_toggled.connect(player.tool_controller.set_auto_work)
-		_touch_controls.camera_rotate_requested.connect(player.snap_camera_yaw)
 		_sync_touch_tool_ui()
 
 	if _upgrade_panel != null:
@@ -334,27 +357,8 @@ func _setup_hud() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# Tap/click locked UnloadStation stove + drag anywhere outside joystick to orbit camera
-	if event is InputEventScreenTouch:
-		var touch: InputEventScreenTouch = event as InputEventScreenTouch
-		if touch.pressed:
-			if not _try_pick_station(touch.position) and _cam_drag_touch_idx == -1:
-				_cam_drag_touch_idx = touch.index
-		elif touch.index == _cam_drag_touch_idx:
-			_cam_drag_touch_idx = -1
-	elif event is InputEventScreenDrag:
-		var drag: InputEventScreenDrag = event as InputEventScreenDrag
-		if drag.index == _cam_drag_touch_idx and player != null:
-			player.rotate_camera_yaw(-drag.relative.x * CAMERA_DRAG_SENSITIVITY)
-	elif event is InputEventMouseButton:
-		var mb: InputEventMouseButton = event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			_try_pick_station(mb.position)
-		elif mb.button_index == MOUSE_BUTTON_RIGHT:
-			_cam_rmb_dragging = mb.pressed
-	elif event is InputEventMouseMotion and _cam_rmb_dragging and player != null:
-		var mm: InputEventMouseMotion = event as InputEventMouseMotion
-		player.rotate_camera_yaw(-mm.relative.x * CAMERA_DRAG_SENSITIVITY)
+	if player != null and player.orbit_camera != null:
+		player.orbit_camera.handle_input(event, _try_pick_station)
 
 
 func _try_pick_station(screen_pos: Vector2) -> bool:
@@ -405,13 +409,8 @@ func _physics_process(delta: float) -> void:
 				var is_blower: bool = (tc.active_tool == ToolController.ToolType.BLOWER)
 				_trail_pool.try_stamp(player.global_position, yaw, is_blower)
 
-	# Update see-through-walls occluder cutout uniforms (shared across ~20 materials = ~0.02 ms)
-	if not _occluder_materials.is_empty() and player.camera_3d != null:
-		var p_pos: Vector3 = player.global_position
-		var c_pos: Vector3 = player.camera_3d.global_position
-		for smat in _occluder_materials:
-			smat.set_shader_parameter("player_world_pos", p_pos)
-			smat.set_shader_parameter("camera_world_pos", c_pos)
+	# Smoothly fade ONLY tall buildings currently between camera and player/nearby snow
+	_update_building_occlusion(delta)
 
 	# Unload snow at any unlocked UnloadStation when standing in its zone
 	_tick_stations(delta)
@@ -420,7 +419,7 @@ func _physics_process(delta: float) -> void:
 	if _snow_renderer != null:
 		_snow_renderer.sync_dirty()
 		_stream_accum += delta
-		if _stream_accum >= 0.20:
+		if _stream_accum >= 0.25:
 			_stream_accum = 0.0
 			_snow_renderer.update_streaming_focus(player.global_position, SNOW_STREAM_ACTIVE_RADIUS, SNOW_STREAM_LOD_RADIUS)
 
