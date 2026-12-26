@@ -46,7 +46,7 @@ var _hud_sync_accum: float = 0.0
 var _stream_accum: float = 0.0
 
 # HUD references
-var _joystick: VirtualJoystick = null
+var _joystick: TouchJoystick = null
 var _touch_controls: TouchControls = null
 var _upgrade_panel: UpgradePanel = null
 var _onboarding: OnboardingHint = null
@@ -147,7 +147,7 @@ func _setup_hud() -> void:
 	if root == null:
 		return
 
-	_joystick = root.get_node_or_null("VirtualJoystick") as VirtualJoystick
+	_joystick = root.get_node_or_null("VirtualJoystick") as TouchJoystick
 	_touch_controls = root.get_node_or_null("TouchControls") as TouchControls
 	_upgrade_panel = root.get_node_or_null("UpgradePanel") as UpgradePanel
 	_onboarding = root.get_node_or_null("OnboardingHint") as OnboardingHint
@@ -173,6 +173,7 @@ func _setup_hud() -> void:
 
 	if _joystick != null and player != null:
 		_joystick.direction_changed.connect(player.set_joystick_direction)
+		_joystick.tap_interceptor = _try_pick_station
 
 	if _touch_controls != null and player != null and player.tool_controller != null:
 		_touch_controls.tool_switched.connect(_on_touch_tool_switched)
@@ -201,9 +202,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_try_pick_station(event.position)
 
 
-func _try_pick_station(screen_pos: Vector2) -> void:
+func _try_pick_station(screen_pos: Vector2) -> bool:
 	if player == null or player.camera_3d == null:
-		return
+		return false
 	var cam: Camera3D = player.camera_3d
 	var from: Vector3 = cam.project_ray_origin(screen_pos)
 	var to: Vector3 = from + cam.project_ray_normal(screen_pos) * 90.0
@@ -211,7 +212,7 @@ func _try_pick_station(screen_pos: Vector2) -> void:
 	var query := PhysicsRayQueryParameters3D.create(from, to, UnloadStation.PICK_COLLISION_LAYER)
 	var hit: Dictionary = space.intersect_ray(query)
 	if hit.is_empty():
-		return
+		return false
 	var collider: Object = hit.get("collider", null)
 	if collider != null and collider.has_meta("unload_station"):
 		var st: UnloadStation = collider.get_meta("unload_station") as UnloadStation
@@ -220,6 +221,8 @@ func _try_pick_station(screen_pos: Vector2) -> void:
 			if bool(res.get("unlocked", false)):
 				coins = maxi(coins - int(res.get("cost_spent", 0)), 0)
 				_refresh_hud(true)
+			return true
+	return false
 
 
 func _physics_process(delta: float) -> void:
@@ -244,7 +247,7 @@ func _physics_process(delta: float) -> void:
 				_onboarding.advance_to(1)
 			if _trail_pool != null:
 				var yaw: float = atan2(player.facing_direction.x, player.facing_direction.z)
-				var is_blower: bool = (tc.active_tool == ToolController.TOOL_BLOWER)
+				var is_blower: bool = (tc.active_tool == ToolController.ToolType.BLOWER)
 				_trail_pool.try_stamp(player.global_position, yaw, is_blower)
 
 	# Unload snow at any unlocked UnloadStation when standing in its zone

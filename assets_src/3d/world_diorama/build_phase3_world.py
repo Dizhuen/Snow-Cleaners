@@ -334,7 +334,6 @@ def build_world() -> None:
 
     # 2. Road Network + Tire Ruts (kolei!)
     roads = [
-        ("Road_D0_Track", (-0.9, -2.5), (3.8, -0.9), 2.0, mats["asphalt"], 6, True),
         ("Road_D0b_Alley", (10.0, -2.0), (54.0, -2.0), 4.6, mats["asphalt"], 10, True),
         ("Road_NS_Main_E", (10.5, -72.0), (10.5, 68.0), 5.4, mats["asphalt"], 22, True),
         ("Road_NS_West", (-12.5, -72.0), (-12.5, 58.0), 4.6, mats["asphalt"], 20, False),
@@ -621,7 +620,6 @@ def build_world() -> None:
         ((-26.0, 18.0), (1.8, 1.4, 1.2), 20.0),
         ((-50.0, 18.0), (2.0, 1.5, 1.3), -15.0),
         # Road-end & wall-junction snowdrifts (D5, D4, D0 track edge)
-        ((1.8, -0.2), (0.65, 0.55, 0.55), 16.0),
         ((-37.0, -60.5), (1.4, 1.1, 0.9), 8.0),
         ((-6.5, -60.2), (1.3, 1.0, 0.85), -10.0),
         ((-88.0, -68.0), (2.4, 1.6, 1.2), 90.0),
