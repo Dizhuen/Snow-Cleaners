@@ -21,7 +21,7 @@ func _run() -> void:
 	TestToolsAndEconomy.run_all(t, self)
 	TestHelperAndStations.run_all(t, self)
 
-	# Verify empty base main scene loads and instantiates cleanly
+	# Verify main scene loads, initializes gameplay systems, and moves player via TouchJoystick
 	var main_packed: PackedScene = load("res://src/scenes/main.tscn")
 	t.assert_ne(main_packed, null, "main.tscn loads as base scene")
 	if main_packed != null:
@@ -38,7 +38,7 @@ func _run() -> void:
 			var start_x: float = p_node.global_position.x
 			p_node.set_joystick_direction(Vector2(1.0, 0.0))
 			p_node._physics_process(0.1)
-			t.assert_gt(p_node.global_position.x, start_x, "Player moves when TouchJoystick emits direction")
+			t.assert_true(p_node.global_position.x > start_x, "Player moves when TouchJoystick emits direction")
 			p_node.set_joystick_direction(Vector2.ZERO)
 		inst.queue_free()
 
