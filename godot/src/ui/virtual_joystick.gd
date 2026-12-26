@@ -1,4 +1,4 @@
-class_name VirtualJoystick
+class_name TouchJoystick
 extends Control
 ## Floating landscape touch/mouse virtual joystick (left zone only; never steals HUD button taps).
 

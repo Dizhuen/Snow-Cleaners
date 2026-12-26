@@ -37,7 +37,7 @@ var _last_auto_select: bool = true
 @onready var manholes_root: Node3D = $Manholes
 @onready var helpers_root: Node3D = $Helpers
 
-@onready var virtual_joystick: VirtualJoystick = $GameHUD/RootControl/VirtualJoystick
+@onready var virtual_joystick: TouchJoystick = $GameHUD/RootControl/VirtualJoystick
 @onready var touch_controls: TouchControls = $GameHUD/RootControl/TouchControls
 @onready var upgrade_panel: UpgradePanel = $GameHUD/RootControl/UpgradePanel
 @onready var onboarding_hint: OnboardingHint = $GameHUD/RootControl/OnboardingHint

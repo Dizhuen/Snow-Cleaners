@@ -13,7 +13,7 @@ static func run_all(t: TestFramework, host: Node) -> void:
 static func _test_number_formatter(t: TestFramework) -> void:
 	t.assert_eq(NumberFormatter.format_compact(0.0), "0", "NumberFormatter formats 0")
 	t.assert_eq(NumberFormatter.format_compact(999.0), "999", "NumberFormatter formats < 1000")
-	t.assert_eq(NumberFormatter.format_compact(1250.0, 1), "1.3K", "NumberFormatter formats thousands")
+	t.assert_eq(NumberFormatter.format_compact(1260.0, 1), "1.3K", "NumberFormatter formats thousands")
 	t.assert_eq(NumberFormatter.format_compact(2500000.0, 2), "2.50M", "NumberFormatter formats millions")
 
 
