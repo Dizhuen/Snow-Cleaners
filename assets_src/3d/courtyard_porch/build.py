@@ -1,4 +1,4 @@
-"""High-craft stylized cozy winter courtyard porch for Snow Cleaners (Blender 5.3.1)."""
+"""Cozy matte-clay 2-story courtyard apartment facade & stone porch (Blender 5.3.1)."""
 from __future__ import annotations
 
 import math
@@ -20,43 +20,55 @@ from craft_helpers import (  # type: ignore
     join_mesh_objects,
     make_beveled_box,
     make_beveled_cylinder,
+    make_extruded_profile_x,
     make_pbr_material,
     make_sphere_sculpt,
-    make_swept_tube,
 )
 
 
-def make_roof_snow_blanket(
+def _srgb(hex_str: str) -> tuple[float, float, float]:
+    h = hex_str.lstrip("#")
+    out = []
+    for i in (0, 2, 4):
+        c = int(h[i : i + 2], 16) / 255.0
+        out.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return (out[0], out[1], out[2])
+
+
+def make_scalloped_snow_blanket(
     name: str,
-    x_half: float,
+    width_x: float,
     y_front: float,
     y_back: float,
     z_front: float,
     z_back: float,
     thickness: float,
-    col,
-    mat,
+    col: bpy.types.Collection,
+    mat: bpy.types.Material,
+    *,
+    nx: int = 15,
+    ny: int = 4,
+    scallop_amp: float = 0.045,
 ) -> bpy.types.Object:
-    """Single continuous sculpted quad-grid roof snow blanket with overhanging eave lip."""
+    """Pillowy sloped snow blanket with gently scalloped front overhang."""
     bm = bmesh.new()
-    nx, ny = 22, 10
     top_grid = []
     bot_grid = []
     for ix in range(nx):
         u = ix / (nx - 1)
-        x = -x_half + 2.0 * x_half * u
+        x = (u - 0.5) * width_x
+        edge_x = math.sin(u * math.pi) ** 0.45
+        scallop = scallop_amp * (0.5 + 0.5 * math.cos(u * math.pi * 6.0))
         top_row = []
         bot_row = []
         for iy in range(ny):
-            v = iy / (ny - 1)  # 0 = front eave (-Y), 1 = back ridge (+Y)
-            y = y_front + (y_back - y_front) * v
-            z_roof = z_front + (z_back - z_front) * v
-            wave = 0.024 * math.sin(u * math.pi * 4.0 + 0.5) * math.sin(v * math.pi)
-            edge_x = 0.72 + 0.28 * (math.sin(u * math.pi) ** 0.35)
-            lip_drop = -0.042 if iy == 0 else (-0.015 if iy == 1 else 0.0)
-            h = thickness * edge_x * (0.85 + 0.25 * math.sin(v * math.pi)) + wave
-            top_row.append(bm.verts.new(Vector((x, y, z_roof + h + (lip_drop * 0.3)))))
-            bot_row.append(bm.verts.new(Vector((x, y, z_roof - 0.010 + lip_drop))))
+            v = iy / (ny - 1)
+            y = y_front + (y_back - y_front) * v - (scallop * (1.0 - v))
+            z_base = z_front + (z_back - z_front) * v
+            dome_y = math.sin(v * math.pi) ** 0.42
+            h = thickness * (0.35 + 0.65 * dome_y) * (0.45 + 0.55 * edge_x)
+            top_row.append(bm.verts.new(Vector((x, y, z_base + h))))
+            bot_row.append(bm.verts.new(Vector((x, y, z_base - 0.015))))
         top_grid.append(top_row)
         bot_grid.append(bot_row)
 
@@ -64,116 +76,159 @@ def make_roof_snow_blanket(
         for iy in range(ny - 1):
             bm.faces.new((top_grid[ix][iy], top_grid[ix + 1][iy], top_grid[ix + 1][iy + 1], top_grid[ix][iy + 1]))
             bm.faces.new((bot_grid[ix][iy], bot_grid[ix][iy + 1], bot_grid[ix + 1][iy + 1], bot_grid[ix + 1][iy]))
-
     for ix in range(nx - 1):
         bm.faces.new((bot_grid[ix][0], bot_grid[ix + 1][0], top_grid[ix + 1][0], top_grid[ix][0]))
         bm.faces.new((top_grid[ix][ny - 1], top_grid[ix + 1][ny - 1], bot_grid[ix + 1][ny - 1], bot_grid[ix][ny - 1]))
     for iy in range(ny - 1):
         bm.faces.new((bot_grid[0][iy], top_grid[0][iy], top_grid[0][iy + 1], bot_grid[0][iy + 1]))
         bm.faces.new((top_grid[nx - 1][iy], bot_grid[nx - 1][iy], bot_grid[nx - 1][iy + 1], top_grid[nx - 1][iy + 1]))
-
     return finalize_bmesh(name, bm, col, mat, smooth=True)
+
+
+def add_window(
+    parts: list[bpy.types.Object],
+    prefix: str,
+    cx: float,
+    y_face: float,
+    cz: float,
+    w: float,
+    h: float,
+    col: bpy.types.Collection,
+    mat_frame: bpy.types.Material,
+    mat_stone: bpy.types.Material,
+    mat_glow: bpy.types.Material,
+    mat_snow: bpy.types.Material,
+) -> None:
+    """Recessed multi-pane cozy window with golden interior glow and snow sill."""
+    # Glowing pane
+    parts.append(make_beveled_box(
+        f"{prefix}_Glow", (w - 0.10, 0.05, h - 0.10), (cx, y_face + 0.015, cz),
+        col, mat_glow, bevel=0.0,
+    ))
+    # Outer wooden frame (4 bars, no bevel segments bloat)
+    t = 0.075
+    d = 0.10
+    parts.append(make_beveled_box(f"{prefix}_Top", (w + 0.06, d, t), (cx, y_face - 0.015, cz + h * 0.5), col, mat_frame, bevel=0.01, segments=1))
+    parts.append(make_beveled_box(f"{prefix}_Bot", (w + 0.06, d, t), (cx, y_face - 0.015, cz - h * 0.5), col, mat_frame, bevel=0.01, segments=1))
+    parts.append(make_beveled_box(f"{prefix}_L", (t, d, h), (cx - w * 0.5, y_face - 0.015, cz), col, mat_frame, bevel=0.01, segments=1))
+    parts.append(make_beveled_box(f"{prefix}_R", (t, d, h), (cx + w * 0.5, y_face - 0.015, cz), col, mat_frame, bevel=0.01, segments=1))
+    # Cross mullions
+    parts.append(make_beveled_box(f"{prefix}_MulV", (0.045, 0.06, h - 0.08), (cx, y_face - 0.018, cz), col, mat_frame, bevel=0.0))
+    parts.append(make_beveled_box(f"{prefix}_MulH", (w - 0.08, 0.06, 0.045), (cx, y_face - 0.018, cz + 0.04), col, mat_frame, bevel=0.0))
+    # Projecting stone sill + pillowy snow ledge
+    parts.append(make_beveled_box(f"{prefix}_Sill", (w + 0.24, 0.20, 0.095), (cx, y_face - 0.065, cz - h * 0.5 - 0.06), col, mat_stone, bevel=0.015, segments=1))
+    parts.append(make_sphere_sculpt(
+        f"{prefix}_SillSnow", 0.5, (cx, y_face - 0.085, cz - h * 0.5 - 0.005),
+        col, mat_snow, scale=(w + 0.14, 0.16, 0.095), segments=10, ring_count=6,
+    ))
 
 
 def build() -> None:
     scene.reset_scene()
     col = bpy.context.scene.collection
 
-    mat_stone = make_pbr_material("Porch_Granite", (0.36, 0.39, 0.44), roughness=0.66)
-    mat_plaster = make_pbr_material("Porch_Plaster", (0.82, 0.76, 0.64), roughness=0.72)
-    mat_timber = make_pbr_material("Porch_Timber", (0.26, 0.145, 0.075), roughness=0.56)
-    mat_walnut = make_pbr_material("Porch_WalnutDoor", (0.38, 0.19, 0.085), roughness=0.44)
-    mat_slate = make_pbr_material("Porch_SlateRoof", (0.16, 0.19, 0.24), roughness=0.54)
-    mat_iron = make_pbr_material("Porch_WroughtIron", (0.06, 0.07, 0.085), metallic=0.84, roughness=0.38)
-    mat_brass = make_pbr_material("Porch_Brass", (0.80, 0.60, 0.20), metallic=0.90, roughness=0.22)
-    mat_glass = make_pbr_material(
-        "Porch_WarmWindow",
-        (1.0, 0.52, 0.06),
-        roughness=0.14,
-        coat_weight=0.6,
-        emission=(1.0, 0.38, 0.03),
-        emission_strength=1.80,
+    # Cozy sunlit matte-clay palette (linear RGB)
+    mat_brick = make_pbr_material("Facade_Brick", (0.4179, 0.1248, 0.0762), roughness=0.86)
+    mat_stone = make_pbr_material("Facade_Stone", (0.6584, 0.5711, 0.4564), roughness=0.82)
+    mat_plaster = make_pbr_material("Facade_Plaster", (0.8228, 0.7084, 0.5395), roughness=0.84)
+    mat_roof = make_pbr_material("Facade_Roof", _srgb("#6B4E42"), roughness=0.82)
+    mat_wood = make_pbr_material("Facade_DoorWood", (0.3278, 0.1812, 0.0865), roughness=0.78)
+    mat_frame = make_pbr_material("Facade_WinFrame", _srgb("#F2E8D5"), roughness=0.76)
+    mat_brass = make_pbr_material("Facade_Brass", _srgb("#D8B058"), metallic=0.82, roughness=0.30)
+    mat_glow = make_pbr_material(
+        "Facade_WindowGlow", (1.0, 0.6724, 0.2346),
+        roughness=0.35, emission=(1.0, 0.6724, 0.2346), emission_strength=1.8,
     )
-    mat_snow = make_pbr_material("Porch_Snow", (0.89, 0.94, 0.99), roughness=0.58, coat_weight=0.14)
+    mat_snow = make_pbr_material("Facade_Snow", (0.9047, 0.9387, 1.0), roughness=0.88, coat_weight=0.0)
 
     parts: list[bpy.types.Object] = []
 
-    # Porch faces -Y (front = -Y, back wall = +Y)
-    # 1. Heavy beveled granite platform + deep bold front entry step
-    parts.append(make_beveled_box("PorchDeck", (3.52, 1.32, 0.24), (0.0, 0.10, 0.12), col, mat_stone, bevel=0.022, segments=2))
-    parts.append(make_beveled_box("FrontStep", (1.72, 0.46, 0.14), (0.0, -0.60, 0.07), col, mat_stone, bevel=0.018, segments=2))
+    # Building faces -Y forward. Total footprint <= 6.0m wide x 1.8m deep x 5.2m tall.
+    # Wall block: y from -0.10 to +0.85 (depth 0.95m). Porch projects to y = -0.95 -> total 1.80m deep.
+    y_wall = -0.10
+    y_wall_center = 0.375
+    wall_depth = 0.95
+    wall_w = 5.88
 
-    # 2. Solid cream plaster back wall extended flush to roof ridge (Z=0.22..2.50)
-    parts.append(make_beveled_box("BackWall", (3.28, 0.24, 2.28), (0.0, 0.63, 1.36), col, mat_plaster, bevel=0.014, segments=2))
-    # Stone wainscot base slightly proud on front, cleanly recessed inside rear pilasters (no coplanar overlap)
-    parts.append(make_beveled_box("WallWainscot", (3.00, 0.28, 0.40), (0.0, 0.62, 0.42), col, mat_stone, bevel=0.014, segments=2))
+    # 1. Ground stone plinth
+    parts.append(make_beveled_box("Plinth", (wall_w + 0.12, wall_depth + 0.08, 0.36), (0.0, y_wall_center, 0.18), col, mat_stone, bevel=0.02, segments=1))
 
-    # 3. Flat-beveled timber corner pilasters & front columns + side timber frieze beams (0 side gaps, 0 overlaps)
-    for sx in (-1.58, 1.58):
-        # Back corner pilaster proud of both wall & wainscot
-        parts.append(make_beveled_box(f"BackPilaster_{sx}", (0.20, 0.33, 2.30), (sx, 0.62, 1.38), col, mat_timber, bevel=0.014, smooth=False))
-        # Front porch timber post on granite plinth
-        parts.append(make_beveled_box(f"PostPlinth_{sx}", (0.24, 0.24, 0.26), (sx, -0.44, 0.36), col, mat_stone, bevel=0.016, smooth=False))
-        parts.append(make_beveled_box(f"FrontPost_{sx}", (0.16, 0.16, 1.60), (sx, -0.44, 1.27), col, mat_timber, bevel=0.014, smooth=False))
-        # Side timber frieze beam spanning front post to back pilaster cleanly under roof deck
-        parts.append(make_beveled_box(f"SideFrieze_{sx}", (0.14, 1.12, 0.16), (sx, 0.09, 2.06), col, mat_timber, bevel=0.012, smooth=False))
-        # Side wooden railing between front post and back wall
-        parts.append(make_beveled_box(f"SideRailTop_{sx}", (0.09, 0.96, 0.075), (sx, 0.08, 0.92), col, mat_timber, bevel=0.010, smooth=False))
-        for by in (-0.20, 0.06, 0.32):
-            parts.append(make_beveled_box(f"Baluster_{sx}_{by}", (0.065, 0.065, 0.64), (sx, by, 0.58), col, mat_timber, bevel=0.008, smooth=False))
+    # 2. Lower story: terracotta brick (#AD634E)
+    parts.append(make_beveled_box("LowerBrick", (wall_w, wall_depth, 2.28), (0.0, y_wall_center, 1.50), col, mat_brick, bevel=0.02, segments=1))
 
-    # Front header lintel beam
-    parts.append(make_beveled_box("FrontHeader", (3.36, 0.17, 0.18), (0.0, -0.44, 2.04), col, mat_timber, bevel=0.012, smooth=False))
+    # Corner quoins on lower floor (#D4C7B4)
+    for side in (-1.0, 1.0):
+        qx = side * (wall_w * 0.5 - 0.11)
+        for qi in range(4):
+            qw = 0.36 if qi % 2 == 0 else 0.24
+            qz = 0.62 + qi * 0.54
+            parts.append(make_beveled_box(
+                f"Quoin_{side}_{qi}", (qw, wall_depth + 0.07, 0.38),
+                (qx - side * (0.05 if qi % 2 == 0 else 0.0), y_wall_center - 0.015, qz),
+                col, mat_stone, bevel=0.018, segments=1,
+            ))
 
-    # 4. Paneled walnut door with crisp un-occluded frame, recessed panels, brass kickplate/knob, and glowing 4-pane window
-    # Outer dark timber casing (front face at y = 0.42)
-    parts.append(make_beveled_box("DoorFrameL", (0.12, 0.16, 2.02), (-0.57, 0.49, 1.24), col, mat_timber, bevel=0.012, smooth=False))
-    parts.append(make_beveled_box("DoorFrameR", (0.12, 0.16, 2.02), (0.57, 0.49, 1.24), col, mat_timber, bevel=0.012, smooth=False))
-    parts.append(make_beveled_box("DoorFrameTop", (1.28, 0.17, 0.13), (0.0, 0.485, 2.19), col, mat_timber, bevel=0.012, smooth=False))
-    # Main walnut door leaf recessed slightly behind frame (front face at y = 0.47)
-    parts.append(make_beveled_box("DoorLeaf", (1.02, 0.08, 1.92), (0.0, 0.51, 1.20), col, mat_walnut, bevel=0.010, smooth=False))
-    # Lower raised/framed decorative panels proud of door leaf (front face at y = 0.448)
-    for px in (-0.23, 0.23):
-        parts.append(make_beveled_box(f"DoorPanel_{px}", (0.34, 0.036, 0.54), (px, 0.466, 0.78), col, mat_timber, bevel=0.008, smooth=False))
-    # Brass kickplate & door knob clearly proud of door leaf
-    parts.append(make_beveled_box("Kickplate", (0.94, 0.028, 0.19), (0.0, 0.462, 0.34), col, mat_brass, bevel=0.005, smooth=False))
-    parts.append(make_sphere_sculpt("DoorKnob", 0.048, (0.37, 0.425, 1.08), col, mat_brass, segments=14, ring_count=10))
-    # Warm glowing 4-pane upper door window (proud of door leaf, recessed inside crisp mullions)
-    parts.append(make_beveled_box("DoorGlass", (0.68, 0.036, 0.64), (0.0, 0.462, 1.62), col, mat_glass, bevel=0.006, smooth=False))
-    parts.append(make_beveled_box("WindowRimL", (0.045, 0.055, 0.68), (-0.35, 0.452, 1.62), col, mat_timber, bevel=0.005, smooth=False))
-    parts.append(make_beveled_box("WindowRimR", (0.045, 0.055, 0.68), (0.35, 0.452, 1.62), col, mat_timber, bevel=0.005, smooth=False))
-    parts.append(make_beveled_box("WindowRimT", (0.74, 0.055, 0.045), (0.0, 0.452, 1.95), col, mat_timber, bevel=0.005, smooth=False))
-    parts.append(make_beveled_box("WindowRimB", (0.74, 0.055, 0.045), (0.0, 0.452, 1.29), col, mat_timber, bevel=0.005, smooth=False))
-    parts.append(make_beveled_box("MullionV", (0.042, 0.052, 0.66), (0.0, 0.448, 1.62), col, mat_timber, bevel=0.005, smooth=False))
-    parts.append(make_beveled_box("MullionH", (0.70, 0.052, 0.042), (0.0, 0.448, 1.62), col, mat_timber, bevel=0.005, smooth=False))
+    # 3. Belt course stone ledge + snow ledge between stories
+    parts.append(make_beveled_box("BeltCourse", (wall_w + 0.24, wall_depth + 0.18, 0.18), (0.0, y_wall_center - 0.05, 2.66), col, mat_stone, bevel=0.02, segments=1))
+    parts.append(make_scalloped_snow_blanket(
+        "BeltSnow", wall_w + 0.16, y_wall - 0.14, y_wall + 0.04, 2.74, 2.76, 0.065, col, mat_snow, nx=13, ny=3, scallop_amp=0.025,
+    ))
 
-    # 5. Flanking solid wrought-iron wall sconces with warm glowing lanterns
-    for sx in (-0.98, 0.98):
-        parts.append(make_beveled_box(f"SconcePlate_{sx}", (0.11, 0.04, 0.22), (sx, 0.49, 1.64), col, mat_iron, bevel=0.006))
-        arm_pts = [(sx, 0.48, 1.64), (sx, 0.36, 1.66), (sx, 0.30, 1.60)]
-        parts.append(make_swept_tube(f"SconceArm_{sx}", arm_pts, 0.016, col, mat_iron, segments=10))
-        parts.append(make_beveled_cylinder(f"SconceGlass_{sx}", 0.075, 0.17, (sx, 0.30, 1.50), col, mat_glass, radius_top=0.088, segments=6, bevel=0.005, smooth=False))
-        parts.append(make_beveled_cylinder(f"SconceCap_{sx}", 0.11, 0.075, (sx, 0.30, 1.62), col, mat_iron, radius_top=0.025, segments=6, bevel=0.005, smooth=False))
+    # 4. Upper story: warm cream plaster (#EADBC2)
+    parts.append(make_beveled_box("UpperPlaster", (wall_w, wall_depth, 1.98), (0.0, y_wall_center, 3.74), col, mat_plaster, bevel=0.02, segments=1))
 
-    # 6. Pitched roof with POSITIVE +14 deg X-rotation (slopes DOWN toward -Y front eave, matching snow blanket!)
-    roof_angle = math.radians(14.0)
-    tan_r = math.tan(roof_angle)
-    y_center_roof = 0.06
-    z_center_roof = 2.30
-    parts.append(make_beveled_box("RoofDeck", (3.58, 1.54, 0.11), (0.0, y_center_roof, z_center_roof), col, mat_timber, bevel=0.012, rotation=(roof_angle, 0.0, 0.0), smooth=False))
-    # 3 stepped slate shingle courses cleanly aligned to +14 deg pitch
-    for ci, cy in enumerate([-0.42, 0.04, 0.50]):
-        cz = z_center_roof + (cy - y_center_roof) * tan_r + 0.065
-        parts.append(make_beveled_box(f"SlateCourse_{ci}", (3.56, 0.52, 0.055), (0.0, cy, cz), col, mat_slate, bevel=0.008, rotation=(roof_angle, 0.0, 0.0), smooth=False))
-    # Timber bargeboards aligned to the EXACT same +14 deg pitch, sitting cleanly along left/right edges
-    for sx in (-1.77, 1.77):
-        parts.append(make_beveled_box(f"Bargeboard_{sx}", (0.08, 1.58, 0.15), (sx, y_center_roof, z_center_roof - 0.01), col, mat_timber, bevel=0.010, rotation=(roof_angle, 0.0, 0.0), smooth=False))
+    # 5. Roof cornice & pitched roof cap with plush scalloped snow blanket
+    parts.append(make_beveled_box("RoofCornice", (wall_w + 0.34, wall_depth + 0.26, 0.16), (0.0, y_wall_center - 0.06, 4.76), col, mat_stone, bevel=0.02, segments=1))
+    roof_prof = [
+        (y_wall - 0.24, 4.82),
+        (y_wall + 0.45, 5.18),
+        (y_wall + wall_depth + 0.10, 4.82),
+    ]
+    parts.append(make_extruded_profile_x("RoofSlab", roof_prof, wall_w + 0.40, col, mat_roof, bevel=0.02, bevel_segments=1, smooth=False))
+    parts.append(make_scalloped_snow_blanket(
+        "RoofSnow", wall_w + 0.44, y_wall - 0.27, y_wall + 0.48, 4.83, 5.19, 0.11, col, mat_snow, nx=15, ny=4, scallop_amp=0.05,
+    ))
 
-    # 7. Single continuous sculpted roof snow blanket resting cleanly ABOVE the slate shingles
-    y_f, y_b = -0.72, 0.80
-    z_f = z_center_roof + (y_f - y_center_roof) * tan_r + 0.095
-    z_b = z_center_roof + (y_b - y_center_roof) * tan_r + 0.095
-    parts.append(make_roof_snow_blanket("RoofSnowBlanket", 1.76, y_f, y_b, z_f, z_b, 0.110, col, mat_snow))
+    # 6. Cozy Entryway & Stone Porch (centered at x = -0.85 so right side has large warm window)
+    px = -0.95
+    # Porch deck (top at z = 0.34)
+    parts.append(make_beveled_box("PorchDeck", (2.30, 0.56, 0.34), (px, y_wall - 0.26, 0.17), col, mat_stone, bevel=0.02, segments=1))
+    # Two wide front steps (depth kept <= 1.8m total: y_front = -0.95)
+    parts.append(make_beveled_box("PorchStep1", (2.06, 0.22, 0.22), (px, y_wall - 0.62, 0.11), col, mat_stone, bevel=0.018, segments=1))
+    parts.append(make_beveled_box("PorchStep2", (1.88, 0.22, 0.11), (px, y_wall - 0.82, 0.055), col, mat_stone, bevel=0.016, segments=1))
+
+    # Recessed cozy wooden front door + transom glow
+    parts.append(make_beveled_box("DoorFrame", (1.28, 0.12, 2.02), (px, y_wall - 0.01, 1.35), col, mat_stone, bevel=0.018, segments=1))
+    parts.append(make_beveled_box("DoorLeaf", (1.06, 0.08, 1.86), (px, y_wall + 0.01, 1.27), col, mat_wood, bevel=0.012, segments=1))
+    parts.append(make_beveled_box("DoorGlass", (0.56, 0.05, 0.52), (px, y_wall - 0.005, 1.66), col, mat_glow, bevel=0.0))
+    parts.append(make_sphere_sculpt("DoorKnob", 0.045, (px + 0.36, y_wall - 0.06, 1.18), col, mat_brass, segments=8, ring_count=6))
+
+    # Two stout chamfered porch columns
+    for side in (-1.0, 1.0):
+        cx = px + side * 0.96
+        cy = y_wall - 0.42
+        parts.append(make_beveled_box(f"ColBase_{side}", (0.28, 0.28, 0.16), (cx, cy, 0.42), col, mat_stone, bevel=0.015, segments=1))
+        parts.append(make_beveled_cylinder(f"ColShaft_{side}", 0.095, 1.82, (cx, cy, 1.41), col, mat_stone, radius_top=0.085, segments=10, bevel=0.01, bevel_segments=1))
+        parts.append(make_beveled_box(f"ColCap_{side}", (0.28, 0.28, 0.12), (cx, cy, 2.36), col, mat_stone, bevel=0.015, segments=1))
+
+    # Pitched entryway awning + plush scalloped snow blanket
+    awning_prof = [
+        (y_wall - 0.72, 2.38),
+        (y_wall + 0.04, 2.68),
+        (y_wall + 0.04, 2.54),
+        (y_wall - 0.72, 2.28),
+    ]
+    parts.append(make_extruded_profile_x("PorchAwning", awning_prof, 2.50, col, mat_roof, center_x=px, bevel=0.015, bevel_segments=1, smooth=False))
+    snow_awning = make_scalloped_snow_blanket(
+        "PorchAwningSnow", 2.56, y_wall - 0.74, y_wall + 0.02, 2.38, 2.68, 0.105, col, mat_snow, nx=13, ny=4, scallop_amp=0.045,
+    )
+    snow_awning.location.x += px
+    parts.append(snow_awning)
+
+    # 7. Warm multi-pane windows (1 lower right, 2 upper left/right)
+    add_window(parts, "WinLowR", 1.55, y_wall, 1.52, 1.24, 1.18, col, mat_frame, mat_stone, mat_glow, mat_snow)
+    add_window(parts, "WinUpL", -1.45, y_wall, 3.70, 1.22, 1.16, col, mat_frame, mat_stone, mat_glow, mat_snow)
+    add_window(parts, "WinUpR", 1.50, y_wall, 3.70, 1.22, 1.16, col, mat_frame, mat_stone, mat_glow, mat_snow)
 
     merged = join_mesh_objects(parts, "courtyard_porch")
     ground_bottom_center([merged], center_xy=True)

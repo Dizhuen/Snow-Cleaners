@@ -1,7 +1,7 @@
 # courtyard_porch
 
-Stylized low-poly residential courtyard porch with snow-covered canopy for Snow Cleaners.
+Cozy sunlit matte-clay 2-story apartment building facade with stone porch, pitched entryway awning, warm golden glowing multi-pane windows, terracotta brick lower floor (`#AD634E`), warm stone corner quoins (`#D4C7B4`), cream plaster upper floor (`#EADBC2`), and plush matte `#F4F8FF` scalloped snow blankets.
 
-- **Dimensions**: 3.60 m (W) x 1.60 m (D) x 2.65 m (H)
-- **Pivot**: bottom_center (Z=0 under concrete steps)
-- **Parts**: two-step concrete landing, warm plaster/brick entryway facade wall, wooden entrance door with metallic handle and warm transom window, two front support columns, sloped metal canopy roof with thick winter snow blanket, and glowing warm porch sconce lamp.
+- Footprint depth kept `<= 1.8m` forward so it frames the courtyard without clipping playable space (`z <= 8.0`).
+- Bottom-grounded at `Z=0`, faces `-Y` forward, zero `Skeleton3D`.
+- Triangle budget: target `<= 2,800` tris (`max_tris: 3500`).

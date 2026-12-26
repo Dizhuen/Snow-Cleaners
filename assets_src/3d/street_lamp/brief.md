@@ -1,7 +1,6 @@
 # street_lamp
 
-Stylized low-poly warm winter courtyard/square cast-iron street lamp for Snow Cleaners.
+Cozy tapered fluted dark-iron street lamp (`#454B52`) with ornate chamfered plinth base, hexagonal lantern housing with warm golden glow (`#FFE08A`, emit `2.2`), pointed hexagonal roof cap, and plush matte `#F4F8FF` snow cap.
 
-- **Dimensions**: 0.55 m (W) x 0.55 m (D) x 3.60 m (H)
-- **Pivot**: bottom_center (Z=0 under base plinth)
-- **Parts**: cast-iron octagonal base plinth and collar, tapered iron post with mid-ring, lantern base saucer, warm glowing amber glass lantern housing with 4 iron corner ribs, sloped pyramidal iron roof with finial and winter snow cap.
+- Bottom-grounded at `Z=0`, faces `-Y` forward, zero `Skeleton3D`.
+- Triangle budget: target `<= 950` tris (`max_tris: 1400`).

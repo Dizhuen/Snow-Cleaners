@@ -2,13 +2,13 @@
   "asset": "courtyard_porch",
   "category": "architectural_piece",
   "target_dimensions_m": [
-    3.6,
-    1.6,
-    2.65
+    6.2,
+    1.8,
+    5.2
   ],
   "dimension_tolerance_ratio": 0.15,
   "pivot_rule": "bottom_center",
-  "max_tris": 8500,
+  "max_tris": 3500,
   "allow_open_shells": false,
   "allow_tiling_uvs": false,
   "require_rig": false,
