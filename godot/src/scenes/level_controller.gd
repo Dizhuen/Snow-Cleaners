@@ -35,6 +35,23 @@ var _last_tool_id: int = -1
 var _last_blower_unlocked: bool = false
 var _last_auto_select: bool = true
 
+# Live Open-World Systems (M1-M4 integrated in playable build)
+var warmth_stars: int = 0
+var frost_crystals: int = 0
+var world_atmosphere: WorldAtmosphere = null
+var district_progression: DistrictProgression = null
+var district_hazards: DistrictHazards = null
+var furnace_fast_travel: FurnaceFastTravel = null
+var helper_fleet: HelperFleetManager = null
+var open_world_vehicles: OpenWorldVehicles = null
+var world_streamer: WorldStreamer = null
+var sector_builder: OpenWorldSectorBuilder = null
+var world_minimap: WorldMinimap = null
+var open_world_panel: OpenWorldPanel = null
+var fleet_panel: FleetAssignmentPanel = null
+var world_status_label: Label = null
+var _world_ui_timer: float = 0.0
+
 @onready var snow_renderer: SnowBlanketRenderer = $SnowBlanketRenderer
 @onready var clump_pool: SnowClumpPool = $SnowClumpPool
 @onready var particle_pool: SnowParticlePool = $SnowParticlePool
@@ -44,6 +61,10 @@ var _last_auto_select: bool = true
 @onready var mounds_root: Node3D = $Mounds
 @onready var helpers_root: Node3D = $Helpers
 @onready var ambient_snowfall: CPUParticles3D = get_node_or_null("AmbientSnowfall") as CPUParticles3D
+@onready var sun_light: DirectionalLight3D = get_node_or_null("SunLight") as DirectionalLight3D
+@onready var world_env: WorldEnvironment = get_node_or_null("WorldEnvironment") as WorldEnvironment
+@onready var hud_root: Control = get_node_or_null("GameHUD/RootControl") as Control
+@onready var top_hbox: HBoxContainer = get_node_or_null("GameHUD/RootControl/TopBar/TopMargin/TopHBox") as HBoxContainer
 
 @onready var virtual_joystick: TouchJoystick = $GameHUD/RootControl/VirtualJoystick
 @onready var touch_controls: TouchControls = $GameHUD/RootControl/TouchControls
@@ -71,6 +92,7 @@ func _ready() -> void:
 
 	_disable_static_prop_shadows()
 	_connect_ui_signals()
+	_setup_open_world_live_systems()
 	restart_level()
 
 
@@ -227,6 +249,9 @@ func _physics_process(delta: float) -> void:
 	# 5. Check 100% completion
 	if grid.get_remaining_snow_cells() <= 0 and not is_completed:
 		_complete_location()
+
+	# 5b. Live Open-World tick (Atmosphere, Minimap, Fleet SIM_MODE_STATISTICAL, Sectors)
+	_tick_open_world_live(delta)
 
 	# 6. Event-driven / dirty-checked HUD sync
 	_sync_hud_if_dirty()
@@ -627,3 +652,233 @@ func _disable_static_prop_shadows() -> void:
 			(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for child in cur.get_children():
 			stack.append(child)
+
+
+func _setup_open_world_live_systems() -> void:
+	world_atmosphere = WorldAtmosphere.new()
+	district_progression = DistrictProgression.new()
+	district_hazards = DistrictHazards.new()
+	furnace_fast_travel = FurnaceFastTravel.new()
+	helper_fleet = HelperFleetManager.new()
+	open_world_vehicles = OpenWorldVehicles.new()
+	world_streamer = WorldStreamer.new()
+
+	sector_builder = OpenWorldSectorBuilder.new()
+	sector_builder.name = "OpenWorldSectors"
+	add_child(sector_builder)
+
+	if hud_root != null:
+		# Interactive 192x192 m Minimap pinned top-right below TopBar
+		world_minimap = WorldMinimap.new()
+		world_minimap.name = "WorldMinimap"
+		world_minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		world_minimap.offset_left = -180.0
+		world_minimap.offset_top = 84.0
+		world_minimap.offset_right = -16.0
+		world_minimap.offset_bottom = 248.0
+		world_minimap.custom_minimum_size = Vector2(164.0, 164.0)
+		hud_root.add_child(world_minimap)
+		world_minimap.configure(district_progression, furnace_fast_travel, district_hazards)
+		world_minimap.fast_travel_requested.connect(_on_fast_travel_requested)
+
+		# Live weather / time-of-day / currencies status badge right below minimap
+		var status_panel := PanelContainer.new()
+		status_panel.name = "WorldStatusBadge"
+		status_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		status_panel.offset_left = -280.0
+		status_panel.offset_top = 254.0
+		status_panel.offset_right = -16.0
+		status_panel.offset_bottom = 290.0
+		hud_root.add_child(status_panel)
+		world_status_label = Label.new()
+		world_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		world_status_label.add_theme_font_size_override("font_size", 13)
+		world_status_label.text = "D0 · Штиль · Утро · ★0 💎0"
+		status_panel.add_child(world_status_label)
+
+		# Open-World Overlay Panel
+		open_world_panel = OpenWorldPanel.new()
+		open_world_panel.name = "OpenWorldPanel"
+		open_world_panel.set_anchors_preset(Control.PRESET_CENTER)
+		open_world_panel.offset_left = -310.0
+		open_world_panel.offset_top = -220.0
+		open_world_panel.offset_right = 310.0
+		open_world_panel.offset_bottom = 220.0
+		hud_root.add_child(open_world_panel)
+		open_world_panel.configure(district_progression, furnace_fast_travel, world_atmosphere, open_world_vehicles)
+		open_world_panel.district_unlock_requested.connect(_on_district_unlock_requested)
+		open_world_panel.fast_travel_requested.connect(_on_fast_travel_requested)
+		open_world_panel.weather_cycle_requested.connect(_on_weather_cycle_requested)
+		open_world_panel.tod_cycle_requested.connect(_on_tod_cycle_requested)
+		open_world_panel.vehicle_action_requested.connect(_on_vehicle_action_requested)
+
+		# Fleet Assignment Overlay Panel
+		fleet_panel = FleetAssignmentPanel.new()
+		fleet_panel.name = "FleetAssignmentPanel"
+		fleet_panel.set_anchors_preset(Control.PRESET_CENTER)
+		fleet_panel.offset_left = -260.0
+		fleet_panel.offset_top = -200.0
+		fleet_panel.offset_right = 260.0
+		fleet_panel.offset_bottom = 200.0
+		hud_root.add_child(fleet_panel)
+		fleet_panel.configure(helper_fleet, district_progression)
+		fleet_panel.helper_hired.connect(_on_fleet_helper_hired)
+
+	if top_hbox != null:
+		var world_btn := Button.new()
+		world_btn.name = "OpenWorldButton"
+		world_btn.text = "Мир"
+		world_btn.custom_minimum_size = Vector2(78.0, 44.0)
+		world_btn.add_theme_font_size_override("font_size", 17)
+		world_btn.pressed.connect(_on_open_world_button_pressed)
+		top_hbox.add_child(world_btn)
+
+		var fleet_btn := Button.new()
+		fleet_btn.name = "FleetButton"
+		fleet_btn.text = "Флот"
+		fleet_btn.custom_minimum_size = Vector2(78.0, 44.0)
+		fleet_btn.add_theme_font_size_override("font_size", 17)
+		fleet_btn.pressed.connect(_on_fleet_button_pressed)
+		top_hbox.add_child(fleet_btn)
+
+	if world_atmosphere != null:
+		world_atmosphere.apply_to_scene(sun_light, world_env, ambient_snowfall)
+
+
+func _tick_open_world_live(delta: float) -> void:
+	if world_atmosphere != null:
+		world_atmosphere.tick(delta)
+		world_atmosphere.apply_to_scene(sun_light, world_env, ambient_snowfall)
+
+	if district_progression != null and grid != null:
+		district_progression.set_district_clear_ratio(&"D0", grid.get_clear_ratio())
+		if player != null:
+			district_progression.update_player_district(player.global_position)
+			if district_progression.get_unlocked_district_ids().size() > 1 and world_streamer != null and sector_builder != null:
+				var diff: Dictionary = world_streamer.update_focus(player.global_position, player.velocity)
+				sector_builder.sync_with_streamer(diff)
+
+	if helper_fleet != null and district_progression != null:
+		var sim_res: Dictionary = helper_fleet.tick_fleet(delta, district_progression.current_district_id, district_progression)
+		var earned: int = int(sim_res["coins_earned"])
+		if earned > 0:
+			add_coins(earned)
+
+	_world_ui_timer = maxf(_world_ui_timer - delta, 0.0)
+	if _world_ui_timer <= 0.0:
+		_world_ui_timer = 0.25
+		if world_minimap != null and player != null:
+			world_minimap.update_player_marker(player.global_position, player.get_tool_forward_direction())
+		_refresh_world_status_badge()
+
+
+func _refresh_world_status_badge() -> void:
+	if world_status_label == null or world_atmosphere == null or district_progression == null:
+		return
+	var w_name: String = String(world_atmosphere.get_current_weather().get("name", "Штиль"))
+	var t_name: String = String(world_atmosphere.get_current_tod_blended().get("name", "Утро"))
+	world_status_label.text = "%s · %s · %s · ★%d 💎%d" % [
+		String(district_progression.current_district_id),
+		w_name,
+		t_name,
+		warmth_stars,
+		frost_crystals,
+	]
+
+
+func _on_open_world_button_pressed() -> void:
+	if fleet_panel != null and fleet_panel.visible:
+		fleet_panel.close_panel()
+	if upgrade_panel != null and upgrade_panel.visible:
+		upgrade_panel.close_panel()
+	if open_world_panel != null:
+		open_world_panel.toggle_panel(coins, warmth_stars, frost_crystals)
+
+
+func _on_fleet_button_pressed() -> void:
+	if open_world_panel != null and open_world_panel.visible:
+		open_world_panel.close_panel()
+	if upgrade_panel != null and upgrade_panel.visible:
+		upgrade_panel.close_panel()
+	if fleet_panel != null:
+		if fleet_panel.visible:
+			fleet_panel.close_panel()
+		else:
+			fleet_panel.open_panel(coins)
+
+
+func _on_district_unlock_requested(district_id: StringName) -> void:
+	if district_progression == null:
+		return
+	var res: Dictionary = district_progression.unlock_district(district_id, coins, warmth_stars)
+	if bool(res["ok"]):
+		coins = int(res["remaining_coins"])
+		warmth_stars = int(res["remaining_stars"]) + 1 # Award 1 Warmth Star per newly unlocked district
+		if furnace_fast_travel != null:
+			var f_list: Array[Dictionary] = FurnaceFastTravel.get_furnaces_in_district(district_id)
+			if not f_list.is_empty():
+				furnace_fast_travel.unlock_furnace(f_list[0]["id"] as StringName)
+		if player != null:
+			player.set_arena_bounds(Vector2(95.0, 110.0))
+		_refresh_coins_and_upgrades_ui()
+		if open_world_panel != null:
+			open_world_panel.refresh(coins, warmth_stars, frost_crystals)
+		if world_minimap != null:
+			world_minimap.queue_redraw()
+
+
+func _on_fast_travel_requested(furnace_id: StringName) -> void:
+	if furnace_fast_travel == null or player == null:
+		return
+	var res: Dictionary = furnace_fast_travel.execute_fast_travel(furnace_id, district_progression)
+	if bool(res["ok"]):
+		player.global_position = res["spawn_pos"] as Vector3
+		player.velocity = Vector3.ZERO
+		if open_world_panel != null and open_world_panel.visible:
+			open_world_panel.close_panel()
+		if world_minimap != null:
+			world_minimap.update_player_marker(player.global_position, player.get_tool_forward_direction())
+		_refresh_world_status_badge()
+
+
+func _on_weather_cycle_requested() -> void:
+	if world_atmosphere != null:
+		world_atmosphere.cycle_weather_next()
+		world_atmosphere.apply_to_scene(sun_light, world_env, ambient_snowfall)
+		_refresh_world_status_badge()
+		if open_world_panel != null:
+			open_world_panel.refresh(coins, warmth_stars, frost_crystals)
+
+
+func _on_tod_cycle_requested() -> void:
+	if world_atmosphere != null:
+		world_atmosphere.cycle_tod_next()
+		world_atmosphere.apply_to_scene(sun_light, world_env, ambient_snowfall)
+		_refresh_world_status_badge()
+		if open_world_panel != null:
+			open_world_panel.refresh(coins, warmth_stars, frost_crystals)
+
+
+func _on_vehicle_action_requested(vehicle_id: StringName) -> void:
+	if open_world_vehicles == null:
+		return
+	if open_world_vehicles.is_vehicle_unlocked(vehicle_id):
+		if open_world_vehicles.mounted_vehicle_id == vehicle_id:
+			open_world_vehicles.dismount_vehicle()
+		else:
+			open_world_vehicles.mount_vehicle(vehicle_id)
+	else:
+		var res: Dictionary = open_world_vehicles.unlock_vehicle(vehicle_id, coins, warmth_stars)
+		if bool(res["ok"]):
+			coins = int(res["remaining_coins"])
+			warmth_stars = int(res["remaining_stars"])
+			open_world_vehicles.mount_vehicle(vehicle_id)
+	_refresh_coins_and_upgrades_ui()
+	if open_world_panel != null:
+		open_world_panel.refresh(coins, warmth_stars, frost_crystals)
+
+
+func _on_fleet_helper_hired(_type_id: StringName, _district_id: StringName) -> void:
+	if fleet_panel != null:
+		coins = fleet_panel._coins
+		_refresh_coins_and_upgrades_ui()

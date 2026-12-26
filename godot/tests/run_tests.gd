@@ -26,6 +26,7 @@ func _run() -> void:
 	TestOpenWorldM1Sparse.run_all(t, self)
 	TestOpenWorldM2.run_all(t, self)
 	TestOpenWorldM3.run_all(t, self)
+	TestOpenWorldM4.run_all(t, self)
 
 	# Verify main scene loads and instantiates cleanly
 	var main_packed: PackedScene = load("res://src/scenes/courtyard_level.tscn")

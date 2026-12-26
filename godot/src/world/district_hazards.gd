@@ -12,6 +12,7 @@ const SALTED_FRICTION_SCALE: float = 1.0
 
 var black_ice_zones: Array[Dictionary] = []
 var roof_avalanche_zones: Array[Dictionary] = []
+var permafrost_zones: Array[Dictionary] = []
 
 
 func _init() -> void:
@@ -87,6 +88,27 @@ func reset() -> void:
 			"timer": 34.0,
 			"is_warning": false,
 			"drop_amount": 0.72,
+		},
+	]
+
+	permafrost_zones = [
+		{
+			"id": &"perma_d7_ridge_west",
+			"district_id": &"D7",
+			"bounds": Rect2(-82.0, -98.0, 28.0, 26.0),
+			"crystals_remaining": 6,
+		},
+		{
+			"id": &"perma_d7_observatory_core",
+			"district_id": &"D7",
+			"bounds": Rect2(-52.0, -96.0, 26.0, 24.0),
+			"crystals_remaining": 8,
+		},
+		{
+			"id": &"perma_d7_lighthouse_cliff",
+			"district_id": &"D7",
+			"bounds": Rect2(-20.0, -104.0, 24.0, 24.0),
+			"crystals_remaining": 10,
 		},
 	]
 
@@ -204,3 +226,26 @@ func get_active_warnings() -> Array[Dictionary]:
 				"time_left": float(zone["timer"]),
 			})
 	return out
+
+
+## Mines permafrost in D7 when using Tier 10..12 vehicles; yields Frost Crystals.
+func mine_permafrost(world_pos: Vector3, radius_m: float, can_break_permafrost: bool) -> Dictionary:
+	if not can_break_permafrost:
+		return {"broken": 0, "frost_crystals_earned": 0}
+	var p := Vector2(world_pos.x, world_pos.z)
+	var broken: int = 0
+	var crystals: int = 0
+	for zone in permafrost_zones:
+		var rem: int = int(zone["crystals_remaining"])
+		if rem <= 0:
+			continue
+		var rect: Rect2 = zone["bounds"] as Rect2
+		var closest := Vector2(
+			clampf(p.x, rect.position.x, rect.end.x),
+			clampf(p.y, rect.position.y, rect.end.y)
+		)
+		if p.distance_squared_to(closest) <= radius_m * radius_m:
+			zone["crystals_remaining"] = rem - 1
+			broken += 1
+			crystals += 1
+	return {"broken": broken, "frost_crystals_earned": crystals}

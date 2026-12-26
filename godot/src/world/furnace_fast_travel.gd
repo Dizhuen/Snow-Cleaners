@@ -154,6 +154,32 @@ static func get_all_furnaces() -> Array[Dictionary]:
 			"unlock_cost": 3100,
 			"default_unlocked": false,
 		},
+		# D3 — Town Hall Square & Winter Fair (4 furnaces)
+		{"id": &"furnace_d3_south", "district_id": &"D3", "name": "Печь южного входа ярмарки", "world_pos": Vector3(4.0, 0.0, -16.0), "unlock_cost": 1350, "default_unlocked": false},
+		{"id": &"furnace_d3_square", "district_id": &"D3", "name": "Печь Ратушной площади", "world_pos": Vector3(18.0, 0.0, -32.0), "unlock_cost": 1650, "default_unlocked": false},
+		{"id": &"furnace_d3_east", "district_id": &"D3", "name": "Печь торговых рядов", "world_pos": Vector3(38.0, 0.0, -24.0), "unlock_cost": 1950, "default_unlocked": false},
+		{"id": &"furnace_d3_north", "district_id": &"D3", "name": "Печь у крыльца Ратуши", "world_pos": Vector3(22.0, 0.0, -48.0), "unlock_cost": 2300, "default_unlocked": false},
+		# D4 — Alpine Chalet Alley (5 furnaces)
+		{"id": &"furnace_d4_south", "district_id": &"D4", "name": "Печь южного шале", "world_pos": Vector3(68.0, 0.0, 56.0), "unlock_cost": 2800, "default_unlocked": false},
+		{"id": &"furnace_d4_mid_south", "district_id": &"D4", "name": "Печь аллеи шале (Юг)", "world_pos": Vector3(72.0, 0.0, 24.0), "unlock_cost": 3200, "default_unlocked": false},
+		{"id": &"furnace_d4_center", "district_id": &"D4", "name": "Печь центральной террасы", "world_pos": Vector3(70.0, 0.0, 0.0), "unlock_cost": 3600, "default_unlocked": false},
+		{"id": &"furnace_d4_mid_north", "district_id": &"D4", "name": "Печь аллеи шале (Север)", "world_pos": Vector3(72.0, 0.0, -24.0), "unlock_cost": 4100, "default_unlocked": false},
+		{"id": &"furnace_d4_north", "district_id": &"D4", "name": "Печь верхнего шале", "world_pos": Vector3(74.0, 0.0, -46.0), "unlock_cost": 4600, "default_unlocked": false},
+		# D6 — Gondola Plaza (5 furnaces)
+		{"id": &"furnace_d6_west", "district_id": &"D6", "name": "Печь западного подъёмника", "world_pos": Vector3(22.0, 0.0, -72.0), "unlock_cost": 6800, "default_unlocked": false},
+		{"id": &"furnace_d6_center", "district_id": &"D6", "name": "Печь площади канатки", "world_pos": Vector3(48.0, 0.0, -84.0), "unlock_cost": 7900, "default_unlocked": false},
+		{"id": &"furnace_d6_east", "district_id": &"D6", "name": "Печь восточной станции", "world_pos": Vector3(80.0, 0.0, -74.0), "unlock_cost": 9200, "default_unlocked": false},
+		{"id": &"furnace_d6_upper_west", "district_id": &"D6", "name": "Печь верхней смотровой", "world_pos": Vector3(34.0, 0.0, -102.0), "unlock_cost": 10800, "default_unlocked": false},
+		{"id": &"furnace_d6_upper_east", "district_id": &"D6", "name": "Печь восточного склона", "world_pos": Vector3(78.0, 0.0, -102.0), "unlock_cost": 12400, "default_unlocked": false},
+		# D7 — Observatory Ridge & Lighthouse (5 furnaces)
+		{"id": &"furnace_d7_east", "district_id": &"D7", "name": "Печь подъёма к обсерватории", "world_pos": Vector3(-6.0, 0.0, -72.0), "unlock_cost": 16000, "default_unlocked": false},
+		{"id": &"furnace_d7_mid", "district_id": &"D7", "name": "Печь купола обсерватории", "world_pos": Vector3(-38.0, 0.0, -82.0), "unlock_cost": 19500, "default_unlocked": false},
+		{"id": &"furnace_d7_west", "district_id": &"D7", "name": "Печь западного хребта", "world_pos": Vector3(-76.0, 0.0, -74.0), "unlock_cost": 23000, "default_unlocked": false},
+		{"id": &"furnace_d7_beacon", "district_id": &"D7", "name": "Печь у зимнего Маяка", "world_pos": Vector3(-82.0, 0.0, -102.0), "unlock_cost": 28000, "default_unlocked": false},
+		{"id": &"furnace_d7_summit", "district_id": &"D7", "name": "Печь вершины обсерватории", "world_pos": Vector3(-28.0, 0.0, -104.0), "unlock_cost": 34000, "default_unlocked": false},
+		# D8 — Western Pine Forest (2 furnaces)
+		{"id": &"furnace_d8_south", "district_id": &"D8", "name": "Печь южной просеки бора", "world_pos": Vector3(-80.0, 0.0, 18.0), "unlock_cost": 2400, "default_unlocked": false},
+		{"id": &"furnace_d8_north", "district_id": &"D8", "name": "Печь северной поляны бора", "world_pos": Vector3(-80.0, 0.0, -28.0), "unlock_cost": 3100, "default_unlocked": false},
 	]
 
 

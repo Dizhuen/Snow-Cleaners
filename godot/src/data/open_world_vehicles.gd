@@ -8,6 +8,9 @@ extends RefCounted
 const TIER_MINI_ATV: int = 7
 const TIER_SKID_STEER: int = 8
 const TIER_SALT_TRUCK: int = 9
+const TIER_SNOWCAT: int = 10
+const TIER_ROTARY_BLOWER: int = 11
+const TIER_SOLAR_HARVESTER: int = 12
 
 var unlocked_vehicles: Dictionary = {} # StringName -> bool
 var mounted_vehicle_id: StringName = &""
@@ -56,6 +59,51 @@ static func get_all_vehicle_specs() -> Array[Dictionary]:
 			"can_salt_black_ice": true,
 			"heat_power": 0.50,
 			"berm_push_strength": 0.25,
+		},
+		{
+			"tier": TIER_SNOWCAT,
+			"id": &"tracked_snowcat",
+			"name": "Гусеничный ратрак",
+			"unlock_coins": 155000,
+			"unlock_stars": 8,
+			"work_radius": 3.80,
+			"move_speed": 8.4,
+			"backpack_bonus": 650.0,
+			"can_break_crust": true,
+			"can_salt_black_ice": false,
+			"can_break_permafrost": true,
+			"heat_power": 0.25,
+			"berm_push_strength": 0.90,
+		},
+		{
+			"tier": TIER_ROTARY_BLOWER,
+			"id": &"rotary_snowblower",
+			"name": "Роторный очиститель",
+			"unlock_coins": 290000,
+			"unlock_stars": 12,
+			"work_radius": 4.30,
+			"move_speed": 8.8,
+			"backpack_bonus": 950.0,
+			"can_break_crust": true,
+			"can_salt_black_ice": true,
+			"can_break_permafrost": true,
+			"heat_power": 0.65,
+			"berm_push_strength": 0.45,
+		},
+		{
+			"tier": TIER_SOLAR_HARVESTER,
+			"id": &"solar_thermo_harvester",
+			"name": "Солнечный термо-комбайн",
+			"unlock_coins": 600000,
+			"unlock_stars": 18,
+			"work_radius": 4.90,
+			"move_speed": 9.4,
+			"backpack_bonus": 1400.0,
+			"can_break_crust": true,
+			"can_salt_black_ice": true,
+			"can_break_permafrost": true,
+			"heat_power": 1.40,
+			"berm_push_strength": 0.20,
 		},
 	]
 
@@ -164,6 +212,10 @@ func apply_vehicle_work(
 	var ice_neut: int = 0
 	if can_salt and hazards != null:
 		ice_neut = hazards.neutralize_black_ice(work_center, radius * 1.30, 1.0)
+	var crystals: int = 0
+	if bool(spec.get("can_break_permafrost", false)) and hazards != null:
+		var pm: Dictionary = hazards.mine_permafrost(work_center, radius * 1.15, true)
+		crystals = int(pm["frost_crystals_earned"])
 
 	return {
 		"vehicle_id": mounted_vehicle_id,
@@ -172,4 +224,5 @@ func apply_vehicle_work(
 		"cells_cleared": int(work_res["cells_cleared"]),
 		"melted_cells": melted,
 		"ice_neutralized": ice_neut,
+		"frost_crystals_earned": crystals,
 	}

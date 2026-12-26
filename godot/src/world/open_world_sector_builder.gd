@@ -35,7 +35,7 @@ static func get_sector_blueprint(sector_coord: Vector2i) -> Dictionary:
 	var props: Dictionary = {} # model_key (StringName) -> Array[Transform3D]
 	var districts_covered: Array[StringName] = []
 
-	for d_id in [&"D0b", &"D1", &"D2", &"D5"]:
+	for d_id in [&"D0b", &"D1", &"D2", &"D3", &"D4", &"D5", &"D6", &"D7", &"D8"]:
 		var d_info: Dictionary = WorldDistricts.get_district_by_id(d_id)
 		var d_rect: Rect2 = d_info["bounds"] as Rect2
 		if sector_rect.intersects(d_rect):
@@ -125,6 +125,38 @@ static func _get_m2_master_placements() -> Array[Dictionary]:
 		list.append({"model": &"stone_wall", "pos": Vector3(x, 0.0, 78.8), "rot_y": 0.0, "scale": 1.0})
 		list.append({"model": &"snowbank", "pos": Vector3(x + 6.0, 0.0, 47.0), "rot_y": 180.0, "scale": 1.10})
 	list.append({"model": &"archway", "pos": Vector3(12.0, 0.0, 45.2), "rot_y": 0.0, "scale": 1.15})
+
+	# === D3: Ратушная площадь и Зимняя ярмарка (X[-10..48], Z[-56..-8]) ===
+	for x in [0.0, 16.0, 32.0, 42.0]:
+		list.append({"model": &"cottage", "pos": Vector3(x, 0.0, -50.0), "rot_y": 0.0, "scale": 1.12})
+		list.append({"model": &"street_lamp", "pos": Vector3(x + 4.0, 0.0, -28.0), "rot_y": 0.0, "scale": 1.0})
+		list.append({"model": &"park_bench", "pos": Vector3(x - 3.0, 0.0, -34.0), "rot_y": 180.0, "scale": 1.0})
+	list.append({"model": &"archway", "pos": Vector3(0.0, 0.0, -9.2), "rot_y": 0.0, "scale": 1.1})
+	list.append({"model": &"snowman", "pos": Vector3(18.0, 0.0, -30.0), "rot_y": 25.0, "scale": 1.15})
+
+	# === D4: Аллея горных шале (X[48..96], Z[-56..80]) ===
+	for z in [-44.0, -16.0, 12.0, 40.0, 66.0]:
+		list.append({"model": &"cottage", "pos": Vector3(88.0, 0.0, z), "rot_y": -90.0, "scale": 1.08})
+		list.append({"model": &"street_lamp", "pos": Vector3(66.0, 0.0, z), "rot_y": 90.0, "scale": 1.0})
+		list.append({"model": &"pine_tree", "pos": Vector3(54.0, 0.0, z + 6.0), "rot_y": 45.0, "scale": 1.2})
+
+	# === D6: Площадь канатной дороги (X[10..96], Z[-112..-56]) ===
+	for x in [20.0, 42.0, 64.0, 84.0]:
+		list.append({"model": &"stone_wall", "pos": Vector3(x, 0.0, -108.0), "rot_y": 0.0, "scale": 1.05})
+		list.append({"model": &"street_lamp", "pos": Vector3(x, 0.0, -80.0), "rot_y": 0.0, "scale": 1.0})
+		list.append({"model": &"snowbank", "pos": Vector3(x + 6.0, 0.0, -64.0), "rot_y": 15.0, "scale": 1.15})
+
+	# === D7: Хребет обсерватории и Маяк (X[-96..10], Z[-112..-56]) ===
+	for x in [-86.0, -60.0, -34.0, -8.0]:
+		list.append({"model": &"pine_tree", "pos": Vector3(x, 0.0, -104.0), "rot_y": 60.0, "scale": 1.25})
+		list.append({"model": &"snowbank", "pos": Vector3(x + 10.0, 0.0, -78.0), "rot_y": 110.0, "scale": 1.20})
+		list.append({"model": &"street_lamp", "pos": Vector3(x + 4.0, 0.0, -66.0), "rot_y": 0.0, "scale": 1.0})
+
+	# === D8: Западный сосновый бор (X[-96..-64], Z[-56..44]) ===
+	for z in [-44.0, -24.0, -4.0, 16.0, 34.0]:
+		list.append({"model": &"pine_tree", "pos": Vector3(-88.0, 0.0, z), "rot_y": 30.0, "scale": 1.26})
+		list.append({"model": &"pine_tree", "pos": Vector3(-72.0, 0.0, z + 6.0), "rot_y": 145.0, "scale": 1.18})
+		list.append({"model": &"snowbank", "pos": Vector3(-80.0, 0.0, z - 4.0), "rot_y": 80.0, "scale": 1.10})
 
 	return list
 
