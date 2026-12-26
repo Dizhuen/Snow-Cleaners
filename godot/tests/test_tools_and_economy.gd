@@ -44,9 +44,11 @@ static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> voi
 	var crust_idx: int = grid.get_cell_index(16, 16)
 	grid.types[crust_idx] = SnowGridData.CELL_CRUST
 	grid.heights[crust_idx] = 1.0
-	var loose_idx: int = grid.get_cell_index(8, 8)
-	grid.types[loose_idx] = SnowGridData.CELL_LOOSE
-	grid.heights[loose_idx] = 1.0
+	for dz in range(-1, 3):
+		for dx in range(-1, 3):
+			var l_idx: int = grid.get_cell_index(8 + dx, 8 + dz)
+			grid.types[l_idx] = SnowGridData.CELL_LOOSE
+			grid.heights[l_idx] = 1.0
 	var behind_idx: int = grid.get_cell_index(8, 20)
 	grid.types[behind_idx] = SnowGridData.CELL_LOOSE
 	grid.heights[behind_idx] = 1.0
