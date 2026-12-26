@@ -264,10 +264,9 @@ func vacuum_underfoot_loose(delta: float) -> float:
 	var res: Dictionary = grid.work_radius_budgeted(
 		intake_pos,
 		VACUUM_RADIUS,
+		0.0,
 		budget,
-		false,
-		true,
-		0.0
+		false
 	)
 	var got: float = float(res.get("collected", 0.0))
 	if got > 0.0:
