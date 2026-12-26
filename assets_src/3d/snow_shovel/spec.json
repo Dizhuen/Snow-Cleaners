@@ -4,15 +4,16 @@
   "target_dimensions_m": [
     0.85,
     0.52,
-    0.55
+    0.58
   ],
   "dimension_tolerance_ratio": 0.15,
   "pivot_rule": "bottom_center",
-  "max_tris": 6000,
+  "max_tris": 2000,
   "allow_open_shells": false,
   "allow_tiling_uvs": false,
   "require_rig": false,
   "export_formats": [
     "glb"
-  ]
+  ],
+  "notes": "Matte-clay / vinyl-toy snow pusher shovel (exact 0.850 m X width) with rounded dark steel scoop blade, warm wooden shaft, and compact wooden T/D-grip passing through (-0.04, +0.266, +0.548) and (+0.035, +0.150, +0.415). Single merged mesh snow_shovel."
 }

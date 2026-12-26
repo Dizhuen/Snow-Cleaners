@@ -1,4 +1,16 @@
-"""High-craft stylized 6-bone rigged & animated snow blower for Snow Cleaners (Blender 5.3.1)."""
+"""Matte-clay / vinyl-toy snow_blower for Snow Cleaners (Blender 5.3.1).
+
+Faces -Y in Blender (= +Z forward in Godot). Grounded at Z=0, ZERO Skeleton3D.
+Width: 1.25 m along X, depth: ~0.72 m along Y.
+Handlebar grips centered at exact Blender (±0.24, +0.395, +0.905) for 2-bone Arm IK.
+
+Exact 5 rigid parts & Blender world pivots:
+  Blower_Chassis (0.0,   0.0,   0.0)
+    ├── Auger_Rotor  (0.0,  -0.18,  0.245)
+    ├── Chute_Nozzle (0.0,  -0.08,  0.48)
+    ├── Wheel_L      (-0.33, 0.16,  0.17)
+    └── Wheel_R      (0.33,  0.16,  0.17)
+"""
 from __future__ import annotations
 
 import math
@@ -9,46 +21,57 @@ import bmesh
 import bpy
 from mathutils import Vector
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "assets_src" / "3d"))
-sys.path.insert(0, str(ROOT / ".blender-studio"))
+ASSETS_3D = Path(__file__).resolve().parents[1]
+if str(ASSETS_3D) not in sys.path:
+    sys.path.insert(0, str(ASSETS_3D))
 
-from blender_kit import export, scene  # type: ignore
 from craft_helpers import (  # type: ignore
-    bind_meshes_to_bone,
     catmull_rom_sample,
-    create_armature,
-    export_animated_glb,
+    finalize_and_export,
     finalize_bmesh,
     make_beveled_box,
     make_beveled_cylinder,
     make_pbr_material,
+    make_pivoted_part,
+    make_snow_pillow,
+    make_sphere_sculpt,
     make_swept_tube,
-    push_pose_action_to_nla,
+    srgb,
 )
 
 
-def make_auger_hood(name: str, width_x: float, col, mat) -> bpy.types.Object:
-    """Curved open-front steel snow-blower auger intake housing (faces -Y)."""
+def _clear_scene() -> None:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def _make_pillowed_auger_hood(
+    name: str,
+    width_x: float,
+    col: bpy.types.Collection,
+    mat: bpy.types.Material,
+) -> bpy.types.Object:
+    """Thick curved pillowed orange auger housing (open toward -Y) with soft rolled edges."""
     bm = bmesh.new()
     nx, na = 14, 12
     half_x = width_x * 0.5
-    r_in = 0.215
-    r_out = 0.242
-    cy, cz = -0.17, 0.245
+    r_in = 0.212
+    r_out = 0.252
+    cy, cz = -0.175, 0.248
     inner_grid = []
     outer_grid = []
     for ix in range(nx):
         u = ix / (nx - 1)
         x = -half_x + width_x * u
+        # Gentle pillowed arch across X width
+        edge_round = 1.0 - 0.08 * ((2.0 * u - 1.0) ** 4)
         in_row = []
         out_row = []
         for ia in range(na):
-            ang = math.radians(-70.0 + 185.0 * ia / (na - 1))
+            ang = math.radians(-68.0 + 188.0 * ia / (na - 1))
             dy = math.cos(ang)
             dz = math.sin(ang)
-            in_row.append(bm.verts.new(Vector((x, cy + dy * r_in, cz + dz * r_in))))
-            out_row.append(bm.verts.new(Vector((x, cy + dy * r_out, cz + dz * r_out))))
+            in_row.append(bm.verts.new(Vector((x, cy + dy * r_in, cz + dz * r_in * edge_round))))
+            out_row.append(bm.verts.new(Vector((x, cy + dy * r_out, cz + dz * r_out * edge_round))))
         inner_grid.append(in_row)
         outer_grid.append(out_row)
 
@@ -56,7 +79,6 @@ def make_auger_hood(name: str, width_x: float, col, mat) -> bpy.types.Object:
         for ia in range(na - 1):
             bm.faces.new((outer_grid[ix][ia], outer_grid[ix + 1][ia], outer_grid[ix + 1][ia + 1], outer_grid[ix][ia + 1]))
             bm.faces.new((inner_grid[ix][ia], inner_grid[ix][ia + 1], inner_grid[ix + 1][ia + 1], inner_grid[ix + 1][ia]))
-
     for ix in range(nx - 1):
         bm.faces.new((inner_grid[ix][0], inner_grid[ix + 1][0], outer_grid[ix + 1][0], outer_grid[ix][0]))
         bm.faces.new((outer_grid[ix][na - 1], outer_grid[ix + 1][na - 1], inner_grid[ix + 1][na - 1], inner_grid[ix][na - 1]))
@@ -67,7 +89,7 @@ def make_auger_hood(name: str, width_x: float, col, mat) -> bpy.types.Object:
     return finalize_bmesh(name, bm, col, mat, smooth=True)
 
 
-def make_helical_ribbon(
+def _make_spiral_auger(
     name: str,
     x_start: float,
     x_end: float,
@@ -76,20 +98,19 @@ def make_helical_ribbon(
     r_inner: float,
     r_outer: float,
     turns: float,
-    col,
-    mat,
+    col: bpy.types.Collection,
+    mat: bpy.types.Material,
 ) -> bpy.types.Object:
-    """Wide chunky industrial helical snow-blower ribbon blade (solid thick ribbon, not a thin wire)."""
+    """Chunky smooth vinyl-toy spiral auger ribbon blade."""
     bm = bmesh.new()
-    steps = 26
-    thick = 0.018
+    steps = 20
+    thick = 0.022
     rings = []
     for i in range(steps + 1):
         t = i / steps
         x = x_start + (x_end - x_start) * t
         ang = t * turns * 2.0 * math.pi
         ca, sa = math.cos(ang), math.sin(ang)
-        # 4-point rectangular cross-section of thick ribbon blade
         p0 = Vector((x - thick * 0.5, cy + ca * r_inner, cz + sa * r_inner))
         p1 = Vector((x - thick * 0.5, cy + ca * r_outer, cz + sa * r_outer))
         p2 = Vector((x + thick * 0.5, cy + ca * r_outer, cz + sa * r_outer))
@@ -103,186 +124,233 @@ def make_helical_ribbon(
             bm.faces.new((r0[k], r1[k], r1[kn], r0[kn]))
     bm.faces.new(list(reversed(rings[0])))
     bm.faces.new(rings[-1])
-    return finalize_bmesh(name, bm, col, mat, smooth=False)
+    return finalize_bmesh(name, bm, col, mat, smooth=True)
+
+
+def _build_balloon_wheel(
+    tag: str,
+    cx: float,
+    cy: float,
+    cz: float,
+    col: bpy.types.Collection,
+    mat_tire: bpy.types.Material,
+    mat_rim: bpy.types.Material,
+) -> list[bpy.types.Object]:
+    """Chunky balloon rubber tire with rounded tread lugs and silver rim."""
+    objs: list[bpy.types.Object] = []
+    # Main balloon tire (wide rounded cylinder)
+    objs.append(
+        make_beveled_cylinder(
+            f"{tag}_Tire", 0.168, 0.118, (cx, cy, cz), col, mat_tire,
+            segments=20, bevel=0.036, bevel_segments=3,
+            rotation=(0.0, math.pi * 0.5, 0.0),
+        )
+    )
+    # 10 rounded tread lugs around circumference
+    n_lugs = 10
+    for i in range(n_lugs):
+        a = 2.0 * math.pi * i / n_lugs
+        ly = cy + math.cos(a) * 0.162
+        lz = cz + math.sin(a) * 0.162
+        objs.append(
+            make_beveled_box(
+                f"{tag}_Lug_{i}", (0.106, 0.030, 0.036), (cx, ly, lz), col, mat_tire,
+                bevel=0.010, segments=1, rotation=(a, 0.0, 0.0),
+            )
+        )
+    # Silver rim disc & hub cap
+    objs.append(
+        make_beveled_cylinder(
+            f"{tag}_Rim", 0.092, 0.126, (cx, cy, cz), col, mat_rim,
+            segments=16, bevel=0.016, bevel_segments=2,
+            rotation=(0.0, math.pi * 0.5, 0.0),
+        )
+    )
+    objs.append(
+        make_sphere_sculpt(
+            f"{tag}_Hub", 0.042, (cx + (-0.056 if cx < 0 else 0.056), cy, cz), col, mat_rim,
+            scale=(0.55, 1.0, 1.0), segments=12, ring_count=6,
+        )
+    )
+    return objs
 
 
 def build() -> None:
-    scene.reset_scene()
+    _clear_scene()
     col = bpy.context.scene.collection
 
-    # Rich commercial two-tone industrial snow-blower palette (vivid safety orange + dark graphite + brushed steel + hazard yellow)
-    mat_orange = make_pbr_material("Blower_Orange", (0.90, 0.20, 0.012), metallic=0.18, roughness=0.30, coat_weight=0.55)
-    mat_dark = make_pbr_material("Blower_DarkMetal", (0.065, 0.075, 0.095), metallic=0.76, roughness=0.40)
-    mat_steel = make_pbr_material("Blower_Steel", (0.72, 0.76, 0.82), metallic=0.90, roughness=0.24)
-    mat_tire = make_pbr_material("Blower_Tire", (0.04, 0.045, 0.052), roughness=0.78)
-    mat_yellow = make_pbr_material("Blower_AccentYellow", (0.94, 0.58, 0.015), metallic=0.12, roughness=0.34)
-    mat_light = make_pbr_material(
-        "Blower_LED",
-        (1.0, 0.90, 0.55),
-        roughness=0.08,
-        coat_weight=0.85,
-        emission=(1.0, 0.82, 0.35),
-        emission_strength=2.60,
-    )
+    # Exact matte-clay / vinyl-toy sRGB palette
+    mat_orange = make_pbr_material("Blower_Orange", srgb("#E86425"), roughness=0.72, coat_weight=0.0)
+    mat_metal = make_pbr_material("Blower_Silver", srgb("#B5BEC7"), metallic=0.35, roughness=0.68, coat_weight=0.0)
+    mat_dark = make_pbr_material("Blower_Charcoal", srgb("#3E434A"), roughness=0.78, coat_weight=0.0)
+    mat_rubber = make_pbr_material("Blower_Rubber", srgb("#2D3238"), roughness=0.84, coat_weight=0.0)
+    mat_snow = make_pbr_material("Blower_Snow", srgb("#F4F8FC"), roughness=0.85, coat_weight=0.0)
 
-    chassis_parts: list[bpy.types.Object] = []
-    auger_parts: list[bpy.types.Object] = []
-    chute_parts: list[bpy.types.Object] = []
-    wheel_l_parts: list[bpy.types.Object] = []
-    wheel_r_parts: list[bpy.types.Object] = []
-
-    auger_y, auger_z = -0.18, 0.245
-
-    # 1. Auger intake hood + crisp FLAT-SHADED beveled side plates with bearing caps, flanges & hazard stripes
-    chassis_parts.append(make_auger_hood("AugerHood", 1.22, col, mat_orange))
-    for sx in (-0.615, 0.615):
-        out_dir_x = -1.0 if sx < 0 else 1.0
-        # Flat-shaded beveled side cheek -> zero pillowy shading blobs!
-        chassis_parts.append(make_beveled_box(f"HoodSide_{sx}", (0.036, 0.44, 0.46), (sx, -0.14, 0.25), col, mat_orange, bevel=0.012, smooth=False))
-        # Dark steel reinforcement flange + outer bearing cap + bolts on side plate
-        chassis_parts.append(make_beveled_cylinder(f"SideBearing_{sx}", 0.068, 0.045, (sx + out_dir_x * 0.016, auger_y, auger_z), col, mat_dark, segments=12, bevel=0.008, rotation=(0.0, math.pi * 0.5, 0.0), smooth=False))
-        chassis_parts.append(make_beveled_cylinder(f"SideAxleCap_{sx}", 0.034, 0.056, (sx + out_dir_x * 0.022, auger_y, auger_z), col, mat_steel, segments=10, bevel=0.005, rotation=(0.0, math.pi * 0.5, 0.0), smooth=False))
-        # Yellow hazard side accent stripe
-        chassis_parts.append(make_beveled_box(f"SideStripe_{sx}", (0.044, 0.36, 0.048), (sx, -0.14, 0.41), col, mat_yellow, bevel=0.006, smooth=False))
-        # Heavy dark skid shoe at bottom
-        chassis_parts.append(make_beveled_box(f"SkidShoe_{sx}", (0.052, 0.32, 0.042), (sx, -0.15, 0.024), col, mat_dark, bevel=0.008, smooth=False))
-    # Bottom brushed steel scraper bar
-    chassis_parts.append(make_beveled_box("ScraperBar", (1.20, 0.068, 0.030), (0.0, -0.25, 0.020), col, mat_steel, bevel=0.006, smooth=False))
-    # Top intake hood reinforcement lip
-    chassis_parts.append(make_beveled_box("HoodTopLip", (1.24, 0.045, 0.036), (0.0, -0.26, 0.48), col, mat_dark, bevel=0.008, smooth=False))
-
-    # 2. Detailed industrial engine block: dark chassis, orange cowl, cooling fins, muffler cage, recoil starter & fuel cap
-    chassis_parts.append(make_beveled_box("EngineFrame", (0.54, 0.40, 0.16), (0.0, 0.14, 0.24), col, mat_dark, bevel=0.020, smooth=False))
-    chassis_parts.append(make_beveled_box("EngineBlock", (0.44, 0.36, 0.28), (0.0, 0.15, 0.44), col, mat_dark, bevel=0.024, smooth=False))
-    chassis_parts.append(make_beveled_box("EngineCowl", (0.46, 0.30, 0.14), (0.0, 0.15, 0.58), col, mat_orange, bevel=0.022, smooth=False))
-    # Horizontal engine cooling fins on left/right sides
-    for fz in (0.37, 0.41, 0.45, 0.49):
-        chassis_parts.append(make_beveled_box(f"CoolFin_{fz}", (0.48, 0.22, 0.016), (0.0, 0.15, fz), col, mat_steel, bevel=0.003, smooth=False))
-    # Recoil starter housing on right (+X) and perforated muffler box on left (-X)
-    chassis_parts.append(make_beveled_cylinder("RecoilHousing", 0.095, 0.055, (0.235, 0.15, 0.45), col, mat_orange, segments=14, bevel=0.010, rotation=(0.0, math.pi * 0.5, 0.0), smooth=False))
-    chassis_parts.append(make_beveled_box("PullHandle", (0.035, 0.085, 0.028), (0.275, 0.15, 0.52), col, mat_yellow, bevel=0.006, smooth=False))
-    chassis_parts.append(make_beveled_box("MufflerBox", (0.065, 0.18, 0.14), (-0.245, 0.16, 0.46), col, mat_steel, bevel=0.010, smooth=False))
-    chassis_parts.append(make_beveled_cylinder("FuelCap", 0.048, 0.045, (0.12, 0.15, 0.66), col, mat_yellow, segments=12, bevel=0.008, smooth=False))
-
-    # 3. Ergonomic twin steel handlebars + rich control console (bail bar, drive/auger levers, deep-bezel LED headlight!)
-    for sx in (-0.24, 0.24):
-        bar_pts = catmull_rom_sample([
-            (sx, 0.22, 0.30),
-            (sx, 0.31, 0.58),
-            (sx, 0.38, 0.84),
-            (sx, 0.41, 0.92),
-        ], samples_per_seg=4)
-        chassis_parts.append(make_swept_tube(f"Handlebar_{sx}", bar_pts, 0.020, col, mat_dark, segments=10))
-        # Chunky yellow rubber grips
-        grip_pts = [(sx, 0.39, 0.87), (sx, 0.425, 0.945)]
-        chassis_parts.append(make_swept_tube(f"HandleGrip_{sx}", grip_pts, 0.027, col, mat_yellow, segments=10))
-    # Crossbar & auger engagement bail loop
-    chassis_parts.append(make_swept_tube("CrossBar", [(-0.24, 0.37, 0.82), (0.24, 0.37, 0.82)], 0.018, col, mat_dark, segments=10))
-    bail_pts = [(-0.21, 0.40, 0.90), (-0.18, 0.43, 0.95), (0.18, 0.43, 0.95), (0.21, 0.40, 0.90)]
-    chassis_parts.append(make_swept_tube("AugerBailBar", bail_pts, 0.012, col, mat_steel, segments=8))
-    # Angled industrial control console plate with throttle & chute levers + bold recessed LED work light
-    chassis_parts.append(make_beveled_box("ControlPanel", (0.50, 0.11, 0.14), (0.0, 0.35, 0.83), col, mat_dark, bevel=0.016, rotation=(math.radians(-22.0), 0.0, 0.0), smooth=False))
-    chassis_parts.append(make_beveled_box("ConsoleFace", (0.42, 0.025, 0.095), (0.0, 0.375, 0.845), col, mat_steel, bevel=0.004, rotation=(math.radians(-22.0), 0.0, 0.0), smooth=False))
-    # Throttle & drive levers protruding upward from console
-    for lx, lmat in [(-0.14, mat_orange), (0.14, mat_yellow)]:
-        chassis_parts.append(make_swept_tube(f"LeverShaft_{lx}", [(lx, 0.35, 0.85), (lx, 0.32, 0.94)], 0.010, col, mat_steel, segments=8))
-        chassis_parts.append(make_beveled_cylinder(f"LeverKnob_{lx}", 0.024, 0.042, (lx, 0.32, 0.95), col, lmat, segments=10, bevel=0.008))
-    # Prominent deep-bezel LED headlight mounted on front of control panel (highly readable in FRONT/TOP/3/4!)
-    chassis_parts.append(make_beveled_box("HeadlightBezel", (0.18, 0.10, 0.11), (0.0, 0.27, 0.84), col, mat_dark, bevel=0.014, smooth=False))
-    chassis_parts.append(make_beveled_box("HeadlightLens", (0.145, 0.032, 0.075), (0.0, 0.222, 0.84), col, mat_light, bevel=0.006, smooth=False))
-
-    # 4. Wide chunky helical ribbon auger drum + multi-blade 2nd-stage impeller (Auger bone)
-    auger_parts.append(make_beveled_cylinder("AugerShaft", 0.042, 1.18, (0.0, auger_y, auger_z), col, mat_dark, segments=14, bevel=0.005, rotation=(0.0, math.pi * 0.5, 0.0)))
-    # Dual opposing wide chunky steel helical ribbons (r_inner=0.075, r_outer=0.178 -> bold industrial profile!)
-    auger_parts.append(make_helical_ribbon("AugerRibbon_L", -0.56, -0.09, auger_y, auger_z, 0.078, 0.180, 1.35, col, mat_steel))
-    auger_parts.append(make_helical_ribbon("AugerRibbon_R", 0.56, 0.09, auger_y, auger_z, 0.078, 0.180, 1.35, col, mat_steel))
-    # Spokes anchoring ribbons to central axle
-    for sx in (-0.52, -0.28, 0.28, 0.52):
-        auger_parts.append(make_beveled_box(f"AugerSpoke_{sx}", (0.022, 0.28, 0.026), (sx, auger_y, auger_z), col, mat_dark, bevel=0.004, smooth=False))
-    # Proper 4-blade central 2nd-stage impeller fan
-    auger_parts.append(make_beveled_cylinder("ImpellerHub", 0.068, 0.14, (0.0, auger_y, auger_z), col, mat_dark, segments=12, bevel=0.008, rotation=(0.0, math.pi * 0.5, 0.0)))
-    for p in range(4):
-        ang = p * math.pi * 0.5
-        auger_parts.append(make_beveled_box(
-            f"ImpellerBlade_{p}",
-            (0.125, 0.145, 0.024),
-            (0.0, auger_y + math.cos(ang) * 0.11, auger_z + math.sin(ang) * 0.11),
-            col,
-            mat_yellow,
-            bevel=0.005,
-            rotation=(ang, 0.0, 0.0),
-            smooth=False,
-        ))
-
-    # 5. Contrasting dark graphite discharge chute with geared swivel collar, flange & hinged yellow deflector (Chute bone)
-    chute_parts.append(make_beveled_cylinder("ChuteGearCollar", 0.138, 0.065, (0.0, -0.08, 0.49), col, mat_steel, segments=16, bevel=0.010, smooth=False))
-    chute_parts.append(make_beveled_cylinder("ChuteBaseFlange", 0.122, 0.065, (0.0, -0.08, 0.54), col, mat_dark, segments=14, bevel=0.008, smooth=False))
-    chute_pts = catmull_rom_sample([
-        (0.0, -0.08, 0.55),
-        (0.0, -0.08, 0.74),
-        (0.0, -0.15, 0.86),
-        (0.0, -0.25, 0.90),
-    ], samples_per_seg=4)
-    chute_radii = [0.098 - 0.016 * (i / max(1, len(chute_pts) - 1)) for i in range(len(chute_pts))]
-    chute_parts.append(make_swept_tube("ChuteNeck", chute_pts, chute_radii, col, mat_dark, segments=12))
-    # Bolted steel band around mid-chute
-    chute_parts.append(make_beveled_cylinder("ChuteMidBand", 0.104, 0.036, (0.0, -0.085, 0.69), col, mat_steel, segments=14, bevel=0.005, smooth=False))
-    # Bold yellow hinged deflector hood with side brackets
-    chute_parts.append(make_beveled_box("ChuteDeflector", (0.19, 0.17, 0.052), (0.0, -0.25, 0.935), col, mat_yellow, bevel=0.012, rotation=(math.radians(22.0), 0.0, 0.0), smooth=False))
-    for sx in (-0.092, 0.092):
-        chute_parts.append(make_beveled_box(f"DeflectorSide_{sx}", (0.022, 0.13, 0.075), (sx, -0.22, 0.90), col, mat_steel, bevel=0.004, smooth=False))
-
-    # 6. Two chunky treaded winter wheels seated cleanly at Z=0.0 (WheelL / WheelR)
-    wheel_r = 0.170
-    for is_left, sx, bucket in [(True, -0.33, wheel_l_parts), (False, 0.33, wheel_r_parts)]:
-        tag = "L" if is_left else "R"
-        bucket.append(make_beveled_cylinder(f"Tire_{tag}", wheel_r, 0.135, (sx, 0.16, wheel_r), col, mat_tire, segments=18, bevel=0.022, rotation=(0.0, math.pi * 0.5, 0.0)))
-        bucket.append(make_beveled_cylinder(f"Rim_{tag}", 0.096, 0.146, (sx, 0.16, wheel_r), col, mat_yellow, segments=14, bevel=0.010, rotation=(0.0, math.pi * 0.5, 0.0)))
-        bucket.append(make_beveled_cylinder(f"Hub_{tag}", 0.042, 0.158, (sx, 0.16, wheel_r), col, mat_steel, segments=10, bevel=0.005, rotation=(0.0, math.pi * 0.5, 0.0)))
-        for t_i in range(8):
-            ang = 2.0 * math.pi * t_i / 8.0
-            bucket.append(make_beveled_box(
-                f"Tread_{tag}_{t_i}",
-                (0.118, 0.032, 0.026),
-                (sx, 0.16 + math.cos(ang) * (wheel_r - 0.014), wheel_r + math.sin(ang) * (wheel_r - 0.014)),
-                col,
-                mat_tire,
-                bevel=0.004,
-                rotation=(ang, 0.0, 0.0),
-                smooth=False,
-            ))
-
-    # 7. Build rigid-part mechanical hierarchy with exact pivots (zero Skeleton3D skinning overhead)
-    from mathutils import Vector
-    from craft_helpers import join_mesh_objects, triangulate_ngons
-
-    def _make_pivoted_part(parts_list, name, pivot_world, parent_obj=None, parent_pivot=(0.0, 0.0, 0.0)):
-        obj = join_mesh_objects(parts_list, name)
-        triangulate_ngons(obj)
-        pv = Vector(pivot_world)
-        for v in obj.data.vertices:
-            v.co -= pv
-        obj.data.update()
-        if parent_obj is not None:
-            obj.parent = parent_obj
-            pp = Vector(parent_pivot)
-            obj.location = (pv.x - pp.x, pv.y - pp.y, pv.z - pp.z)
-        else:
-            obj.location = (pv.x, pv.y, pv.z)
-        return obj
-
+    # Exact world pivots
     chassis_pv = (0.0, 0.0, 0.0)
-    auger_pv = (0.0, auger_y, auger_z)
+    auger_pv = (0.0, -0.18, 0.245)
     chute_pv = (0.0, -0.08, 0.48)
-    wheel_l_pv = (-0.33, 0.16, wheel_r)
-    wheel_r_pv = (0.33, 0.16, wheel_r)
+    wheel_l_pv = (-0.33, 0.16, 0.17)
+    wheel_r_pv = (0.33, 0.16, 0.17)
 
-    chassis_obj = _make_pivoted_part(chassis_parts, "Blower_Chassis", chassis_pv)
-    auger_obj = _make_pivoted_part(auger_parts, "Auger_Rotor", auger_pv, chassis_obj, chassis_pv)
-    chute_obj = _make_pivoted_part(chute_parts, "Chute_Nozzle", chute_pv, chassis_obj, chassis_pv)
-    wl_obj = _make_pivoted_part(wheel_l_parts, "Wheel_L", wheel_l_pv, chassis_obj, chassis_pv)
-    wr_obj = _make_pivoted_part(wheel_r_parts, "Wheel_R", wheel_r_pv, chassis_obj, chassis_pv)
+    # 1. Blower_Chassis: pillowed orange auger hood (1.25m wide), rounded engine, handlebars, grips, snow caps
+    hood_w = 1.25
+    chassis_parts = [
+        _make_pillowed_auger_hood("Auger_Hood", hood_w, col, mat_orange),
+        # Soft rounded side cheek plates enclosing the auger ends
+        make_beveled_box(
+            "Hood_Side_L", (0.048, 0.36, 0.38), (-hood_w * 0.5 + 0.024, -0.145, 0.235), col, mat_orange,
+            bevel=0.022, segments=2,
+        ),
+        make_beveled_box(
+            "Hood_Side_R", (0.048, 0.36, 0.38), (hood_w * 0.5 - 0.024, -0.145, 0.235), col, mat_orange,
+            bevel=0.022, segments=2,
+        ),
+        # Rounded skid shoes on lower hood corners
+        make_beveled_box(
+            "Skid_L", (0.056, 0.16, 0.036), (-0.54, -0.18, 0.018), col, mat_metal,
+            bevel=0.014, segments=2,
+        ),
+        make_beveled_box(
+            "Skid_R", (0.056, 0.16, 0.036), (0.54, -0.18, 0.018), col, mat_metal,
+            bevel=0.014, segments=2,
+        ),
+        # Rounded orange neck cowling joining hood to engine
+        make_beveled_box(
+            "Hood_Cowling", (0.54, 0.24, 0.30), (0.0, 0.03, 0.34), col, mat_orange,
+            bevel=0.055, segments=3, taper_top=(0.88, 0.90),
+        ),
+        # Rounded dark charcoal engine block
+        make_beveled_box(
+            "Engine_Block", (0.42, 0.30, 0.28), (0.0, 0.18, 0.38), col, mat_dark,
+            bevel=0.060, segments=3, taper_top=(0.90, 0.88),
+        ),
+        # Cute round fuel cap on engine top
+        make_beveled_cylinder(
+            "Engine_Cap", 0.048, 0.045, (-0.11, 0.17, 0.53), col, mat_orange,
+            segments=12, bevel=0.012, bevel_segments=2,
+        ),
+        # Rear wheel axle connecting Wheel_L and Wheel_R
+        make_beveled_cylinder(
+            "Rear_Axle", 0.028, 0.68, (0.0, 0.16, 0.17), col, mat_metal,
+            segments=12, bevel=0.006, bevel_segments=1,
+            rotation=(0.0, math.pi * 0.5, 0.0),
+        ),
+        # Plush snow caps resting on hood & engine
+        make_snow_pillow(
+            "Hood_Snow_L", (0.36, 0.20, 0.075), (-0.34, -0.16, 0.49), col, mat_snow,
+            overhang=0.020, droop=0.016, segments=14, ring_count=7,
+        ),
+        make_snow_pillow(
+            "Hood_Snow_R", (0.32, 0.18, 0.068), (0.36, -0.15, 0.488), col, mat_snow,
+            overhang=0.018, droop=0.014, segments=14, ring_count=7,
+        ),
+        make_snow_pillow(
+            "Engine_Snow", (0.26, 0.16, 0.056), (0.06, 0.20, 0.525), col, mat_snow,
+            overhang=0.016, droop=0.014, segments=12, ring_count=6,
+        ),
+        # Twin thin dark push handlebars rising toward exact grip targets (±0.24, +0.395, +0.905)
+        make_swept_tube(
+            "Handlebar_L",
+            catmull_rom_sample([
+                (-0.18, 0.22, 0.34),
+                (-0.22, 0.30, 0.62),
+                (-0.24, 0.38, 0.875),
+                (-0.24, 0.395, 0.905),
+            ], samples_per_seg=2),
+            0.018, col, mat_dark, segments=10,
+        ),
+        make_swept_tube(
+            "Handlebar_R",
+            catmull_rom_sample([
+                (0.18, 0.22, 0.34),
+                (0.22, 0.30, 0.62),
+                (0.24, 0.38, 0.875),
+                (0.24, 0.395, 0.905),
+            ], samples_per_seg=2),
+            0.018, col, mat_dark, segments=10,
+        ),
+        # Rounded handlebar grips centered at exact (±0.24, +0.395, +0.905)
+        make_beveled_cylinder(
+            "Grip_L", 0.028, 0.115, (-0.24, 0.395, 0.905), col, mat_rubber,
+            segments=12, bevel=0.012, bevel_segments=2,
+            rotation=(0.0, math.pi * 0.5, 0.0),
+        ),
+        make_beveled_cylinder(
+            "Grip_R", 0.028, 0.115, (0.24, 0.395, 0.905), col, mat_rubber,
+            segments=12, bevel=0.012, bevel_segments=2,
+            rotation=(0.0, math.pi * 0.5, 0.0),
+        ),
+        # Rounded orange control console connecting the twin bars
+        make_beveled_box(
+            "Control_Console", (0.38, 0.10, 0.12), (0.0, 0.365, 0.875), col, mat_orange,
+            bevel=0.032, segments=3, rotation=(math.radians(-22.0), 0.0, 0.0),
+        ),
+        # Cute chunky toggle knob on console
+        make_sphere_sculpt(
+            "Console_Knob", 0.022, (0.08, 0.38, 0.945), col, mat_dark,
+            segments=10, ring_count=6,
+        ),
+    ]
 
+    # 2. Auger_Rotor: central shaft + left/right spiral blades + center orange paddle
+    auger_parts = [
+        make_beveled_cylinder(
+            "Auger_Shaft", 0.032, 1.16, (0.0, -0.18, 0.245), col, mat_dark,
+            segments=12, bevel=0.008, bevel_segments=1,
+            rotation=(0.0, math.pi * 0.5, 0.0),
+        ),
+        _make_spiral_auger(
+            "Auger_Spiral_L", -0.56, -0.05, -0.18, 0.245, 0.032, 0.175, 1.65, col, mat_metal
+        ),
+        _make_spiral_auger(
+            "Auger_Spiral_R", 0.56, 0.05, -0.18, 0.245, 0.032, 0.175, 1.65, col, mat_metal
+        ),
+        make_beveled_box(
+            "Auger_Paddle_A", (0.09, 0.028, 0.29), (0.0, -0.18, 0.245), col, mat_orange,
+            bevel=0.010, segments=2,
+        ),
+        make_beveled_box(
+            "Auger_Paddle_B", (0.09, 0.29, 0.028), (0.0, -0.18, 0.245), col, mat_orange,
+            bevel=0.010, segments=2,
+        ),
+    ]
+
+    # 3. Chute_Nozzle: curved bright orange discharge chute + rounded deflector hood
+    chute_pts = catmull_rom_sample([
+        (0.0, -0.08, 0.48),
+        (0.0, -0.09, 0.64),
+        (0.0, -0.13, 0.78),
+        (0.0, -0.22, 0.85),
+    ], samples_per_seg=2)
+    chute_parts = [
+        make_beveled_cylinder(
+            "Chute_Collar", 0.105, 0.06, (0.0, -0.08, 0.49), col, mat_dark,
+            segments=16, bevel=0.014, bevel_segments=2,
+        ),
+        make_swept_tube(
+            "Chute_Tube", chute_pts, [0.082, 0.080, 0.076, 0.070], col, mat_orange,
+            segments=14, smooth=True,
+        ),
+        make_sphere_sculpt(
+            "Chute_Deflector", 0.088, (0.0, -0.23, 0.865), col, mat_orange,
+            scale=(1.05, 1.25, 0.68), segments=14, ring_count=8,
+            rotation=(math.radians(28.0), 0.0, 0.0),
+        ),
+    ]
+
+    # 4 & 5. Balloon treaded wheels with silver rims
+    wheel_l_parts = _build_balloon_wheel("Wheel_L", -0.33, 0.16, 0.17, col, mat_rubber, mat_metal)
+    wheel_r_parts = _build_balloon_wheel("Wheel_R", 0.33, 0.16, 0.17, col, mat_rubber, mat_metal)
+
+    # Build exact 5 rigid pivoted parts
+    chassis_obj = make_pivoted_part(chassis_parts, "Blower_Chassis", chassis_pv)
+    auger_obj = make_pivoted_part(auger_parts, "Auger_Rotor", auger_pv, chassis_obj, chassis_pv)
+    chute_obj = make_pivoted_part(chute_parts, "Chute_Nozzle", chute_pv, chassis_obj, chassis_pv)
+    wl_obj = make_pivoted_part(wheel_l_parts, "Wheel_L", wheel_l_pv, chassis_obj, chassis_pv)
+    wr_obj = make_pivoted_part(wheel_r_parts, "Wheel_R", wheel_r_pv, chassis_obj, chassis_pv)
+
+    # Ground at Z=0
     bpy.context.view_layer.update()
     all_parts = [chassis_obj, auger_obj, chute_obj, wl_obj, wr_obj]
     min_z = min((o.matrix_world @ Vector(c)).z for o in all_parts for c in o.bound_box)
@@ -290,19 +358,7 @@ def build() -> None:
     bpy.context.view_layer.update()
 
     out_dir = Path(__file__).resolve().parent / "out"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    bpy.ops.object.select_all(action="SELECT")
-    bpy.ops.export_scene.gltf(
-        filepath=str(out_dir / "snow_blower.glb"),
-        export_format="GLB",
-        use_selection=True,
-        export_apply=True,
-        export_materials="EXPORT",
-        export_texcoords=True,
-        export_normals=True,
-        export_yup=True,
-    )
-    export.save_blend(out_dir / "asset.blend")
+    finalize_and_export(out_dir, "snow_blower.glb", save_blend=True, export_apply=True)
 
 
 if __name__ == "__main__":

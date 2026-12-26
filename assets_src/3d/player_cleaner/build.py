@@ -1,4 +1,16 @@
-"""High-craft stylized 9-bone rigged & animated hero snow cleaner for Snow Cleaners (Blender 5.3.1)."""
+"""Matte-clay / vinyl-toy hero player_cleaner for Snow Cleaners (Blender 5.3.1).
+
+Faces -Y in Blender (= +Z forward in Godot). Grounded at Z=0, ZERO Skeleton3D.
+Exact 8 rigid parts & Blender world pivots:
+  Pelvis   (0.0,    0.0,   0.60)
+    ├── Torso   (0.0,    0.0,   0.72)
+    │     ├── Head     (0.0,    0.0,   1.20)
+    │     ├── Arm_L    (-0.23,  0.0,   1.07)
+    │     ├── Arm_R    (0.23,   0.0,   1.07)
+    │     └── Backpack (0.0,    0.285, 0.93)
+    ├── Leg_L   (-0.125, 0.0,   0.57)
+    └── Leg_R   (0.125,  0.0,   0.57)
+"""
 from __future__ import annotations
 
 import math
@@ -9,244 +21,148 @@ import bmesh
 import bpy
 from mathutils import Vector
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "assets_src" / "3d"))
-sys.path.insert(0, str(ROOT / ".blender-studio"))
+ASSETS_3D = Path(__file__).resolve().parents[1]
+if str(ASSETS_3D) not in sys.path:
+    sys.path.insert(0, str(ASSETS_3D))
 
-from blender_kit import export, scene  # type: ignore
 from craft_helpers import (  # type: ignore
-    bind_meshes_to_bone,
     catmull_rom_sample,
-    create_armature,
-    export_animated_glb,
+    finalize_and_export,
     finalize_bmesh,
-    make_beveled_box,
     make_beveled_cylinder,
     make_lathe_profile,
     make_pbr_material,
+    make_pivoted_part,
+    make_snow_pillow,
     make_sphere_sculpt,
     make_swept_tube,
-    push_pose_action_to_nla,
+    srgb,
 )
 
 
-def make_contoured_sole(name: str, sx: float, col, mat) -> bpy.types.Object:
-    """Chunky contoured rounded-toe/heel winter boot sole seated flat at Z=0.0..0.060 (zero thin slab overhang)."""
-    bm = bmesh.new()
-    segs = 18
-    rx, ry = 0.088, 0.138
-    cy = -0.030
-    z_levels = [
-        (0.000, 0.94),
-        (0.015, 1.02),
-        (0.046, 1.00),
-        (0.062, 0.90),
+def _clear_scene() -> None:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def _make_torus_ring(
+    name: str,
+    major_r: float,
+    minor_r: float,
+    location: tuple[float, float, float],
+    col: bpy.types.Collection,
+    mat: bpy.types.Material,
+    *,
+    major_segs: int = 20,
+    minor_segs: int = 10,
+    scale_xy: tuple[float, float] = (1.0, 1.0),
+    rotation_x: float = 0.0,
+) -> bpy.types.Object:
+    pts = []
+    sx, sy = scale_xy
+    cx, cy, cz = location
+    cos_rx, sin_rx = math.cos(rotation_x), math.sin(rotation_x)
+    for i in range(major_segs):
+        a = 2.0 * math.pi * i / major_segs
+        lx = math.cos(a) * major_r * sx
+        ly = math.sin(a) * major_r * sy
+        ry = ly * cos_rx
+        rz = ly * sin_rx
+        pts.append((cx + lx, cy + ry, cz + rz))
+    return make_swept_tube(
+        name, pts, minor_r, col, mat, segments=minor_segs, closed_loop=True, smooth=True
+    )
+
+
+def _make_chubby_boot(
+    name_prefix: str,
+    sx: float,
+    col: bpy.types.Collection,
+    mat_boot: bpy.types.Material,
+    mat_fur: bpy.types.Material,
+) -> list[bpy.types.Object]:
+    """Rounded matte-clay winter boot seated flush on Z=0 with fluffy beige fur cuff."""
+    objs: list[bpy.types.Object] = []
+    # Main rounded boot sole/foot hull (elongated forward along -Y)
+    foot_prof = [
+        (0.068, 0.000),
+        (0.088, 0.014),
+        (0.092, 0.044),
+        (0.080, 0.084),
+        (0.064, 0.125),
     ]
-    rings = []
-    for z, sc in z_levels:
-        ring = []
-        for s in range(segs):
-            ang = 2.0 * math.pi * s / segs
-            ca, sa = math.cos(ang), math.sin(ang)
-            width_mod = 1.06 if sa < 0.0 else 0.92
-            x = sx + ca * rx * sc * width_mod
-            y = cy + sa * ry * sc
-            ring.append(bm.verts.new(Vector((x, y, z))))
-        rings.append(ring)
-
-    for ri in range(len(rings) - 1):
-        r0, r1 = rings[ri], rings[ri + 1]
-        for s in range(segs):
-            sn = (s + 1) % segs
-            bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
-    bm.faces.new(list(reversed(rings[0])))
-    bm.faces.new(rings[-1])
-    return finalize_bmesh(name, bm, col, mat, smooth=True)
-
-
-def make_hollow_funnel(name: str, cy: float, z_bot: float, z_top: float, r_bot: float, r_top: float, col, mat) -> bpy.types.Object:
-    """Thick-walled hollow concave intake funnel with dark recessed interior cavity."""
-    bm = bmesh.new()
-    segs = 16
-    wall = 0.018
-    out_b, out_t, in_t, in_b = [], [], [], []
-    for s in range(segs):
-        ang = 2.0 * math.pi * s / segs
-        ca, sa = math.cos(ang), math.sin(ang)
-        out_b.append(bm.verts.new(Vector((ca * r_bot, cy + sa * r_bot, z_bot))))
-        out_t.append(bm.verts.new(Vector((ca * r_top, cy + sa * r_top, z_top))))
-        in_t.append(bm.verts.new(Vector((ca * (r_top - wall), cy + sa * (r_top - wall), z_top))))
-        in_b.append(bm.verts.new(Vector((ca * (r_bot - wall), cy + sa * (r_bot - wall), z_bot + 0.015))))
-
-    for s in range(segs):
-        sn = (s + 1) % segs
-        bm.faces.new((out_b[s], out_b[sn], out_t[sn], out_t[s]))
-        bm.faces.new((out_t[s], out_t[sn], in_t[sn], in_t[s]))
-        bm.faces.new((in_t[s], in_t[sn], in_b[sn], in_b[s]))
-    bm.faces.new(list(reversed(out_b)))
-    bm.faces.new(in_b)
-    return finalize_bmesh(name, bm, col, mat, smooth=True)
+    objs.append(
+        make_lathe_profile(
+            f"{name_prefix}_BootFoot",
+            foot_prof,
+            (sx, -0.028, 0.0),
+            col,
+            mat_boot,
+            segments=16,
+            scale_xy=(0.94, 1.38),
+        )
+    )
+    # Soft rounded toe bumper
+    objs.append(
+        make_sphere_sculpt(
+            f"{name_prefix}_BootToe",
+            0.072,
+            (sx, -0.088, 0.052),
+            col,
+            mat_boot,
+            scale=(1.08, 1.24, 0.72),
+            segments=14,
+            ring_count=8,
+        )
+    )
+    # Ankle shaft
+    objs.append(
+        make_beveled_cylinder(
+            f"{name_prefix}_BootShaft",
+            0.064,
+            0.135,
+            (sx, -0.006, 0.145),
+            col,
+            mat_boot,
+            radius_top=0.068,
+            segments=14,
+            bevel=0.014,
+            bevel_segments=2,
+        )
+    )
+    # Fluffy beige fur cuff ring around boot top
+    objs.append(
+        _make_torus_ring(
+            f"{name_prefix}_FurCuff",
+            0.072,
+            0.028,
+            (sx, -0.006, 0.212),
+            col,
+            mat_fur,
+            major_segs=16,
+            minor_segs=8,
+            scale_xy=(1.02, 1.06),
+        )
+    )
+    return objs
 
 
 def build() -> None:
-    scene.reset_scene()
+    _clear_scene()
     col = bpy.context.scene.collection
 
-    mat_parka = make_pbr_material("Hero_OrangeParka", (0.90, 0.22, 0.015), roughness=0.52)
-    mat_fur = make_pbr_material("Hero_FurTrim", (0.94, 0.90, 0.82), roughness=0.84)
-    mat_scarf = make_pbr_material("Hero_CrimsonScarf", (0.58, 0.025, 0.035), roughness=0.72)
-    mat_pants = make_pbr_material("Hero_NavyPants", (0.08, 0.14, 0.26), roughness=0.66)
-    mat_boot = make_pbr_material("Hero_WinterBoot", (0.20, 0.095, 0.04), roughness=0.54)
-    mat_sole = make_pbr_material("Hero_BootSole", (0.055, 0.065, 0.078), roughness=0.80)
-    mat_skin = make_pbr_material("Hero_Skin", (0.88, 0.58, 0.40), roughness=0.48)
-    mat_beanie = make_pbr_material("Hero_CobaltBeanie", (0.04, 0.20, 0.62), roughness=0.72)
-    mat_steel = make_pbr_material("Hero_BrushedSteel", (0.58, 0.63, 0.70), metallic=0.78, roughness=0.52)
-    mat_dark = make_pbr_material("Hero_DarkTrim", (0.055, 0.065, 0.082), roughness=0.58)
-    mat_goggle = make_pbr_material(
-        "Hero_GoggleCyan",
-        (0.08, 0.78, 0.96),
-        metallic=0.25,
-        roughness=0.12,
-        coat_weight=0.90,
-        emission=(0.05, 0.48, 0.68),
-        emission_strength=0.45,
-    )
+    # Exact matte-clay / vinyl-toy sRGB palette
+    mat_jacket = make_pbr_material("Hero_MustardJacket", srgb("#F5B623"), roughness=0.76, coat_weight=0.0)
+    mat_red = make_pbr_material("Hero_RedKnit", srgb("#D6453A"), roughness=0.82, coat_weight=0.0)
+    mat_skin = make_pbr_material("Hero_PeachSkin", srgb("#F1C29B"), roughness=0.72, coat_weight=0.0)
+    mat_eye = make_pbr_material("Hero_DotEye", srgb("#23262B"), roughness=0.45, coat_weight=0.0)
+    mat_leg = make_pbr_material("Hero_CharcoalLeg", srgb("#363B42"), roughness=0.80, coat_weight=0.0)
+    mat_boot = make_pbr_material("Hero_BrownBoot", srgb("#7C5438"), roughness=0.74, coat_weight=0.0)
+    mat_fur = make_pbr_material("Hero_BeigeFur", srgb("#D8C3A5"), roughness=0.85, coat_weight=0.0)
+    mat_pack = make_pbr_material("Hero_WovenPack", srgb("#B99164"), roughness=0.82, coat_weight=0.0)
+    mat_strap = make_pbr_material("Hero_LeatherStrap", srgb("#6E4B2E"), roughness=0.72, coat_weight=0.0)
+    mat_snow = make_pbr_material("Hero_Snowball", srgb("#F4F8FC"), roughness=0.84, coat_weight=0.0)
 
-    pelvis_parts: list[bpy.types.Object] = []
-    torso_parts: list[bpy.types.Object] = []
-    head_parts: list[bpy.types.Object] = []
-    arm_l_parts: list[bpy.types.Object] = []
-    arm_r_parts: list[bpy.types.Object] = []
-    leg_l_parts: list[bpy.types.Object] = []
-    leg_r_parts: list[bpy.types.Object] = []
-    pack_parts: list[bpy.types.Object] = []
-
-    # 1. Seamless chunky contoured winter boots seated flat at Z = 0.0 + insulated navy snow pants (LegL / LegR)
-    for is_left, sx, bucket in [(True, -0.125, leg_l_parts), (False, 0.125, leg_r_parts)]:
-        tag = "L" if is_left else "R"
-        bucket.append(make_contoured_sole(f"Sole_{tag}", sx, col, mat_sole))
-        bucket.append(make_sphere_sculpt(f"BootToe_{tag}", 0.086, (sx, -0.064, 0.095), col, mat_boot, scale=(0.98, 1.26, 0.84), segments=14, ring_count=10))
-        bucket.append(make_beveled_cylinder(f"BootShaft_{tag}", 0.084, 0.155, (sx, 0.0, 0.135), col, mat_boot, radius_top=0.086, segments=14, bevel=0.018))
-        bucket.append(make_beveled_cylinder(f"BootFur_{tag}", 0.094, 0.058, (sx, 0.0, 0.205), col, mat_fur, segments=14, bevel=0.018))
-        bucket.append(make_beveled_cylinder(f"Leg_{tag}", 0.086, 0.36, (sx, 0.0, 0.39), col, mat_pants, radius_top=0.094, segments=14, bevel=0.018))
-
-    # 2. Smoothly draped puffy parka coat hem covering hips/pelvis
-    skirt_prof = [
-        (0.246, 0.54),
-        (0.248, 0.62),
-        (0.232, 0.70),
-    ]
-    pelvis_parts.append(make_lathe_profile("ParkaCoatHem", skirt_prof, (0.0, 0.0, 0.0), col, mat_parka, segments=18, scale_xy=(1.05, 0.82)))
-    pelvis_parts.append(make_lathe_profile("HemFurTrim", [(0.252, 0.535), (0.254, 0.585)], (0.0, 0.0, 0.0), col, mat_fur, segments=18, scale_xy=(1.055, 0.825)))
-    pelvis_parts.append(make_beveled_cylinder("UtilityBelt", 0.236, 0.062, (0.0, 0.0, 0.69), col, mat_dark, segments=18, bevel=0.015))
-    pelvis_parts.append(make_beveled_box("BeltBuckle", (0.082, 0.036, 0.068), (0.0, -0.200, 0.69), col, mat_steel, bevel=0.008))
-
-    # 3. Boldly quilted heroic orange winter parka with deep puffer baffles, dark-trimmed cargo pockets, FLAT harness straps & prominent fluffy fur collar!
-    torso_profile = [
-        (0.222, 0.69),
-        (0.248, 0.75),  # pronounced baffle 1
-        (0.220, 0.80),
-        (0.254, 0.88),  # pronounced baffle 2
-        (0.224, 0.94),
-        (0.250, 1.02),  # pronounced baffle 3
-        (0.212, 1.10),
-        (0.148, 1.17),
-    ]
-    torso_parts.append(make_lathe_profile("ParkaTorso", torso_profile, (0.0, 0.0, 0.0), col, mat_parka, segments=18, scale_xy=(1.06, 0.80)))
-    # Front storm zipper placket + silver pull + dark-trimmed cargo pockets
-    torso_parts.append(make_beveled_box("ZipperFlap", (0.044, 0.022, 0.42), (0.0, -0.194, 0.93), col, mat_dark, bevel=0.006))
-    torso_parts.append(make_beveled_box("ZipperPull", (0.024, 0.018, 0.040), (0.0, -0.206, 1.04), col, mat_steel, bevel=0.004))
-    for px in (-0.128, 0.128):
-        torso_parts.append(make_beveled_box(f"Pocket_{px}", (0.105, 0.034, 0.112), (px, -0.188, 0.775), col, mat_parka, bevel=0.012))
-        torso_parts.append(make_beveled_box(f"PocketFlap_{px}", (0.110, 0.038, 0.028), (px, -0.192, 0.822), col, mat_dark, bevel=0.006))
-    # Flat contoured shoulder harness straps with brushed-steel buckle clips
-    for sx in (-0.128, 0.128):
-        torso_parts.append(make_beveled_box(f"StrapTop_{sx}", (0.046, 0.25, 0.018), (sx, 0.0, 1.125), col, mat_dark, bevel=0.005, rotation=(math.radians(8.0), 0.0, 0.0)))
-        torso_parts.append(make_beveled_box(f"StrapFrontU_{sx}", (0.046, 0.018, 0.195), (sx, -0.182, 1.03), col, mat_dark, bevel=0.005, rotation=(math.radians(-14.0), 0.0, 0.0)))
-        torso_parts.append(make_beveled_box(f"StrapFrontL_{sx}", (0.046, 0.018, 0.195), (sx, -0.196, 0.82), col, mat_dark, bevel=0.005, rotation=(math.radians(6.0), 0.0, 0.0)))
-        torso_parts.append(make_beveled_box(f"StrapBuckle_{sx}", (0.054, 0.024, 0.038), (sx, -0.200, 0.925), col, mat_steel, bevel=0.005))
-    # Prominent fluffy sculpted fur collar framing shoulders & neck cleanly (10 soft overlapping fur puffs, cleared from backpack funnel!)
-    for fi in range(10):
-        ang = 2.0 * math.pi * fi / 10.0
-        # Keep rear puffs slightly tighter in +Y so backpack intake funnel stays 100% clear
-        ry_puff = 0.145 if math.sin(ang) > 0.0 else 0.175
-        rx_puff = 0.195
-        torso_parts.append(make_sphere_sculpt(
-            f"FurCollarPuff_{fi}",
-            0.056,
-            (math.cos(ang) * rx_puff, -0.015 + math.sin(ang) * ry_puff, 1.135),
-            col,
-            mat_fur,
-            scale=(1.15, 1.0, 0.92),
-            segments=12,
-            ring_count=8,
-        ))
-    # Deep crimson scarf tucked above the prominent fur collar
-    torso_parts.append(make_beveled_cylinder("ScarfWrap", 0.142, 0.068, (0.0, -0.012, 1.202), col, mat_scarf, radius_top=0.135, segments=18, bevel=0.022))
-    torso_parts.append(make_beveled_box("ScarfTail", (0.092, 0.036, 0.185), (0.052, -0.194, 1.075), col, mat_scarf, bevel=0.014, rotation=(math.radians(-6.0), 0.0, math.radians(-8.0))))
-
-    # 4. Expressive stylized hero head, big bright eyes/brows/smile, cobalt knit beanie with pom-pom & WIDE hero ski goggles!
-    head_parts.append(make_sphere_sculpt("HeadBase", 0.174, (0.0, -0.01, 1.365), col, mat_skin, scale=(1.02, 0.98, 1.04), segments=20, ring_count=14))
-    head_parts.append(make_sphere_sculpt("Nose", 0.032, (0.0, -0.176, 1.350), col, mat_skin, scale=(1.0, 1.15, 0.88), segments=12, ring_count=8))
-    for sx in (-0.062, 0.062):
-        head_parts.append(make_sphere_sculpt(f"EyeWhite_{sx}", 0.038, (sx, -0.152, 1.380), col, mat_fur, scale=(0.95, 0.55, 1.12), segments=12, ring_count=8))
-        head_parts.append(make_sphere_sculpt(f"Pupil_{sx}", 0.025, (sx, -0.170, 1.380), col, mat_dark, scale=(1.0, 0.60, 1.05), segments=10, ring_count=8))
-        head_parts.append(make_beveled_box(f"Brow_{sx}", (0.066, 0.026, 0.022), (sx, -0.162, 1.430), col, mat_boot, bevel=0.005, rotation=(0.0, 0.0, -0.10 if sx < 0 else 0.10)))
-    smile_pts = [(-0.052, -0.165, 1.300), (0.0, -0.176, 1.284), (0.052, -0.165, 1.300)]
-    head_parts.append(make_swept_tube("Smile", smile_pts, 0.011, col, mat_boot, segments=8))
-
-    head_parts.append(make_sphere_sculpt("BeanieCrown", 0.186, (0.0, 0.005, 1.455), col, mat_beanie, scale=(1.02, 1.04, 0.94), segments=20, ring_count=14))
-    head_parts.append(make_beveled_cylinder("BeanieCuff", 0.190, 0.072, (0.0, -0.002, 1.445), col, mat_beanie, segments=20, bevel=0.022))
-    head_parts.append(make_sphere_sculpt("PomPom", 0.068, (0.0, 0.02, 1.630), col, mat_fur, segments=14, ring_count=10))
-    head_parts.append(make_beveled_cylinder("GoggleStrap", 0.192, 0.044, (0.0, 0.002, 1.462), col, mat_dark, segments=20, bevel=0.008))
-    head_parts.append(make_beveled_box("GoggleFrame", (0.265, 0.075, 0.105), (0.0, -0.172, 1.468), col, mat_dark, bevel=0.024))
-    head_parts.append(make_beveled_box("GoggleLens", (0.225, 0.036, 0.075), (0.0, -0.200, 1.468), col, mat_goggle, bevel=0.014))
-
-    # 5. Natural A-pose sleeves (~16 deg outward abduction, seamless raglan shoulder) + sculpted mittens with thumbs
-    for is_left, sgn, bucket in [(True, -1.0, arm_l_parts), (False, 1.0, arm_r_parts)]:
-        tag = "L" if is_left else "R"
-        arm_pts = catmull_rom_sample([
-            (sgn * 0.210, 0.0, 1.075),
-            (sgn * 0.275, -0.018, 0.985),
-            (sgn * 0.330, -0.052, 0.855),
-            (sgn * 0.362, -0.095, 0.720),
-        ], samples_per_seg=3)
-        arm_radii = [0.092 - 0.024 * (i / max(1, len(arm_pts) - 1)) for i in range(len(arm_pts))]
-        bucket.append(make_swept_tube(f"Sleeve_{tag}", arm_pts, arm_radii, col, mat_parka, segments=14))
-        bucket.append(make_beveled_cylinder(f"ArmFurCuff_{tag}", 0.072, 0.050, (sgn * 0.365, -0.100, 0.705), col, mat_fur, segments=12, bevel=0.012, rotation=(math.radians(10.0), sgn * math.radians(-16.0), 0.0)))
-        bucket.append(make_sphere_sculpt(f"Mitten_{tag}", 0.068, (sgn * 0.376, -0.116, 0.648), col, mat_dark, scale=(0.92, 1.15, 0.95), segments=14, ring_count=10))
-        bucket.append(make_sphere_sculpt(f"Thumb_{tag}", 0.030, (sgn * 0.328, -0.148, 0.658), col, mat_dark, scale=(0.9, 1.1, 0.9), segments=10, ring_count=8))
-
-    # 6. Matte brushed-steel snow-collector backpack with glowing cyan snow-level gauge & HOLLOW recessed intake funnel!
-    pack_parts.append(make_beveled_box("SnowTank", (0.34, 0.20, 0.42), (0.0, 0.285, 0.93), col, mat_steel, bevel=0.034, smooth=False))
-    pack_parts.append(make_beveled_box("TankBandTop", (0.36, 0.215, 0.052), (0.0, 0.285, 1.05), col, mat_dark, bevel=0.010, smooth=False))
-    pack_parts.append(make_beveled_box("TankBandBot", (0.36, 0.215, 0.052), (0.0, 0.285, 0.80), col, mat_dark, bevel=0.010, smooth=False))
-    pack_parts.append(make_beveled_box("GaugeFrame", (0.11, 0.032, 0.20), (0.0, 0.382, 0.925), col, mat_dark, bevel=0.008, smooth=False))
-    pack_parts.append(make_beveled_box("GaugeWindow", (0.072, 0.024, 0.16), (0.0, 0.392, 0.925), col, mat_goggle, bevel=0.005, smooth=False))
-    pack_parts.append(make_hollow_funnel("IntakeFunnel", 0.295, 1.135, 1.240, 0.088, 0.128, col, mat_steel))
-    pack_parts.append(make_beveled_cylinder("FunnelDarkCavity", 0.072, 0.022, (0.0, 0.295, 1.158), col, mat_dark, segments=14, bevel=0.002))
-    pack_parts.append(make_beveled_box("GrateX", (0.23, 0.020, 0.020), (0.0, 0.295, 1.232), col, mat_dark, bevel=0.004))
-    pack_parts.append(make_beveled_box("GrateY", (0.020, 0.23, 0.020), (0.0, 0.295, 1.232), col, mat_dark, bevel=0.004))
-
-    # 7. Build articulated rigid-part hierarchy with exact joint pivots (zero Skeleton3D skinning overhead)
-    from mathutils import Vector
-    from craft_helpers import join_mesh_objects, triangulate_ngons
-
-    def _make_pivoted_part(parts_list, name, pivot_world, parent_obj=None, parent_pivot=(0.0, 0.0, 0.0)):
-        obj = join_mesh_objects(parts_list, name)
-        triangulate_ngons(obj)
-        pv = Vector(pivot_world)
-        for v in obj.data.vertices:
-            v.co -= pv
-        obj.data.update()
-        if parent_obj is not None:
-            obj.parent = parent_obj
-            pp = Vector(parent_pivot)
-            obj.location = (pv.x - pp.x, pv.y - pp.y, pv.z - pp.z)
-        else:
-            obj.location = (pv.x, pv.y, pv.z)
-        return obj
-
+    # World pivots (preserved verbatim for Godot procedural animation)
     pelvis_pv = (0.0, 0.0, 0.60)
     torso_pv = (0.0, 0.0, 0.72)
     head_pv = (0.0, 0.0, 1.20)
@@ -256,15 +172,202 @@ def build() -> None:
     leg_r_pv = (0.125, 0.0, 0.57)
     pack_pv = (0.0, 0.285, 0.93)
 
-    pelvis_obj = _make_pivoted_part(pelvis_parts, "Pelvis", pelvis_pv)
-    torso_obj = _make_pivoted_part(torso_parts, "Torso", torso_pv, pelvis_obj, pelvis_pv)
-    head_obj = _make_pivoted_part(head_parts, "Head", head_pv, torso_obj, torso_pv)
-    arm_l_obj = _make_pivoted_part(arm_l_parts, "Arm_L", arm_l_pv, torso_obj, torso_pv)
-    arm_r_obj = _make_pivoted_part(arm_r_parts, "Arm_R", arm_r_pv, torso_obj, torso_pv)
-    pack_obj = _make_pivoted_part(pack_parts, "Backpack", pack_pv, torso_obj, torso_pv)
-    leg_l_obj = _make_pivoted_part(leg_l_parts, "Leg_L", leg_l_pv, pelvis_obj, pelvis_pv)
-    leg_r_obj = _make_pivoted_part(leg_r_parts, "Leg_R", leg_r_pv, pelvis_obj, pelvis_pv)
+    # 1. Pelvis: rounded lower coat hem + dark hip plug
+    pelvis_parts = [
+        make_sphere_sculpt(
+            "Pelvis_Core", 0.175, (0.0, 0.0, 0.61), col, mat_leg,
+            scale=(1.02, 0.88, 0.55), segments=16, ring_count=8,
+        ),
+        make_sphere_sculpt(
+            "Coat_BottomBaffle", 0.228, (0.0, 0.0, 0.665), col, mat_jacket,
+            scale=(1.10, 0.96, 0.44), segments=20, ring_count=10,
+        ),
+    ]
 
+    # 2. Torso: chubby mustard puffer jacket with 3 deep rounded horizontal baffles + chunky collar
+    torso_parts = [
+        # Inner core prevents any gap between deep horizontal baffles
+        make_beveled_cylinder(
+            "Torso_Core", 0.182, 0.42, (0.0, 0.0, 0.90), col, mat_jacket,
+            radius_top=0.160, segments=16, bevel=0.020, bevel_segments=2,
+        ),
+        # 3 plush horizontal puffer baffles (bottom, mid, chest)
+        make_sphere_sculpt(
+            "Jacket_Baffle_1", 0.236, (0.0, 0.0, 0.775), col, mat_jacket,
+            scale=(1.12, 0.98, 0.42), segments=20, ring_count=10,
+        ),
+        make_sphere_sculpt(
+            "Jacket_Baffle_2", 0.232, (0.0, 0.0, 0.915), col, mat_jacket,
+            scale=(1.10, 0.96, 0.42), segments=20, ring_count=10,
+        ),
+        make_sphere_sculpt(
+            "Jacket_Baffle_3", 0.214, (0.0, 0.0, 1.050), col, mat_jacket,
+            scale=(1.08, 0.94, 0.42), segments=20, ring_count=10,
+        ),
+        # Chunky rolled torus collar hugging neck
+        _make_torus_ring(
+            "Jacket_Collar", 0.145, 0.048, (0.0, -0.005, 1.158), col, mat_jacket,
+            major_segs=18, minor_segs=9, scale_xy=(1.05, 1.0),
+        ),
+        # Front leather strap loops bridging torso to backpack
+        make_swept_tube(
+            "ChestStrap_L",
+            catmull_rom_sample([
+                (-0.14, 0.18, 1.05),
+                (-0.16, 0.06, 1.135),
+                (-0.135, -0.175, 1.02),
+                (-0.145, -0.195, 0.86),
+                (-0.155, 0.19, 0.80),
+            ], samples_per_seg=2),
+            0.017, col, mat_strap, segments=8,
+        ),
+        make_swept_tube(
+            "ChestStrap_R",
+            catmull_rom_sample([
+                (0.14, 0.18, 1.05),
+                (0.16, 0.06, 1.135),
+                (0.135, -0.175, 1.02),
+                (0.145, -0.195, 0.86),
+                (0.155, 0.19, 0.80),
+            ], samples_per_seg=2),
+            0.017, col, mat_strap, segments=8,
+        ),
+    ]
+
+    # 3. Head: rounded peach face, ONLY 2 tiny dark dot eyes, red knit beanie + ribbed cuff + pom-pom
+    head_parts = [
+        make_sphere_sculpt(
+            "Head_Skin", 0.172, (0.0, -0.005, 1.320), col, mat_skin,
+            scale=(1.04, 1.00, 0.98), segments=20, ring_count=12,
+        ),
+        # ONLY 2 tiny dark dot eyes (forward is -Y)
+        make_sphere_sculpt(
+            "Eye_L", 0.017, (-0.056, -0.168, 1.318), col, mat_eye,
+            scale=(1.0, 0.65, 1.15), segments=10, ring_count=6,
+        ),
+        make_sphere_sculpt(
+            "Eye_R", 0.017, (0.056, -0.168, 1.318), col, mat_eye,
+            scale=(1.0, 0.65, 1.15), segments=10, ring_count=6,
+        ),
+        # Red knit beanie dome tilted slightly back
+        make_sphere_sculpt(
+            "Beanie_Dome", 0.180, (0.0, 0.012, 1.402), col, mat_red,
+            scale=(1.04, 1.02, 0.88), segments=20, ring_count=10,
+            rotation=(math.radians(-10.0), 0.0, 0.0),
+        ),
+        # Chunky ribbed beanie cuff ring
+        _make_torus_ring(
+            "Beanie_Cuff", 0.176, 0.044, (0.0, 0.005, 1.392), col, mat_red,
+            major_segs=20, minor_segs=9, scale_xy=(1.04, 1.02),
+            rotation_x=math.radians(-10.0),
+        ),
+        # Fluffy red pom-pom
+        make_sphere_sculpt(
+            "Beanie_PomPom", 0.058, (0.0, 0.036, 1.568), col, mat_red,
+            segments=14, ring_count=8,
+        ),
+    ]
+
+    # 4. Arms: chunky puffer sleeves + rounded red mittens
+    def _build_arm(side: float, tag: str) -> list[bpy.types.Object]:
+        pts = catmull_rom_sample([
+            (side * 0.22, 0.0, 1.06),
+            (side * 0.275, -0.02, 0.945),
+            (side * 0.285, -0.055, 0.815),
+        ], samples_per_seg=2)
+        return [
+            make_sphere_sculpt(
+                f"{tag}_Shoulder", 0.078, (side * 0.23, 0.0, 1.055), col, mat_jacket,
+                scale=(1.0, 0.98, 1.02), segments=14, ring_count=8,
+            ),
+            make_swept_tube(
+                f"{tag}_Sleeve", pts, [0.074, 0.072, 0.060], col, mat_jacket,
+                segments=12, smooth=True,
+            ),
+            make_sphere_sculpt(
+                f"{tag}_MittenCuff", 0.062, (side * 0.285, -0.055, 0.815), col, mat_red,
+                scale=(1.0, 0.96, 0.56), segments=12, ring_count=6,
+            ),
+            make_sphere_sculpt(
+                f"{tag}_Mitten", 0.062, (side * 0.288, -0.070, 0.742), col, mat_red,
+                scale=(0.94, 0.98, 1.18), segments=14, ring_count=8,
+            ),
+            make_sphere_sculpt(
+                f"{tag}_Thumb", 0.026, (side * 0.246, -0.095, 0.758), col, mat_red,
+                scale=(0.95, 1.0, 1.25), segments=10, ring_count=6,
+            ),
+        ]
+
+    arm_l_parts = _build_arm(-1.0, "Arm_L")
+    arm_r_parts = _build_arm(1.0, "Arm_R")
+
+    # 5. Legs: thin dark charcoal string-legs + chunky rounded brown boots with fluffy beige fur cuffs
+    def _build_leg(side: float, tag: str) -> list[bpy.types.Object]:
+        sx = side * 0.125
+        objs = [
+            make_beveled_cylinder(
+                f"{tag}_StringLeg", 0.036, 0.365, (sx, 0.0, 0.395), col, mat_leg,
+                radius_top=0.042, segments=12, bevel=0.008, bevel_segments=1,
+            ),
+        ]
+        objs.extend(_make_chubby_boot(tag, sx, col, mat_boot, mat_fur))
+        return objs
+
+    leg_l_parts = _build_leg(-1.0, "Leg_L")
+    leg_r_parts = _build_leg(1.0, "Leg_R")
+
+    # 6. Backpack: tan-brown woven/canvas basket with leather straps & 4 puffy snowballs peeking over rim
+    pack_prof = [
+        (0.115, 0.74),
+        (0.138, 0.77),
+        (0.155, 0.90),
+        (0.170, 1.08),
+        (0.178, 1.12),
+    ]
+    pack_parts = [
+        make_lathe_profile(
+            "Backpack_Basket", pack_prof, (0.0, 0.295, 0.0), col, mat_pack,
+            segments=18, scale_xy=(1.18, 0.80),
+        ),
+        _make_torus_ring(
+            "Backpack_Rim", 0.174, 0.022, (0.0, 0.295, 1.120), col, mat_strap,
+            major_segs=18, minor_segs=8, scale_xy=(1.18, 0.80),
+        ),
+        # Decorative horizontal woven leather band
+        _make_torus_ring(
+            "Backpack_Band", 0.158, 0.015, (0.0, 0.295, 0.935), col, mat_strap,
+            major_segs=18, minor_segs=8, scale_xy=(1.18, 0.80),
+        ),
+        # 4 puffy white snowballs peeking cheerfully over the rim
+        make_sphere_sculpt(
+            "Snowball_1", 0.088, (-0.082, 0.275, 1.155), col, mat_snow,
+            scale=(1.04, 0.98, 0.92), segments=12, ring_count=8,
+        ),
+        make_sphere_sculpt(
+            "Snowball_2", 0.092, (0.078, 0.285, 1.162), col, mat_snow,
+            scale=(1.02, 1.00, 0.95), segments=12, ring_count=8,
+        ),
+        make_sphere_sculpt(
+            "Snowball_3", 0.084, (0.004, 0.340, 1.195), col, mat_snow,
+            scale=(1.05, 0.95, 0.90), segments=12, ring_count=8,
+        ),
+        make_sphere_sculpt(
+            "Snowball_4", 0.076, (-0.012, 0.242, 1.198), col, mat_snow,
+            scale=(1.00, 1.02, 0.88), segments=12, ring_count=8,
+        ),
+    ]
+
+    # Build exact 8 rigid pivoted parts
+    pelvis_obj = make_pivoted_part(pelvis_parts, "Pelvis", pelvis_pv)
+    torso_obj = make_pivoted_part(torso_parts, "Torso", torso_pv, pelvis_obj, pelvis_pv)
+    head_obj = make_pivoted_part(head_parts, "Head", head_pv, torso_obj, torso_pv)
+    arm_l_obj = make_pivoted_part(arm_l_parts, "Arm_L", arm_l_pv, torso_obj, torso_pv)
+    arm_r_obj = make_pivoted_part(arm_r_parts, "Arm_R", arm_r_pv, torso_obj, torso_pv)
+    pack_obj = make_pivoted_part(pack_parts, "Backpack", pack_pv, torso_obj, torso_pv)
+    leg_l_obj = make_pivoted_part(leg_l_parts, "Leg_L", leg_l_pv, pelvis_obj, pelvis_pv)
+    leg_r_obj = make_pivoted_part(leg_r_parts, "Leg_R", leg_r_pv, pelvis_obj, pelvis_pv)
+
+    # Guarantee exact grounding at Z=0
     bpy.context.view_layer.update()
     all_parts = [pelvis_obj, torso_obj, head_obj, arm_l_obj, arm_r_obj, pack_obj, leg_l_obj, leg_r_obj]
     min_z = min((o.matrix_world @ Vector(c)).z for o in all_parts for c in o.bound_box)
@@ -272,19 +375,7 @@ def build() -> None:
     bpy.context.view_layer.update()
 
     out_dir = Path(__file__).resolve().parent / "out"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    bpy.ops.object.select_all(action="SELECT")
-    bpy.ops.export_scene.gltf(
-        filepath=str(out_dir / "player_cleaner.glb"),
-        export_format="GLB",
-        use_selection=True,
-        export_apply=True,
-        export_materials="EXPORT",
-        export_texcoords=True,
-        export_normals=True,
-        export_yup=True,
-    )
-    export.save_blend(out_dir / "asset.blend")
+    finalize_and_export(out_dir, "player_cleaner.glb", save_blend=True, export_apply=True)
 
 
 if __name__ == "__main__":

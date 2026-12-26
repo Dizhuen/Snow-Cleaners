@@ -2,18 +2,18 @@
   "asset": "player_cleaner",
   "category": "stylized_character",
   "target_dimensions_m": [
-    0.7,
-    0.6,
-    1.65
+    0.70,
+    0.60,
+    1.62
   ],
   "dimension_tolerance_ratio": 0.15,
   "pivot_rule": "bottom_center",
-  "max_tris": 14500,
+  "max_tris": 7500,
   "allow_open_shells": false,
   "allow_tiling_uvs": false,
   "require_rig": false,
   "export_formats": [
     "glb"
   ],
-  "notes": "Articulated rigid-part stylized winter snow-cleaner (Pelvis, Torso, Head, Arm_L, Arm_R, Leg_L, Leg_R, Backpack) for zero-lag procedural animation."
+  "notes": "Matte-clay / vinyl-toy winter snow cleaner with mustard-yellow quilted puffer jacket, red knit beanie & mittens, thin charcoal legs, brown fur-cuffed boots, and woven snow backpack with snowballs. Exact 8 rigid parts (Pelvis, Torso, Head, Arm_L, Arm_R, Leg_L, Leg_R, Backpack)."
 }

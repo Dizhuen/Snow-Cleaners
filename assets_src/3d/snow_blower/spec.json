@@ -3,17 +3,17 @@
   "category": "hard_surface_prop",
   "target_dimensions_m": [
     1.25,
-    0.66,
-    0.95
+    0.72,
+    0.96
   ],
   "dimension_tolerance_ratio": 0.15,
   "pivot_rule": "bottom_center",
-  "max_tris": 11500,
+  "max_tris": 6000,
   "allow_open_shells": false,
   "allow_tiling_uvs": false,
   "require_rig": false,
   "export_formats": [
     "glb"
   ],
-  "notes": "Rigid-part stylized winter snow blower (Blower_Chassis, Auger_Rotor, Chute_Nozzle, Wheel_L, Wheel_R) for zero-lag procedural animation."
+  "notes": "Matte-clay / vinyl-toy bright orange snow blower with pillowed auger hood, spiral auger rotor, curved chute, rounded charcoal engine, balloon treaded wheels, and twin handlebars with grips at (±0.24, +0.395, +0.905). Exact 5 rigid parts (Blower_Chassis, Auger_Rotor, Chute_Nozzle, Wheel_L, Wheel_R)."
 }

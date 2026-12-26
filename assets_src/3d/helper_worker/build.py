@@ -1,15 +1,14 @@
-"""Winter Snow Robot-Vacuum (helper_worker) — commercial stylized mobile asset.
+"""Matte-clay / vinyl-toy helper_worker tracked mini-snowplow for Snow Cleaners (Blender 5.3.1).
 
-Faces -Y in Blender (= +Z forward in Godot, FRONT on contact sheet).
-Rigid hierarchical parts (zero Skeleton3D skinning overhead):
-  Robot_Body (root)
-    ├── Brush_L (front-left spinning 4-tuft sweeper brush)
-    ├── Brush_R (front-right spinning 4-tuft sweeper brush)
-    ├── Wheel_L (left chunky winter-tread drive wheel)
-    ├── Wheel_R (right chunky winter-tread drive wheel)
-    └── Status_Beacon (top amber beacon dome)
+Faces -Y in Blender (= +Z forward in Godot). Grounded at Z=0, ZERO Skeleton3D.
+Exact 6 rigid hierarchical parts:
+  Robot_Body (root — rounded teal dome body, dark visor, glowing cyan eyes, snow cap)
+    ├── Brush_L       (left curved steel plow wing, push arm & snow lip)
+    ├── Brush_R       (right curved steel plow wing, push arm & snow lip)
+    ├── Wheel_L       (left chunky black rubber caterpillar track + 3 rollers)
+    ├── Wheel_R       (right chunky black rubber caterpillar track + 3 rollers)
+    └── Status_Beacon (glowing warm amber dome beacon + thin antenna)
 """
-
 from __future__ import annotations
 
 import math
@@ -20,364 +19,264 @@ import bmesh
 import bpy
 from mathutils import Vector
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+ASSETS_3D = Path(__file__).resolve().parents[1]
+if str(ASSETS_3D) not in sys.path:
+    sys.path.insert(0, str(ASSETS_3D))
 
-from craft_helpers import (
+from craft_helpers import (  # type: ignore
+    catmull_rom_sample,
+    finalize_and_export,
     finalize_bmesh,
-    join_mesh_objects,
     make_beveled_box,
     make_beveled_cylinder,
-    make_lathe_profile,
     make_pbr_material,
+    make_pivoted_part,
+    make_snow_pillow,
     make_sphere_sculpt,
     make_swept_tube,
-    triangulate_ngons,
+    srgb,
 )
 
 
-def clear_scene() -> None:
+def _clear_scene() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def export_glb(filepath: Path) -> None:
-    filepath.parent.mkdir(parents=True, exist_ok=True)
-    bpy.ops.object.select_all(action="SELECT")
-    bpy.ops.export_scene.gltf(
-        filepath=str(filepath),
-        export_format="GLB",
-        use_selection=True,
-        export_apply=True,
-        export_materials="EXPORT",
-        export_texcoords=True,
-        export_normals=True,
-        export_yup=True,
-    )
-
-
-def build_bumper_arc(
-    name: str,
-    r_inner: float,
-    r_outer: float,
-    z_bot: float,
-    z_top: float,
-    start_deg: float,
-    end_deg: float,
-    segs: int,
+def _build_plow_half(
+    side: float,
+    tag: str,
     col: bpy.types.Collection,
-    mat: bpy.types.Material,
-) -> bpy.types.Object:
-    """Builds a watertight curved wrap-around arc."""
+    mat_plow: bpy.types.Material,
+    mat_dark: bpy.types.Material,
+    mat_snow: bpy.types.Material,
+) -> list[bpy.types.Object]:
+    """Build one half (left or right) of the curved steel mini-snowplow blade & push arm."""
+    objs: list[bpy.types.Object] = []
     bm = bmesh.new()
-    rings = []
-    for i in range(segs + 1):
-        a = math.radians(start_deg + (end_deg - start_deg) * (i / segs))
-        ca, sa = math.cos(a), math.sin(a)
-        v0 = bm.verts.new((r_inner * ca, r_inner * sa, z_bot))
-        v1 = bm.verts.new((r_outer * ca, r_outer * sa, z_bot + 0.010))
-        v2 = bm.verts.new((r_outer * ca, r_outer * sa, z_top - 0.010))
-        v3 = bm.verts.new((r_inner * ca, r_inner * sa, z_top))
-        rings.append((v0, v1, v2, v3))
+    nx, nz = 7, 7
+    x0 = 0.0 if side > 0 else -0.34
+    x1 = 0.34 if side > 0 else 0.0
+    thick = 0.022
+    front_grid = []
+    back_grid = []
+    for ix in range(nx):
+        u = ix / (nx - 1)
+        x = x0 + (x1 - x0) * u
+        outer = abs(x) / 0.34
+        # Slight V-sweep forward at outer edges like a cozy mini-plow
+        sweep_y = -0.345 + 0.042 * (outer ** 1.6)
+        height_scale = 1.0 - 0.10 * (outer ** 3.0)
+        f_row = []
+        b_row = []
+        for iz in range(nz):
+            v = iz / (nz - 1)
+            z = 0.028 + 0.175 * v * height_scale
+            # C-shaped scoop curvature
+            y = sweep_y + 0.056 * math.sin(v * math.pi * 0.85) + 0.020 * v
+            f_row.append(bm.verts.new(Vector((x, y - thick * 0.5, z))))
+            b_row.append(bm.verts.new(Vector((x, y + thick * 0.5, z))))
+        front_grid.append(f_row)
+        back_grid.append(b_row)
 
-    for i in range(segs):
-        a0, a1, a2, a3 = rings[i]
-        b0, b1, b2, b3 = rings[i + 1]
-        bm.faces.new((a0, b0, b1, a1))
-        bm.faces.new((a1, b1, b2, a2))
-        bm.faces.new((a2, b2, b3, a3))
-        bm.faces.new((a3, b3, b0, a0))
+    for ix in range(nx - 1):
+        for iz in range(nz - 1):
+            bm.faces.new((front_grid[ix][iz], front_grid[ix + 1][iz], front_grid[ix + 1][iz + 1], front_grid[ix][iz + 1]))
+            bm.faces.new((back_grid[ix][iz], back_grid[ix][iz + 1], back_grid[ix + 1][iz + 1], back_grid[ix + 1][iz]))
+    for ix in range(nx - 1):
+        bm.faces.new((back_grid[ix][0], back_grid[ix + 1][0], front_grid[ix + 1][0], front_grid[ix][0]))
+        bm.faces.new((front_grid[ix][nz - 1], front_grid[ix + 1][nz - 1], back_grid[ix + 1][nz - 1], back_grid[ix][nz - 1]))
+    for iz in range(nz - 1):
+        bm.faces.new((back_grid[0][iz], front_grid[0][iz], front_grid[0][iz + 1], back_grid[0][iz + 1]))
+        bm.faces.new((front_grid[nx - 1][iz], back_grid[nx - 1][iz], back_grid[nx - 1][iz + 1], front_grid[nx - 1][iz + 1]))
 
-    bm.faces.new((rings[0][3], rings[0][2], rings[0][1], rings[0][0]))
-    bm.faces.new((rings[-1][0], rings[-1][1], rings[-1][2], rings[-1][3]))
+    objs.append(finalize_bmesh(f"{tag}_Blade", bm, col, mat_plow, smooth=True))
 
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return finalize_bmesh(name, bm, col, mat, smooth=True)
+    # Rounded outer blade cap
+    objs.append(
+        make_beveled_cylinder(
+            f"{tag}_EndCap", 0.016, 0.165, (side * 0.34, -0.285, 0.112), col, mat_dark,
+            segments=10, bevel=0.006, bevel_segments=1,
+        )
+    )
+    # Front push arm connecting blade back to robot chassis
+    arm_pts = [
+        (side * 0.145, -0.175, 0.112),
+        (side * 0.175, -0.295, 0.105),
+    ]
+    objs.append(make_swept_tube(f"{tag}_PushArm", arm_pts, 0.024, col, mat_dark, segments=10))
+    # Plush snow lip peeking over top edge of plow blade
+    objs.append(
+        make_snow_pillow(
+            f"{tag}_SnowLip", (0.28, 0.075, 0.042), (side * 0.165, -0.300, 0.198), col, mat_snow,
+            overhang=0.012, droop=0.010, segments=12, ring_count=6,
+        )
+    )
+    return objs
 
 
-def build_sweeper_brush(
-    name: str,
+def _build_caterpillar_track(
+    side: float,
+    tag: str,
     col: bpy.types.Collection,
-    mat_hub: bpy.types.Material,
-    mat_bristle: bpy.types.Material,
-    mat_tip: bpy.types.Material,
-) -> bpy.types.Object:
-    """Builds a chunky 4-tuft spinning side sweeper brush centered at local origin."""
-    parts: list[bpy.types.Object] = []
-    parts.append(make_beveled_cylinder(
-        f"{name}_Hub", 0.048, 0.032, (0.0, 0.0, 0.016), col, mat_hub,
-        segments=14, bevel=0.006,
-    ))
-    parts.append(make_beveled_cylinder(
-        f"{name}_Cap", 0.024, 0.016, (0.0, 0.0, 0.034), col, mat_tip,
-        segments=12, bevel=0.004,
-    ))
+    mat_track: bpy.types.Material,
+    mat_steel: bpy.types.Material,
+) -> list[bpy.types.Object]:
+    """Chunky black rubber caterpillar track loop with 3 visible rounded rollers."""
+    cx = side * 0.278
+    objs: list[bpy.types.Object] = []
 
-    # 4 chunky fanned bristle tufts for strong top-down readability
-    for k in range(4):
-        ang = math.radians(k * 90.0 + 22.5)
-        ca, sa = math.cos(ang), math.sin(ang)
-        pts = [
-            Vector((0.028 * ca, 0.028 * sa, 0.018)),
-            Vector((0.095 * ca - 0.020 * sa, 0.095 * sa + 0.020 * ca, 0.014)),
-            Vector((0.155 * ca - 0.038 * sa, 0.155 * sa + 0.038 * ca, 0.011)),
-        ]
-        parts.append(make_swept_tube(
-            f"{name}_Arm_{k}", pts, [0.018, 0.022, 0.016], col, mat_bristle,
-            segments=8, cap_ends=True,
-        ))
-        parts.append(make_beveled_box(
-            f"{name}_Tuft_{k}", (0.046, 0.032, 0.016), tuple(pts[-1]), col, mat_tip,
-            bevel=0.005, rotation=(0.0, 0.0, ang + 0.25),
-        ))
-
-    obj = join_mesh_objects(parts, name)
-    triangulate_ngons(obj)
-    return obj
-
-
-def build_winter_wheel(
-    name: str,
-    col: bpy.types.Collection,
-    mat_tire: bpy.types.Material,
-    mat_rim: bpy.types.Material,
-    mat_accent: bpy.types.Material,
-) -> bpy.types.Object:
-    """Builds a chunky winter-tread wheel centered at local origin (axle along X)."""
-    parts: list[bpy.types.Object] = []
-    parts.append(make_beveled_cylinder(
-        f"{name}_Tire", 0.105, 0.074, (0.0, 0.0, 0.0), col, mat_tire,
-        segments=20, bevel=0.012, rotation=(0.0, math.pi / 2.0, 0.0),
-    ))
-    parts.append(make_beveled_cylinder(
-        f"{name}_Rim", 0.062, 0.080, (0.0, 0.0, 0.0), col, mat_rim,
-        segments=16, bevel=0.008, rotation=(0.0, math.pi / 2.0, 0.0),
-    ))
-    parts.append(make_beveled_cylinder(
-        f"{name}_Bolt", 0.025, 0.086, (0.0, 0.0, 0.0), col, mat_accent,
-        segments=10, bevel=0.004, rotation=(0.0, math.pi / 2.0, 0.0),
-    ))
-
-    for i in range(10):
-        ang = math.radians(i * 36.0)
-        ly = math.cos(ang) * 0.106
-        lz = math.sin(ang) * 0.106
-        parts.append(make_beveled_box(
-            f"{name}_Lug_{i}", (0.068, 0.018, 0.024), (0.0, ly, lz), col, mat_tire,
-            bevel=0.003, rotation=(ang, 0.0, 0.0),
-        ))
-
-    obj = join_mesh_objects(parts, name)
-    triangulate_ngons(obj)
-    return obj
+    # Outer rubber track oval loop swept around 3-roller wheelbase
+    track_pts = catmull_rom_sample([
+        (cx, -0.195, 0.088),
+        (cx, -0.165, 0.155),
+        (cx, 0.0, 0.162),
+        (cx, 0.165, 0.155),
+        (cx, 0.195, 0.088),
+        (cx, 0.155, 0.026),
+        (cx, 0.0, 0.024),
+        (cx, -0.155, 0.026),
+        (cx, -0.195, 0.088),
+    ], samples_per_seg=2)
+    objs.append(
+        make_swept_tube(f"{tag}_Belt", track_pts, 0.032, col, mat_track, segments=10, closed_loop=False)
+    )
+    # Rounded solid inner track frame block
+    objs.append(
+        make_beveled_box(
+            f"{tag}_Frame", (0.068, 0.34, 0.105), (cx, 0.0, 0.092), col, mat_track,
+            bevel=0.028, segments=2,
+        )
+    )
+    # 3 visible rounded rollers per side (front, middle, rear)
+    for i, ry in enumerate((-0.145, 0.0, 0.145)):
+        r_rad = 0.056 if i != 1 else 0.052
+        objs.append(
+            make_beveled_cylinder(
+                f"{tag}_Roller_{i}", r_rad, 0.102, (cx, ry, 0.090), col, mat_steel,
+                segments=14, bevel=0.014, bevel_segments=2,
+                rotation=(0.0, math.pi * 0.5, 0.0),
+            )
+        )
+        objs.append(
+            make_sphere_sculpt(
+                f"{tag}_Hub_{i}", 0.024, (cx + side * 0.052, ry, 0.090), col, mat_track,
+                scale=(0.55, 1.0, 1.0), segments=10, ring_count=6,
+            )
+        )
+    return objs
 
 
 def build_asset() -> None:
-    clear_scene()
+    _clear_scene()
     col = bpy.context.scene.collection
 
-    # High-contrast winter palette against bright white/blue snow
-    mat_teal = make_pbr_material("Robot_TealShell", (0.03, 0.36, 0.35), roughness=0.36, metallic=0.16)
-    mat_teal_dark = make_pbr_material("Robot_TealTrim", (0.02, 0.20, 0.22), roughness=0.46, metallic=0.22)
-    mat_charcoal = make_pbr_material("Robot_Charcoal", (0.11, 0.13, 0.16), roughness=0.68, metallic=0.18)
-    mat_rubber = make_pbr_material("Robot_Rubber", (0.07, 0.08, 0.10), roughness=0.86, metallic=0.04)
-    mat_amber = make_pbr_material("Robot_Amber", (0.94, 0.44, 0.03), roughness=0.34, metallic=0.12)
-    mat_amber_glow = make_pbr_material(
-        "Robot_BeaconGlow", (1.0, 0.50, 0.04), roughness=0.22, metallic=0.05,
-        emission=(1.0, 0.48, 0.04), emission_strength=2.6,
+    # Exact matte-clay / vinyl-toy sRGB palette
+    mat_teal = make_pbr_material("Bot_TealBody", srgb("#38B59B"), roughness=0.72, coat_weight=0.0)
+    mat_visor = make_pbr_material("Bot_DarkVisor", srgb("#27323A"), roughness=0.55, coat_weight=0.0)
+    mat_eye = make_pbr_material(
+        "Bot_CyanEye", srgb("#E0FFFF"), roughness=0.35, coat_weight=0.0,
+        emission=srgb("#E0FFFF"), emission_strength=2.6,
     )
-    mat_steel = make_pbr_material("Robot_Steel", (0.56, 0.62, 0.68), roughness=0.32, metallic=0.82)
-    mat_visor = make_pbr_material("Robot_Visor", (0.03, 0.05, 0.08), roughness=0.12, metallic=0.35)
-    mat_eye_glow = make_pbr_material(
-        "Robot_EyeCyan", (0.18, 0.90, 1.0), roughness=0.15, metallic=0.0,
-        emission=(0.16, 0.88, 1.0), emission_strength=2.8,
+    mat_track = make_pbr_material("Bot_RubberTrack", srgb("#2D3238"), roughness=0.84, coat_weight=0.0)
+    mat_plow = make_pbr_material("Bot_SteelPlow", srgb("#9EAAB5"), metallic=0.28, roughness=0.70, coat_weight=0.0)
+    mat_beacon = make_pbr_material(
+        "Bot_AmberBeacon", srgb("#FFBC36"), roughness=0.40, coat_weight=0.0,
+        emission=srgb("#FFBC36"), emission_strength=2.6,
     )
-    mat_hopper_glass = make_pbr_material("Robot_HopperGlass", (0.32, 0.64, 0.82), roughness=0.22, metallic=0.10)
+    mat_snow = make_pbr_material("Bot_Snow", srgb("#F4F8FC"), roughness=0.85, coat_weight=0.0)
 
-    body_parts: list[bpy.types.Object] = []
+    # Exact pivots
+    body_pv = (0.0, 0.0, 0.0)
+    brush_l_pv = (-0.18, -0.25, 0.11)
+    brush_r_pv = (0.18, -0.25, 0.11)
+    wheel_l_pv = (-0.278, 0.0, 0.090)
+    wheel_r_pv = (0.278, 0.0, 0.090)
+    beacon_pv = (0.0, 0.055, 0.355)
 
-    # Forward is -Y (angles -172 .. -8 deg)
-    # 1. Lower dark armored chassis puck
-    chassis_profile = [
-        (0.0, 0.015),
-        (0.28, 0.015),
-        (0.34, 0.032),
-        (0.365, 0.070),
-        (0.365, 0.125),
-        (0.345, 0.145),
-        (0.0, 0.145),
+    # 1. Robot_Body: adorable rounded teal dome body, dark visor faceplate, 2 glowing cyan eyes, plush snow tuft
+    body_parts = [
+        # Lower rounded chassis tub
+        make_beveled_box(
+            "Chassis_Base", (0.46, 0.42, 0.155), (0.0, 0.015, 0.152), col, mat_teal,
+            bevel=0.058, segments=3, taper_top=(0.94, 0.94),
+        ),
+        # Soft rounded dome cabin
+        make_sphere_sculpt(
+            "Cabin_Dome", 0.238, (0.0, 0.015, 0.228), col, mat_teal,
+            scale=(1.04, 0.96, 0.62), segments=22, ring_count=12,
+        ),
+        # Cute front dark visor faceplate (faces -Y)
+        make_beveled_box(
+            "Visor_Faceplate", (0.285, 0.085, 0.098), (0.0, -0.195, 0.232), col, mat_visor,
+            bevel=0.036, segments=3, rotation=(math.radians(14.0), 0.0, 0.0),
+        ),
+        # 2 glowing white-cyan eyes
+        make_sphere_sculpt(
+            "Eye_L", 0.028, (-0.068, -0.236, 0.236), col, mat_eye,
+            scale=(1.08, 0.55, 1.08), segments=12, ring_count=6,
+        ),
+        make_sphere_sculpt(
+            "Eye_R", 0.028, (0.068, -0.236, 0.236), col, mat_eye,
+            scale=(1.08, 0.55, 1.08), segments=12, ring_count=6,
+        ),
+        # Rear rounded bumper/pack accent
+        make_beveled_box(
+            "Rear_Pack", (0.24, 0.095, 0.12), (0.0, 0.215, 0.195), col, mat_visor,
+            bevel=0.032, segments=2,
+        ),
+        # Plush snow tuft resting slightly off-center on dome
+        make_snow_pillow(
+            "Dome_Snow", (0.19, 0.14, 0.048), (-0.07, -0.02, 0.365), col, mat_snow,
+            overhang=0.014, droop=0.010, segments=12, ring_count=6,
+        ),
     ]
-    body_parts.append(make_lathe_profile("Chassis_Base", chassis_profile, (0.0, 0.0, 0.0), col, mat_charcoal, segments=32))
-    body_parts.append(make_beveled_cylinder(
-        "Underside_Skid", 0.22, 0.022, (0.0, 0.0, 0.011), col, mat_rubber,
-        segments=20, bevel=0.004,
-    ))
 
-    # 2. Wrap-around front rubber snow bumper (-Y is forward: angles -172..-8 deg)
-    body_parts.append(build_bumper_arc(
-        "Front_Bumper", 0.348, 0.398, 0.022, 0.132, -172.0, -8.0, 24, col, mat_rubber,
-    ))
-    body_parts.append(build_bumper_arc(
-        "Front_Bumper_Stripe", 0.386, 0.405, 0.062, 0.092, -156.0, -24.0, 20, col, mat_amber,
-    ))
-    for ang_deg in (-150.0, -120.0, -90.0, -60.0, -30.0):
-        a = math.radians(ang_deg)
-        rx = math.cos(a) * 0.396
-        ry = math.sin(a) * 0.396
-        body_parts.append(make_beveled_box(
-            f"Bumper_Rib_{abs(int(ang_deg))}", (0.022, 0.024, 0.105), (rx, ry, 0.077), col, mat_charcoal,
-            bevel=0.004, rotation=(0.0, 0.0, a - math.pi / 2.0),
-        ))
+    # 2 & 3. Split curved steel plow blade + push arms into Brush_L and Brush_R
+    brush_l_parts = _build_plow_half(-1.0, "Brush_L", col, mat_plow, mat_track, mat_snow)
+    brush_r_parts = _build_plow_half(1.0, "Brush_R", col, mat_plow, mat_track, mat_snow)
 
-    # 3. Sculpted domed industrial-teal upper armored shell
-    shell_profile = [
-        (0.0, 0.132),
-        (0.352, 0.132),
-        (0.356, 0.165),
-        (0.335, 0.215),
-        (0.282, 0.258),
-        (0.195, 0.280),
-        (0.0, 0.286),
+    # 4 & 5. Chunky black rubber caterpillar tracks with 3 visible rollers per side
+    wheel_l_parts = _build_caterpillar_track(-1.0, "Wheel_L", col, mat_track, mat_plow)
+    wheel_r_parts = _build_caterpillar_track(1.0, "Wheel_R", col, mat_track, mat_plow)
+
+    # 6. Status_Beacon: glowing warm amber dome beacon + base collar + thin antenna
+    beacon_parts = [
+        make_beveled_cylinder(
+            "Beacon_Base", 0.048, 0.034, (0.0, 0.055, 0.368), col, mat_visor,
+            segments=14, bevel=0.010, bevel_segments=2,
+        ),
+        make_sphere_sculpt(
+            "Beacon_Dome", 0.040, (0.0, 0.055, 0.398), col, mat_beacon,
+            scale=(1.0, 1.0, 1.15), segments=14, ring_count=8,
+        ),
+        make_beveled_cylinder(
+            "Beacon_Antenna", 0.008, 0.095, (0.078, 0.095, 0.405), col, mat_visor,
+            segments=8, bevel=0.002, bevel_segments=1,
+            rotation=(math.radians(-10.0), math.radians(12.0), 0.0),
+        ),
+        make_sphere_sculpt(
+            "Beacon_Tip", 0.018, (0.088, 0.104, 0.456), col, mat_beacon,
+            segments=10, ring_count=6,
+        ),
     ]
-    body_parts.append(make_lathe_profile("Upper_TealShell", shell_profile, (0.0, 0.0, 0.0), col, mat_teal, segments=32))
-    body_parts.append(make_beveled_cylinder(
-        "Shell_WaistRing", 0.358, 0.026, (0.0, 0.0, 0.142), col, mat_teal_dark,
-        segments=32, bevel=0.005,
-    ))
 
-    for sx, tag in ((-1.0, "L"), (1.0, "R")):
-        body_parts.append(make_beveled_box(
-            f"Fender_{tag}", (0.090, 0.245, 0.095), (sx * 0.325, 0.04, 0.165), col, mat_teal_dark,
-            bevel=0.016,
-        ))
-        body_parts.append(make_beveled_cylinder(
-            f"SideBolt_{tag}", 0.018, 0.024, (sx * 0.368, 0.04, 0.172), col, mat_amber,
-            segments=10, bevel=0.004, rotation=(0.0, math.pi / 2.0, 0.0),
-        ))
+    # Build exact 6 rigid pivoted parts
+    body_obj = make_pivoted_part(body_parts, "Robot_Body", body_pv)
+    brush_l_obj = make_pivoted_part(brush_l_parts, "Brush_L", brush_l_pv, body_obj, body_pv)
+    brush_r_obj = make_pivoted_part(brush_r_parts, "Brush_R", brush_r_pv, body_obj, body_pv)
+    wl_obj = make_pivoted_part(wheel_l_parts, "Wheel_L", wheel_l_pv, body_obj, body_pv)
+    wr_obj = make_pivoted_part(wheel_r_parts, "Wheel_R", wheel_r_pv, body_obj, body_pv)
+    beacon_obj = make_pivoted_part(beacon_parts, "Status_Beacon", beacon_pv, body_obj, body_pv)
 
-    # 4. Crisp proud front visor bezel + dark glossy faceplate (-Y) — zero shell clipping!
-    body_parts.append(build_bumper_arc(
-        "Front_VisorBezel", 0.305, 0.366, 0.152, 0.236, -130.0, -50.0, 18, col, mat_charcoal,
-    ))
-    body_parts.append(build_bumper_arc(
-        "Front_Visor", 0.320, 0.372, 0.160, 0.228, -126.0, -54.0, 18, col, mat_visor,
-    ))
-    for sx, tag in ((-1.0, "L"), (1.0, "R")):
-        body_parts.append(make_sphere_sculpt(
-            f"LED_Eye_{tag}", 0.028, (sx * 0.092, -0.364, 0.198), col, mat_eye_glow,
-            segments=12, ring_count=8, scale=(1.08, 0.42, 1.18),
-        ))
-    body_parts.append(make_beveled_box(
-        "LED_SmileBar", (0.072, 0.018, 0.013), (0.0, -0.372, 0.172), col, mat_eye_glow,
-        bevel=0.004,
-    ))
-
-    # 5. Rear-center snow hopper dome with strong dark steel rim + cool cyan-blue glass dome
-    body_parts.append(make_beveled_cylinder(
-        "Hopper_Collar", 0.168, 0.052, (0.0, 0.055, 0.278), col, mat_charcoal,
-        segments=24, bevel=0.008,
-    ))
-    body_parts.append(make_beveled_cylinder(
-        "Hopper_SteelRim", 0.154, 0.022, (0.0, 0.055, 0.304), col, mat_steel,
-        segments=24, bevel=0.004,
-    ))
-    body_parts.append(make_sphere_sculpt(
-        "Hopper_SnowDome", 0.136, (0.0, 0.055, 0.288), col, mat_hopper_glass,
-        segments=20, ring_count=12, scale=(1.0, 1.0, 0.54),
-    ))
-    # Cross ribs over dome for industrial contrast
-    body_parts.append(make_beveled_box(
-        "Hopper_CrossA", (0.28, 0.018, 0.018), (0.0, 0.055, 0.352), col, mat_charcoal, bevel=0.004,
-    ))
-    body_parts.append(make_beveled_box(
-        "Hopper_CrossB", (0.018, 0.28, 0.018), (0.0, 0.055, 0.352), col, mat_charcoal, bevel=0.004,
-    ))
-
-    # 6. Front-top amber warning beacon housing + protective steel roll-cage (-Y side)
-    body_parts.append(make_beveled_cylinder(
-        "Beacon_Base", 0.068, 0.036, (0.0, -0.145, 0.288), col, mat_charcoal,
-        segments=16, bevel=0.006,
-    ))
-    for k in range(4):
-        ang = math.radians(45.0 + k * 90.0)
-        ca, sa = math.cos(ang), math.sin(ang)
-        pts = [
-            Vector((0.062 * ca, -0.145 + 0.062 * sa, 0.298)),
-            Vector((0.066 * ca, -0.145 + 0.066 * sa, 0.365)),
-            Vector((0.018 * ca, -0.145 + 0.018 * sa, 0.408)),
-        ]
-        body_parts.append(make_swept_tube(
-            f"Beacon_Cage_{k}", pts, [0.007, 0.007, 0.006], col, mat_steel,
-            segments=6, cap_ends=True,
-        ))
-    body_parts.append(make_beveled_cylinder(
-        "Beacon_TopCap", 0.032, 0.014, (0.0, -0.145, 0.412), col, mat_steel,
-        segments=12, bevel=0.003,
-    ))
-
-    # 7. Rear exhaust louver pack & amber carry handle (+Y rear)
-    body_parts.append(make_beveled_box(
-        "Rear_ExhaustPack", (0.24, 0.075, 0.105), (0.0, 0.338, 0.148), col, mat_charcoal,
-        bevel=0.012,
-    ))
-    for i in range(4):
-        body_parts.append(make_beveled_box(
-            f"Exhaust_Fin_{i}", (0.19, 0.022, 0.012), (0.0, 0.372, 0.116 + i * 0.022), col, mat_steel,
-            bevel=0.002,
-        ))
-    handle_pts = [
-        Vector((-0.11, 0.24, 0.245)),
-        Vector((-0.11, 0.31, 0.290)),
-        Vector((0.0, 0.325, 0.298)),
-        Vector((0.11, 0.31, 0.290)),
-        Vector((0.11, 0.24, 0.245)),
-    ]
-    body_parts.append(make_swept_tube(
-        "Rear_Handle", handle_pts, [0.014] * 5, col, mat_amber,
-        segments=8, cap_ends=True,
-    ))
-
-    robot_body = join_mesh_objects(body_parts, "Robot_Body")
-    triangulate_ngons(robot_body)
-
-    beacon_dome = make_sphere_sculpt(
-        "Status_Beacon", 0.048, (0.0, 0.0, 0.0), col, mat_amber_glow,
-        segments=16, ring_count=10, scale=(1.0, 1.0, 1.32),
-    )
-    triangulate_ngons(beacon_dome)
-    beacon_dome.parent = robot_body
-    beacon_dome.location = (0.0, -0.145, 0.342)
-
-    brush_l = build_sweeper_brush("Brush_L", col, mat_amber, mat_teal, mat_amber)
-    brush_l.parent = robot_body
-    brush_l.location = (-0.255, -0.248, 0.012)
-
-    brush_r = build_sweeper_brush("Brush_R", col, mat_amber, mat_teal, mat_amber)
-    brush_r.parent = robot_body
-    brush_r.location = (0.255, -0.248, 0.012)
-
-    wheel_l = build_winter_wheel("Wheel_L", col, mat_rubber, mat_steel, mat_amber)
-    wheel_l.parent = robot_body
-    wheel_l.location = (-0.345, 0.04, 0.116)
-
-    wheel_r = build_winter_wheel("Wheel_R", col, mat_rubber, mat_steel, mat_amber)
-    wheel_r.parent = robot_body
-    wheel_r.location = (0.345, 0.04, 0.116)
-
+    # Guarantee exact grounding at Z=0
     bpy.context.view_layer.update()
-    all_objs = [robot_body, beacon_dome, brush_l, brush_r, wheel_l, wheel_r]
-    min_z = min(
-        (obj.matrix_world @ Vector(corner)).z
-        for obj in all_objs
-        for corner in obj.bound_box
-    )
-    robot_body.location.z -= min_z
+    all_objs = [body_obj, brush_l_obj, brush_r_obj, wl_obj, wr_obj, beacon_obj]
+    min_z = min((o.matrix_world @ Vector(c)).z for o in all_objs for c in o.bound_box)
+    body_obj.location.z -= min_z
     bpy.context.view_layer.update()
 
     out_dir = Path(__file__).resolve().parent / "out"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    bpy.ops.wm.save_as_mainfile(filepath=str(out_dir / "asset.blend"))
-    export_glb(out_dir / "helper_worker.glb")
+    finalize_and_export(out_dir, "helper_worker.glb", save_blend=True, export_apply=True)
 
 
 if __name__ == "__main__":

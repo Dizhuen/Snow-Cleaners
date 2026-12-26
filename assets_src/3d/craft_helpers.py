@@ -1,4 +1,9 @@
-"""Shared high-craft procedural modeling, rigging, and NLA animation helpers for Snow Cleaners (Blender 5.3.1)."""
+"""Shared matte-clay / vinyl-toy procedural modeling helpers for Snow Cleaners (Blender 5.3.1).
+
+Provides exact sRGB-to-linear color conversion, soft rounded BMesh primitives,
+pillowy snow-cap sculpting, rigid-part pivoting, and backwards-compatible
+helpers for all hero and environment asset build scripts.
+"""
 from __future__ import annotations
 
 import math
@@ -11,20 +16,41 @@ from mathutils import Euler, Matrix, Vector
 
 
 # ---------------------------------------------------------------------------
-# Commercial Stylized PBR Materials
+# Color & Matte-Clay PBR Materials
 # ---------------------------------------------------------------------------
+def _srgb_channel_to_linear(c_u8: int) -> float:
+    c = max(0.0, min(1.0, c_u8 / 255.0))
+    if c <= 0.04045:
+        return c / 12.92
+    return ((c + 0.055) / 1.055) ** 2.4
+
+
+def srgb(hex_str: str) -> tuple[float, float, float]:
+    """Convert '#RRGGBB' (or 'RRGGBB' / '#RGB') sRGB hex to Blender linear RGB."""
+    h = hex_str.strip().lstrip("#")
+    if len(h) == 3:
+        h = "".join(ch * 2 for ch in h)
+    if len(h) != 6:
+        raise ValueError(f"Expected 6-digit hex color, got {hex_str!r}")
+    r = _srgb_channel_to_linear(int(h[0:2], 16))
+    g = _srgb_channel_to_linear(int(h[2:4], 16))
+    b = _srgb_channel_to_linear(int(h[4:6], 16))
+    return (r, g, b)
+
+
 def make_pbr_material(
     name: str,
     color: tuple[float, float, float],
     *,
     metallic: float = 0.0,
-    roughness: float = 0.45,
+    roughness: float = 0.78,
     coat_weight: float = 0.0,
-    coat_roughness: float = 0.15,
+    coat_roughness: float = 0.25,
     emission: tuple[float, float, float] | None = None,
     emission_strength: float = 0.0,
-    specular_ior: float = 0.5,
+    specular_ior: float = 0.35,
 ) -> bpy.types.Material:
+    """Create or update a matte-clay / vinyl-toy Principled BSDF material."""
     mat = bpy.data.materials.get(name)
     if mat is None:
         mat = bpy.data.materials.new(name=name)
@@ -129,7 +155,7 @@ def finalize_bmesh(
 
 
 # ---------------------------------------------------------------------------
-# High-Craft Procedural BMesh Primitives
+# Soft Rounded Vinyl-Toy BMesh Primitives
 # ---------------------------------------------------------------------------
 def make_beveled_box(
     name: str,
@@ -138,8 +164,8 @@ def make_beveled_box(
     col: bpy.types.Collection,
     mat: bpy.types.Material,
     *,
-    bevel: float = 0.012,
-    segments: int = 2,
+    bevel: float = 0.018,
+    segments: int = 3,
     rotation: tuple[float, float, float] = (0.0, 0.0, 0.0),
     taper_top: tuple[float, float] = (1.0, 1.0),
     smooth: bool = True,
@@ -156,7 +182,7 @@ def make_beveled_box(
             v.co.x *= tx
             v.co.y *= ty
     if bevel > 0.0:
-        max_b = min(sx, sy, sz) * 0.42
+        max_b = min(sx, sy, sz) * 0.44
         b_w = min(bevel, max_b)
         bmesh.ops.bevel(
             bm,
@@ -181,8 +207,8 @@ def make_beveled_cylinder(
     mat: bpy.types.Material,
     *,
     radius_top: float | None = None,
-    segments: int = 24,
-    bevel: float = 0.008,
+    segments: int = 20,
+    bevel: float = 0.010,
     bevel_segments: int = 2,
     rotation: tuple[float, float, float] = (0.0, 0.0, 0.0),
     smooth: bool = True,
@@ -208,7 +234,7 @@ def make_beveled_cylinder(
             bmesh.ops.bevel(
                 bm,
                 geom=cap_edges,
-                offset=min(bevel, depth * 0.35, min(radius, r2) * 0.45),
+                offset=min(bevel, depth * 0.38, min(radius, r2) * 0.45),
                 segments=bevel_segments,
                 affect="EDGES",
                 clamp_overlap=True,
@@ -226,7 +252,7 @@ def make_swept_tube(
     col: bpy.types.Collection,
     mat: bpy.types.Material,
     *,
-    segments: int = 16,
+    segments: int = 14,
     cap_ends: bool = True,
     closed_loop: bool = False,
     smooth: bool = True,
@@ -296,7 +322,7 @@ def make_lathe_profile(
     col: bpy.types.Collection,
     mat: bpy.types.Material,
     *,
-    segments: int = 24,
+    segments: int = 20,
     rotation: tuple[float, float, float] = (0.0, 0.0, 0.0),
     scale_xy: tuple[float, float] = (1.0, 1.0),
     cap_bottom: bool = True,
@@ -311,7 +337,11 @@ def make_lathe_profile(
         ring = []
         for s in range(segments):
             ang = 2.0 * math.pi * s / segments
-            ring.append(bm.verts.new(Vector((math.cos(ang) * r_clamped * sx, math.sin(ang) * r_clamped * sy, z))))
+            ring.append(
+                bm.verts.new(
+                    Vector((math.cos(ang) * r_clamped * sx, math.sin(ang) * r_clamped * sy, z))
+                )
+            )
         rings.append(ring)
 
     for i in range(len(rings) - 1):
@@ -369,8 +399,8 @@ def make_sphere_sculpt(
     *,
     scale: tuple[float, float, float] = (1.0, 1.0, 1.0),
     rotation: tuple[float, float, float] = (0.0, 0.0, 0.0),
-    segments: int = 24,
-    ring_count: int = 16,
+    segments: int = 20,
+    ring_count: int = 12,
     smooth: bool = True,
 ) -> bpy.types.Object:
     bm = bmesh.new()
@@ -386,8 +416,109 @@ def make_sphere_sculpt(
     return finalize_bmesh(name, bm, col, mat, smooth=smooth)
 
 
+def make_snow_pillow(
+    name: str,
+    size: tuple[float, float, float],
+    location: tuple[float, float, float],
+    col: bpy.types.Collection,
+    mat: bpy.types.Material,
+    *,
+    overhang: float = 0.025,
+    droop: float = 0.022,
+    wave_amp: float = 0.012,
+    wave_freq: float = 3.0,
+    segments: int = 20,
+    ring_count: int = 10,
+    rotation: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    smooth: bool = True,
+) -> bpy.types.Object:
+    """Sculpt a plush pillowy snow cap with gentle overhanging scalloped edges.
+
+    size = (width_x, depth_y, height_z). Bottom sits slightly tucked around
+    location.z - height_z * 0.35 while edges gently bulge and droop outward.
+    """
+    sx, sy, sz = size
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=segments, v_segments=ring_count, radius=1.0)
+    for v in bm.verts:
+        x, y, z = v.co.x, v.co.y, v.co.z
+        ang = math.atan2(y, x)
+        r_xy = math.hypot(x, y)
+        # Soft pillow profile: rounded superellipsoid-like dome on top, flatter underside
+        scallop = 1.0 + wave_amp * math.sin(ang * wave_freq + 0.6)
+        radial_boost = 1.0 + (overhang / max(min(sx, sy) * 0.5, 0.05)) * (r_xy ** 1.4) * scallop
+        nx = x * (sx * 0.5) * radial_boost
+        ny = y * (sy * 0.5) * radial_boost
+        if z >= 0.0:
+            # Plush softly domed top
+            nz = (z ** 0.72) * sz * 0.72
+            nz += wave_amp * 0.35 * math.cos(ang * (wave_freq + 1.0)) * (r_xy ** 1.5)
+        else:
+            # Tucked underside with gentle edge droop
+            nz = z * sz * 0.28 - droop * (r_xy ** 1.8) * (0.65 + 0.35 * math.sin(ang * wave_freq))
+        v.co = Vector((nx, ny, nz))
+
+    rot_m = Euler(rotation, "XYZ").to_matrix().to_4x4()
+    trans_m = Matrix.Translation(Vector(location))
+    bmesh.ops.transform(bm, matrix=trans_m @ rot_m, verts=bm.verts)
+    return finalize_bmesh(name, bm, col, mat, smooth=smooth)
+
+
 # ---------------------------------------------------------------------------
-# Armature + Multi-Clip NLA Animation Helpers (Blender 5.3.1 -> glTF 2.0 / Godot 4.8)
+# Rigid-Part Pivoting & Export Helpers
+# ---------------------------------------------------------------------------
+def make_pivoted_part(
+    parts_list: Sequence[bpy.types.Object],
+    name: str,
+    pivot_world: tuple[float, float, float],
+    parent_obj: bpy.types.Object | None = None,
+    parent_pivot: tuple[float, float, float] = (0.0, 0.0, 0.0),
+) -> bpy.types.Object:
+    """Join parts into one mesh whose object origin sits at exact pivot_world."""
+    obj = join_mesh_objects(parts_list, name)
+    triangulate_ngons(obj)
+    pv = Vector(pivot_world)
+    for v in obj.data.vertices:
+        v.co -= pv
+    obj.data.update()
+    if parent_obj is not None:
+        obj.parent = parent_obj
+        pp = Vector(parent_pivot)
+        obj.location = (pv.x - pp.x, pv.y - pp.y, pv.z - pp.z)
+    else:
+        obj.location = (pv.x, pv.y, pv.z)
+    return obj
+
+
+def finalize_and_export(
+    out_dir: str | Path,
+    glb_name: str,
+    *,
+    save_blend: bool = True,
+    export_apply: bool = True,
+) -> Path:
+    """Export the current scene as a Y-up GLB (and optionally asset.blend)."""
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    glb_path = out_path / glb_name
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.export_scene.gltf(
+        filepath=str(glb_path),
+        export_format="GLB",
+        use_selection=True,
+        export_apply=export_apply,
+        export_materials="EXPORT",
+        export_texcoords=True,
+        export_normals=True,
+        export_yup=True,
+    )
+    if save_blend:
+        bpy.ops.wm.save_as_mainfile(filepath=str(out_path / "asset.blend"))
+    return glb_path
+
+
+# ---------------------------------------------------------------------------
+# Armature + Multi-Clip NLA Animation Helpers (Backwards Compatibility)
 # ---------------------------------------------------------------------------
 def create_armature(
     name: str,
@@ -418,7 +549,6 @@ def bind_meshes_to_bone(
     bone_groups: dict[str, Sequence[bpy.types.Object]],
     merged_name: str,
 ) -> bpy.types.Object:
-    """Assign rigid vertex groups per bone, merge all meshes into one clean skinned mesh, and bind to Armature."""
     all_objs: list[bpy.types.Object] = []
     for bone_name, objs in bone_groups.items():
         for obj in objs:
@@ -439,14 +569,12 @@ def push_pose_action_to_nla(
     frame_end: int,
     keyframes: dict[str, list[tuple[int, tuple[float, float, float] | None, tuple[float, float, float] | None, tuple[float, float, float] | None]]],
 ) -> bpy.types.Action:
-    """Create a pose Action with Euler XYZ keyframes and push it as an NLA strip for glTF 2.0 export."""
     if arm_obj.animation_data is None:
         arm_obj.animation_data_create()
 
     action = bpy.data.actions.new(name=clip_name)
     arm_obj.animation_data.action = action
 
-    # Reset all pose bones to rest before keying
     for pb in arm_obj.pose.bones:
         pb.rotation_mode = "XYZ"
         pb.location = Vector((0.0, 0.0, 0.0))
@@ -469,7 +597,6 @@ def push_pose_action_to_nla(
                 pb.scale = Vector(scl)
                 pb.keyframe_insert(data_path="scale", frame=frame)
 
-    # Reset pose bones cleanly back to rest
     for pb in arm_obj.pose.bones:
         pb.location = Vector((0.0, 0.0, 0.0))
         pb.rotation_euler = Euler((0.0, 0.0, 0.0), "XYZ")
@@ -553,7 +680,10 @@ def join_mesh_objects(objs: Sequence[bpy.types.Object], name: str) -> bpy.types.
     return joined
 
 
-def ground_bottom_center(objs: Sequence[bpy.types.Object], center_xy: bool = True) -> tuple[float, float, float]:
+def ground_bottom_center(
+    objs: Sequence[bpy.types.Object],
+    center_xy: bool = True,
+) -> tuple[float, float, float]:
     min_x = min_y = min_z = float("inf")
     max_x = max_y = float("-inf")
     for obj in objs:

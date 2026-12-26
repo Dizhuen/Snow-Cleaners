@@ -1,9 +1,14 @@
 {
   "slug": "helper_worker",
+  "asset": "helper_worker",
   "category": "character",
-  "target_height_m": 0.44,
-  "max_triangles": 12000,
+  "target_height_m": 0.48,
+  "max_tris": 6000,
+  "max_triangles": 6000,
   "require_uvs": true,
   "require_armature": false,
-  "notes": "Stylized winter snow robot-vacuum helper with rigid hierarchical sub-nodes (Robot_Body, Brush_L, Brush_R, Wheel_L, Wheel_R, Status_Beacon) for zero-lag procedural animation in Godot 4.8."
+  "export_formats": [
+    "glb"
+  ],
+  "notes": "Matte-clay / vinyl-toy tracked teal/mint-green mini-snowplow helper robot with rounded dome body, glowing cyan visor eyes, black caterpillar tracks with 3 rollers per side, curved steel plow blade, and glowing amber beacon. Exact 6 rigid parts (Robot_Body, Brush_L, Brush_R, Wheel_L, Wheel_R, Status_Beacon)."
 }

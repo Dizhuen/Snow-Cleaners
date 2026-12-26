@@ -1,9 +1,14 @@
 {
   "slug": "unload_station",
+  "asset": "unload_station",
   "category": "prop",
   "target_height_m": 2.38,
-  "max_triangles": 12000,
+  "max_tris": 7000,
+  "max_triangles": 7000,
   "require_uvs": true,
   "require_armature": false,
-  "notes": "Cozy rustic brick outdoor snow-melting stove (Option B) with cast-iron firebox, glowing embers, metal melting cauldron/grate on top, riveted stovepipe chimney with pivoted cap, and stacked firewood."
+  "export_formats": [
+    "glb"
+  ],
+  "notes": "Matte-clay / vinyl-toy cozy terracotta brick hearth with sparse protruding hero bricks, stone mantle & plush snow cap, tapered brick chimney with snow collar, glowing arched firebox embers, stacked firewood logs, and pivoted Chimney_Cap at (-0.04, 0.50, 2.295). Exact 3 rigid parts (Furnace_Body, Firebox_Embers, Chimney_Cap)."
 }
