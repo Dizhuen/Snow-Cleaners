@@ -1,12 +1,13 @@
 class_name TestSnowGrid
 extends RefCounted
-## Unit tests for deformable SnowGridData (heightmap + berms), SnowBlanketRenderer, SnowClumpPool, SnowParticlePool, SnowMound.
+## Unit tests for deformable SnowGridData (160x128 heightmap, area normalization, OBB contact, berms), SnowBlanketRenderer, pools, and SnowMound.
 
 
 static func run_all(t: TestFramework, host: Node) -> void:
 	_test_grid_initialization_and_dirty_rect(t)
 	_test_crust_and_shovel_vs_blower(t)
 	_test_carve_creates_berm_and_clears_cleanly(t)
+	_test_obb_blade_contact_and_area_normalization(t)
 	_test_auto_finish_and_last_five_threshold(t)
 	_test_blanket_renderer_and_dirty_sync(t, host)
 	_test_clump_and_particle_pools(t, host)
@@ -17,14 +18,16 @@ static func run_all(t: TestFramework, host: Node) -> void:
 static func _test_grid_initialization_and_dirty_rect(t: TestFramework) -> void:
 	var cfg := SnowConfig.new()
 	var grid := SnowGridData.new()
-	grid.setup(80, 64, cfg)
+	grid.setup(160, 128, cfg)
 	grid.populate_test_field(0.22)
 
-	t.assert_eq(grid.get_total_snow_cells(), 5120, "80x64 heightmap grid initializes 5,120 cells")
-	t.assert_eq(grid.get_remaining_snow_cells(), 5120, "Grid starts with 5,120 remaining cells")
+	t.assert_eq(grid.get_total_snow_cells(), 20480, "160x128 heightmap grid initializes 20,480 cells")
+	t.assert_eq(grid.get_remaining_snow_cells(), 20480, "Grid starts with 20,480 remaining cells")
+	t.assert_approx(grid.get_world_size().x, 20.0, 0.001, "160 cells at 0.125m spans 20.0m width")
+	t.assert_approx(grid.get_world_size().y, 16.0, 0.001, "128 cells at 0.125m spans 16.0m depth")
 	t.assert_approx(grid.get_clear_ratio(), 0.0, 0.0001, "Initial clear ratio is 0.0")
 	t.assert_true(grid.is_dirty(), "Populated grid starts dirty")
-	t.assert_eq(grid.get_dirty_rect(), Rect2i(0, 0, 80, 64), "Initial dirty rect covers full grid")
+	t.assert_eq(grid.get_dirty_rect(), Rect2i(0, 0, 160, 128), "Initial dirty rect covers full 160x128 grid")
 
 
 static func _test_crust_and_shovel_vs_blower(t: TestFramework) -> void:
@@ -50,13 +53,13 @@ static func _test_crust_and_shovel_vs_blower(t: TestFramework) -> void:
 static func _test_carve_creates_berm_and_clears_cleanly(t: TestFramework) -> void:
 	var cfg := SnowConfig.new()
 	var grid := SnowGridData.new()
-	grid.setup(24, 24, cfg)
+	grid.setup(48, 48, cfg)
 	grid.populate_test_field(0.0)
 	grid.clear_dirty()
 
-	var center: Vector3 = grid.cell_to_world(12, 12)
+	var center: Vector3 = grid.cell_to_world(24, 24)
 	var res: Dictionary = grid.clear_radius(center, 1.0, 2.0, true)
-	t.assert_true(float(res["collected"]) > 5.0, "Carving radius collects loose snow")
+	t.assert_true(float(res["collected"]) > 5.0, "Carving radius collects area-normalized loose snow")
 	t.assert_true(grid.is_dirty(), "Carving marks dirty rect")
 
 	var max_berm: float = 0.0
@@ -68,12 +71,43 @@ static func _test_carve_creates_berm_and_clears_cleanly(t: TestFramework) -> voi
 	# Carving over the berm clears it back to zero
 	grid.clear_radius(center, 2.2, 5.0, true)
 	var max_berm_after: float = 0.0
-	for cz in range(8, 17):
-		for cx in range(8, 17):
+	for cz in range(18, 30):
+		for cx in range(18, 30):
 			var i: int = grid.get_cell_index(cx, cz)
 			if grid.types[i] == SnowGridData.CELL_EMPTY:
 				max_berm_after = maxf(max_berm_after, grid.berms[i])
 	t.assert_approx(max_berm_after, 0.0, 0.001, "Cleared cells have zero lingering berm")
+
+
+static func _test_obb_blade_contact_and_area_normalization(t: TestFramework) -> void:
+	# 1. Verify area-normalized yield parity between 0.25m and 0.125m grids
+	var cfg_fine := SnowConfig.new()
+	cfg_fine.cell_size = 0.125
+	var grid_fine := SnowGridData.new()
+	grid_fine.setup(32, 32, cfg_fine)
+	grid_fine.populate_test_field(0.0)
+	for i in range(grid_fine.heights.size()):
+		grid_fine.heights[i] = 1.0
+
+	var cfg_coarse := SnowConfig.new()
+	cfg_coarse.cell_size = 0.25
+	var grid_coarse := SnowGridData.new()
+	grid_coarse.setup(16, 16, cfg_coarse)
+	grid_coarse.populate_test_field(0.0)
+	for i in range(grid_coarse.heights.size()):
+		grid_coarse.heights[i] = 1.0
+
+	var obb_fine: Dictionary = grid_fine.work_obb_budgeted(Vector3.ZERO, Vector3(0.0, 0.0, -1.0), 0.5, 0.25, 0.0, 100.0, true)
+	var obb_coarse: Dictionary = grid_coarse.work_obb_budgeted(Vector3.ZERO, Vector3(0.0, 0.0, -1.0), 0.5, 0.25, 0.0, 100.0, true)
+	t.assert_approx(float(obb_fine["collected"]), float(obb_coarse["collected"]), 0.5, "OBB yield is area-normalized across 0.125m and 0.25m grids")
+
+	# 2. Verify strict OBB contact: cells inside blade are cleared, cells behind or beside blade remain untouched
+	var behind_cell: Vector2i = grid_fine.world_to_cell(Vector3(0.0, 0.0, 0.75))
+	var side_cell: Vector2i = grid_fine.world_to_cell(Vector3(0.95, 0.0, 0.0))
+	var center_cell: Vector2i = grid_fine.world_to_cell(Vector3.ZERO)
+	t.assert_eq(grid_fine.types[grid_fine.get_cell_index(center_cell.x, center_cell.y)], SnowGridData.CELL_EMPTY, "Cell under shovel blade OBB is cleared")
+	t.assert_eq(grid_fine.types[grid_fine.get_cell_index(behind_cell.x, behind_cell.y)], SnowGridData.CELL_LOOSE, "Cell behind blade OBB stays untouched")
+	t.assert_eq(grid_fine.types[grid_fine.get_cell_index(side_cell.x, side_cell.y)], SnowGridData.CELL_LOOSE, "Cell outside blade width stays untouched")
 
 
 static func _test_auto_finish_and_last_five_threshold(t: TestFramework) -> void:
@@ -101,14 +135,14 @@ static func _test_auto_finish_and_last_five_threshold(t: TestFramework) -> void:
 static func _test_blanket_renderer_and_dirty_sync(t: TestFramework, host: Node) -> void:
 	var cfg := SnowConfig.new()
 	var grid := SnowGridData.new()
-	grid.setup(32, 24, cfg)
+	grid.setup(64, 48, cfg)
 	grid.populate_test_field(0.25)
 
 	var renderer := SnowBlanketRenderer.new()
 	host.add_child(renderer)
 	renderer.build(grid)
 
-	t.assert_eq(renderer.get_texture_size(), Vector2i(32, 24), "SnowBlanketRenderer allocates matching heightmap texture")
+	t.assert_eq(renderer.get_texture_size(), Vector2i(64, 48), "SnowBlanketRenderer allocates matching heightmap texture")
 	t.assert_true(not grid.is_dirty(), "build() clears dirty state")
 	t.assert_true(not renderer.sync_dirty(), "No-op sync_dirty returns false when clean")
 

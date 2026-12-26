@@ -1,6 +1,6 @@
 class_name ToolController
 extends Node
-## Manages player snow-clearing tools (Shovel + unlockable Snowblower), auto-selection hysteresis, and backpack.
+## Manages player snow-clearing tools (Shovel + unlockable Snowblower), exact OBB blade contact, auto-selection hysteresis, and backpack.
 
 enum ToolType {
 	SHOVEL = 0,
@@ -10,6 +10,7 @@ enum ToolType {
 signal active_tool_changed(tool_id: int)
 signal backpack_changed(current: float, max_cap: float)
 signal snow_collected(amount: float)
+signal tool_dimensions_changed()
 
 @export var config: UpgradeConfig = null
 
@@ -51,6 +52,7 @@ func reset_state() -> void:
 	_clump_cooldown = 0.0
 	_emit_backpack()
 	_emit_tool()
+	tool_dimensions_changed.emit()
 
 
 func is_blower_unlocked() -> bool:
@@ -71,12 +73,25 @@ func is_backpack_full() -> bool:
 	return get_backpack_free_space() <= 0.01
 
 
-func get_active_work_radius() -> float:
+func get_active_tool_half_extents() -> Vector2:
 	if config == null:
-		return 1.15
+		return Vector2(0.36, 0.24)
 	if active_tool == ToolType.BLOWER and is_blower_unlocked():
-		return config.get_blower_radius(blower_level)
-	return config.get_shovel_radius(shovel_level)
+		return config.get_blower_obb_half_extents(blower_level)
+	return config.get_shovel_obb_half_extents(shovel_level)
+
+
+func get_active_tool_forward_offset() -> float:
+	if config == null:
+		return 0.68
+	if active_tool == ToolType.BLOWER and is_blower_unlocked():
+		return config.blower_forward_offset
+	return config.shovel_forward_offset
+
+
+func get_active_work_radius() -> float:
+	var he: Vector2 = get_active_tool_half_extents()
+	return maxf(he.x, he.y)
 
 
 func get_active_loose_rate() -> float:
@@ -153,10 +168,12 @@ func apply_upgrade(branch_id: StringName, new_level: int) -> void:
 	match branch_id:
 		UpgradeConfig.BRANCH_SHOVEL:
 			shovel_level = maxi(new_level, 1)
+			tool_dimensions_changed.emit()
 		UpgradeConfig.BRANCH_BLOWER:
 			blower_level = maxi(new_level, 0)
 			if blower_level == 1 and auto_tool_select:
 				_switch_timer = 0.0
+			tool_dimensions_changed.emit()
 		UpgradeConfig.BRANCH_BACKPACK:
 			backpack_level = maxi(new_level, 1)
 			full_bonus_armed = backpack_snow >= get_backpack_capacity() * 0.98
@@ -191,14 +208,13 @@ func tick_work(
 	else:
 		flat_facing = flat_facing.normalized()
 
-	var work_center: Vector3 = player_pos + flat_facing * 0.72
-
-	# Auto-tool selection with hysteresis
+	# Auto-tool selection with hysteresis using the tool blade contact box
 	if auto_tool_select:
-		_update_auto_tool(delta, grid, work_center)
+		_update_auto_tool(delta, grid, player_pos, flat_facing)
 
 	var is_shovel: bool = (active_tool == ToolType.SHOVEL) or not is_blower_unlocked()
-	var work_radius: float = get_active_work_radius()
+	var work_center: Vector3 = player_pos + flat_facing * get_active_tool_forward_offset()
+	var half_extents: Vector2 = get_active_tool_half_extents()
 	var free_space: float = get_backpack_free_space()
 	var mult: float = maxf(speed_multiplier, 0.1)
 
@@ -211,9 +227,11 @@ func tick_work(
 		crust_damage = 0.0
 		loose_budget = minf(config.get_blower_loose_rate(blower_level) * delta * mult, free_space)
 
-	var res: Dictionary = grid.work_radius_budgeted(
+	var res: Dictionary = grid.work_obb_budgeted(
 		work_center,
-		work_radius,
+		flat_facing,
+		half_extents.x,
+		half_extents.y,
 		crust_damage,
 		loose_budget,
 		is_shovel
@@ -247,7 +265,7 @@ func tick_work(
 	}
 
 
-func _update_auto_tool(delta: float, grid: SnowGridData, work_center: Vector3) -> void:
+func _update_auto_tool(delta: float, grid: SnowGridData, player_pos: Vector3, flat_facing: Vector3) -> void:
 	if not is_blower_unlocked():
 		if active_tool != ToolType.SHOVEL:
 			active_tool = ToolType.SHOVEL
@@ -256,9 +274,15 @@ func _update_auto_tool(delta: float, grid: SnowGridData, work_center: Vector3) -
 		_switch_timer = 0.0
 		return
 
-	var scan_radius: float = maxf(config.get_shovel_radius(shovel_level), config.get_blower_radius(blower_level))
-	var has_crust: bool = grid.has_cell_type_in_radius(work_center, scan_radius, SnowGridData.CELL_CRUST)
-	var has_loose: bool = grid.has_cell_type_in_radius(work_center, scan_radius, SnowGridData.CELL_LOOSE)
+	var shovel_he: Vector2 = config.get_shovel_obb_half_extents(shovel_level)
+	var blower_he: Vector2 = config.get_blower_obb_half_extents(blower_level)
+	var scan_hw: float = maxf(shovel_he.x, blower_he.x)
+	var scan_hd: float = maxf(shovel_he.y, blower_he.y) + 0.08
+	var scan_offset: float = (config.shovel_forward_offset + config.blower_forward_offset) * 0.5
+	var scan_center: Vector3 = player_pos + flat_facing * scan_offset
+
+	var has_crust: bool = grid.has_cell_type_in_obb(scan_center, flat_facing, scan_hw, scan_hd, SnowGridData.CELL_CRUST)
+	var has_loose: bool = grid.has_cell_type_in_obb(scan_center, flat_facing, scan_hw, scan_hd, SnowGridData.CELL_LOOSE)
 
 	var desired: int = active_tool
 	if has_crust:

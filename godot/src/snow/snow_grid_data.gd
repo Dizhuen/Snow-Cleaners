@@ -1,11 +1,12 @@
 class_name SnowGridData
 extends RefCounted
-## Flat-array continuous snow heightmap model (loose snow + dense crust + carved snow berms) with dirty-rect tracking.
+## Flat-array continuous snow heightmap model (loose snow + dense crust + carved snow berms) with dirty-rect tracking, area-normalized yield, and OBB tool contact.
 
 const CELL_EMPTY: int = 0
 const CELL_LOOSE: int = 1
 const CELL_CRUST: int = 2
 const CELL_BLOCKED: int = 3
+const REFERENCE_CELL_SIZE: float = 0.25
 
 var width: int = 0
 var height: int = 0
@@ -48,6 +49,13 @@ func setup(grid_width: int, grid_height: int, snow_config: SnowConfig) -> void:
 	mark_all_dirty()
 
 
+func get_cell_volume_scale() -> float:
+	if config == null:
+		return 1.0
+	var ratio: float = maxf(config.cell_size, 0.01) / REFERENCE_CELL_SIZE
+	return ratio * ratio
+
+
 func populate_test_field(crust_ratio: float = 0.22) -> void:
 	_total_snow_cells = 0
 	_remaining_snow_cells = 0
@@ -83,9 +91,10 @@ func clear_spawn_area(world_pos: Vector3, radius: float) -> void:
 	if radius <= 0.0:
 		return
 	var center: Vector2i = world_to_cell(world_pos)
-	var cell_rad: int = int(ceil((radius + config.cell_size * 2.0) / maxf(config.cell_size, 0.01)))
+	var rim_pad: float = maxf(config.cell_size * 2.5, 0.42)
+	var cell_rad: int = int(ceil((radius + rim_pad) / maxf(config.cell_size, 0.01)))
 	var inner_sq: float = radius * radius
-	var rim_r: float = radius + config.cell_size * 1.8
+	var rim_r: float = radius + rim_pad
 	var rim_sq: float = rim_r * rim_r
 
 	var min_x: int = maxi(center.x - cell_rad, 0)
@@ -111,7 +120,7 @@ func clear_spawn_area(world_pos: Vector3, radius: float) -> void:
 			elif dsq <= rim_sq and (types[idx] == CELL_LOOSE or types[idx] == CELL_CRUST):
 				# Soft sloped snowbank edge around cleared pads
 				var t: float = clampf((sqrt(dsq) - radius) / maxf(rim_r - radius, 0.01), 0.0, 1.0)
-				heights[idx] = minf(heights[idx], lerpf(0.35, 1.0, t))
+				heights[idx] = minf(heights[idx], lerpf(0.28, 1.0, t))
 				_mark_cell_dirty(cx, cz)
 
 
@@ -220,13 +229,13 @@ func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary
 		_mark_cell_dirty(cx, cz)
 		return result
 
-	# Loose snow collection
+	# Loose snow collection (normalized by cell area relative to 0.25m reference grid)
 	var prev_h: float = heights[idx]
 	var remaining: float = prev_h - amount
 	if remaining < config.auto_finish_threshold:
 		remaining = 0.0
 
-	var delta_collected: float = prev_h - remaining
+	var delta_h: float = prev_h - remaining
 	heights[idx] = remaining
 	if remaining <= 0.0:
 		types[idx] = CELL_EMPTY
@@ -234,7 +243,7 @@ func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary
 		_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
 		result["cell_cleared"] = true
 
-	result["collected"] = delta_collected
+	result["collected"] = delta_h * get_cell_volume_scale()
 	_mark_cell_dirty(cx, cz)
 	return result
 
@@ -313,6 +322,7 @@ func work_radius_budgeted(
 	var max_z: int = mini(center.y + cell_rad, height - 1)
 
 	var remaining_loose_budget: float = maxf(loose_budget, 0.0)
+	var vol_scale: float = maxf(get_cell_volume_scale(), 0.001)
 
 	for cz in range(min_z, max_z + 1):
 		for cx in range(min_x, max_x + 1):
@@ -336,10 +346,11 @@ func work_radius_budgeted(
 			elif ctype == CELL_LOOSE and remaining_loose_budget > 0.0001:
 				var dist_norm: float = sqrt(dsq) / maxf(radius, 0.01)
 				var falloff: float = 1.0 if dist_norm <= 0.72 else lerpf(1.0, 0.45, (dist_norm - 0.72) / 0.28)
-				var take: float = minf(remaining_loose_budget, heights[idx] * falloff)
-				if take <= 0.0001:
-					take = minf(remaining_loose_budget, heights[idx])
-				var rl: Dictionary = damage_cell(cx, cz, take, is_shovel)
+				var max_h_from_budget: float = remaining_loose_budget / vol_scale
+				var take_h: float = minf(max_h_from_budget, heights[idx] * falloff)
+				if take_h <= 0.0001:
+					take_h = minf(max_h_from_budget, heights[idx])
+				var rl: Dictionary = damage_cell(cx, cz, take_h, is_shovel)
 				var got: float = float(rl["collected"])
 				if got > 0.0:
 					summary["hit_loose"] = true
@@ -353,6 +364,153 @@ func work_radius_budgeted(
 		_push_berm_ring(world_pos, radius, outer_r, radius_sq, outer_sq, min_x, max_x, min_z, max_z, total_collected)
 
 	return summary
+
+
+func work_obb_budgeted(
+	world_center: Vector3,
+	forward_dir: Vector3,
+	half_width: float,
+	half_depth: float,
+	crust_damage: float,
+	loose_budget: float,
+	is_shovel: bool
+) -> Dictionary:
+	var summary: Dictionary = {
+		"collected": 0.0,
+		"crust_broken": 0,
+		"cells_cleared": 0,
+		"hit_crust": false,
+		"hit_loose": false,
+	}
+	if half_width <= 0.0 or half_depth <= 0.0:
+		return summary
+
+	var fwd := Vector2(forward_dir.x, forward_dir.z)
+	if fwd.length_squared() < 0.0001:
+		fwd = Vector2(0.0, -1.0)
+	else:
+		fwd = fwd.normalized()
+	var right := Vector2(-fwd.y, fwd.x)
+
+	var berm_margin: float = 0.28
+	var outer_hw: float = half_width + berm_margin
+	var outer_hd: float = half_depth + berm_margin
+
+	var aabb_hx: float = absf(right.x) * outer_hw + absf(fwd.x) * outer_hd
+	var aabb_hz: float = absf(right.y) * outer_hw + absf(fwd.y) * outer_hd
+
+	var min_cell: Vector2i = world_to_cell(Vector3(world_center.x - aabb_hx, 0.0, world_center.z - aabb_hz))
+	var max_cell: Vector2i = world_to_cell(Vector3(world_center.x + aabb_hx, 0.0, world_center.z + aabb_hz))
+
+	var min_x: int = clampi(min_cell.x - 1, 0, width - 1)
+	var max_x: int = clampi(max_cell.x + 1, 0, width - 1)
+	var min_z: int = clampi(min_cell.y - 1, 0, height - 1)
+	var max_z: int = clampi(max_cell.y + 1, 0, height - 1)
+
+	var remaining_loose_budget: float = maxf(loose_budget, 0.0)
+	var vol_scale: float = maxf(get_cell_volume_scale(), 0.001)
+
+	for cz in range(min_z, max_z + 1):
+		var row_off: int = cz * width
+		for cx in range(min_x, max_x + 1):
+			var cpos: Vector3 = cell_to_world(cx, cz)
+			var dx: float = cpos.x - world_center.x
+			var dz: float = cpos.z - world_center.z
+			var local_x: float = dx * right.x + dz * right.y
+			var local_z: float = dx * fwd.x + dz * fwd.y
+			if absf(local_x) > half_width or absf(local_z) > half_depth:
+				continue
+
+			var idx: int = row_off + cx
+			if berms[idx] > 0.0:
+				berms[idx] = 0.0
+				_mark_cell_dirty(cx, cz)
+
+			var ctype: int = types[idx]
+			if ctype == CELL_CRUST:
+				if is_shovel and crust_damage > 0.0:
+					summary["hit_crust"] = true
+					var rc: Dictionary = damage_cell(cx, cz, crust_damage, true)
+					if bool(rc["crust_broken"]):
+						summary["crust_broken"] = int(summary["crust_broken"]) + 1
+			elif ctype == CELL_LOOSE and remaining_loose_budget > 0.0001:
+				var nx: float = absf(local_x) / maxf(half_width, 0.01)
+				var nz: float = absf(local_z) / maxf(half_depth, 0.01)
+				var edge_norm: float = maxf(nx, nz)
+				var falloff: float = 1.0 if edge_norm <= 0.78 else lerpf(1.0, 0.48, (edge_norm - 0.78) / 0.22)
+				var max_h_from_budget: float = remaining_loose_budget / vol_scale
+				var take_h: float = minf(max_h_from_budget, heights[idx] * falloff)
+				if take_h <= 0.0001:
+					take_h = minf(max_h_from_budget, heights[idx])
+				var rl: Dictionary = damage_cell(cx, cz, take_h, is_shovel)
+				var got: float = float(rl["collected"])
+				if got > 0.0:
+					summary["hit_loose"] = true
+					summary["collected"] = float(summary["collected"]) + got
+					remaining_loose_budget = maxf(remaining_loose_budget - got, 0.0)
+				if bool(rl["cell_cleared"]):
+					summary["cells_cleared"] = int(summary["cells_cleared"]) + 1
+
+	var total_collected: float = float(summary["collected"])
+	if total_collected > 0.005 and config.berm_push_ratio > 0.0:
+		_push_berm_obb(
+			world_center,
+			right,
+			fwd,
+			half_width,
+			half_depth,
+			berm_margin,
+			min_x,
+			max_x,
+			min_z,
+			max_z,
+			total_collected
+		)
+
+	return summary
+
+
+func has_cell_type_in_obb(
+	world_center: Vector3,
+	forward_dir: Vector3,
+	half_width: float,
+	half_depth: float,
+	cell_type: int
+) -> bool:
+	if half_width <= 0.0 or half_depth <= 0.0:
+		return false
+
+	var fwd := Vector2(forward_dir.x, forward_dir.z)
+	if fwd.length_squared() < 0.0001:
+		fwd = Vector2(0.0, -1.0)
+	else:
+		fwd = fwd.normalized()
+	var right := Vector2(-fwd.y, fwd.x)
+
+	var aabb_hx: float = absf(right.x) * half_width + absf(fwd.x) * half_depth
+	var aabb_hz: float = absf(right.y) * half_width + absf(fwd.y) * half_depth
+
+	var min_cell: Vector2i = world_to_cell(Vector3(world_center.x - aabb_hx, 0.0, world_center.z - aabb_hz))
+	var max_cell: Vector2i = world_to_cell(Vector3(world_center.x + aabb_hx, 0.0, world_center.z + aabb_hz))
+
+	var min_x: int = clampi(min_cell.x - 1, 0, width - 1)
+	var max_x: int = clampi(max_cell.x + 1, 0, width - 1)
+	var min_z: int = clampi(min_cell.y - 1, 0, height - 1)
+	var max_z: int = clampi(max_cell.y + 1, 0, height - 1)
+
+	for cz in range(min_z, max_z + 1):
+		var row_off: int = cz * width
+		for cx in range(min_x, max_x + 1):
+			if types[row_off + cx] != cell_type:
+				continue
+			var cpos: Vector3 = cell_to_world(cx, cz)
+			var dx: float = cpos.x - world_center.x
+			var dz: float = cpos.z - world_center.z
+			var local_x: float = dx * right.x + dz * right.y
+			var local_z: float = dx * fwd.x + dz * fwd.y
+			if absf(local_x) <= half_width and absf(local_z) <= half_depth:
+				return true
+	return false
 
 
 func has_cell_type_in_radius(world_pos: Vector3, radius: float, cell_type: int) -> bool:
@@ -415,6 +573,46 @@ func get_remaining_cell_positions(max_count: int = 24) -> PackedVector3Array:
 						return out
 				seen += 1
 	return out
+
+
+func _push_berm_obb(
+	world_center: Vector3,
+	right: Vector2,
+	fwd: Vector2,
+	half_width: float,
+	half_depth: float,
+	berm_margin: float,
+	min_x: int,
+	max_x: int,
+	min_z: int,
+	max_z: int,
+	displaced: float
+) -> void:
+	var push_strength: float = clampf(displaced * config.berm_push_ratio * 0.22, 0.02, 0.24)
+	var inv_margin: float = 1.0 / maxf(berm_margin, 0.01)
+	for cz in range(min_z, max_z + 1):
+		var row_off: int = cz * width
+		for cx in range(min_x, max_x + 1):
+			var idx: int = row_off + cx
+			if types[idx] == CELL_EMPTY or types[idx] == CELL_BLOCKED:
+				continue
+			var cpos: Vector3 = cell_to_world(cx, cz)
+			var dx: float = cpos.x - world_center.x
+			var dz: float = cpos.z - world_center.z
+			var local_x: float = dx * right.x + dz * right.y
+			var local_z: float = dx * fwd.x + dz * fwd.y
+			var ox: float = maxf(absf(local_x) - half_width, 0.0)
+			var oz: float = maxf(absf(local_z) - half_depth, 0.0)
+			if ox <= 0.0 and oz <= 0.0:
+				continue
+			var out_dist: float = sqrt(ox * ox + oz * oz)
+			if out_dist > 0.0 and out_dist <= berm_margin:
+				var u: float = clampf(out_dist * inv_margin, 0.0, 1.0)
+				var bell: float = sin(u * PI)
+				var next_berm: float = minf(berms[idx] + push_strength * bell, 1.0)
+				if next_berm > berms[idx] + 0.001:
+					berms[idx] = next_berm
+					_mark_cell_dirty(cx, cz)
 
 
 func _push_berm_ring(

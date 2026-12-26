@@ -1,8 +1,8 @@
 extends Node3D
-## Performance Benchmark Scene: 80x64 deformable heightmap snow blanket + MultiMesh snow clumps + ObjectPool puffs.
+## Performance Benchmark Scene: 160x128 deformable heightmap snow blanket + MultiMesh snow clumps + ObjectPool puffs.
 
-@export var grid_width: int = 80
-@export var grid_height: int = 64
+@export var grid_width: int = 160
+@export var grid_height: int = 128
 @export var crust_ratio: float = 0.28
 @export var auto_stress_sweep: bool = true
 @export var snow_config: SnowConfig = preload("res://src/snow/snow_config.tres")

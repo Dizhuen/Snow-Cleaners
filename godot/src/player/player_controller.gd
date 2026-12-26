@@ -1,6 +1,11 @@
 class_name PlayerController
 extends CharacterBody3D
-## 2.5D top-down XZ character controller with fixed 54-deg FOV-28 camera and backpack/tool visuals.
+## 2.5D top-down XZ character controller with fixed 54-deg FOV-28 camera and 1:1 tool-width visual scaling.
+
+const BASE_SHOVEL_MESH_WIDTH: float = 0.58
+const BASE_SHOVEL_MESH_DEPTH: float = 0.36
+const BASE_BLOWER_MESH_WIDTH: float = 0.75
+const BASE_BLOWER_MESH_DEPTH: float = 0.58
 
 @export var move_speed: float = 5.4
 @export var acceleration: float = 28.0
@@ -16,12 +21,16 @@ var _arena_half_extents: Vector2 = Vector2(9.4, 7.4)
 @onready var visual_root: Node3D = $VisualRoot
 @onready var backpack_fill_mesh: MeshInstance3D = $VisualRoot/BackpackFill
 @onready var shovel_visual: Node3D = $VisualRoot/ShovelVisual
+@onready var shovel_blade_mesh: MeshInstance3D = $VisualRoot/ShovelVisual/ShovelBlade
 @onready var blower_visual: Node3D = $VisualRoot/BlowerVisual
+@onready var blower_body_mesh: MeshInstance3D = $VisualRoot/BlowerVisual/BlowerBody
 @onready var camera_rig: Node3D = $CameraRig
 @onready var camera_3d: Camera3D = $CameraRig/Camera3D
 
 
 func _ready() -> void:
+	if visual_root != null:
+		visual_root.rotation.y = atan2(facing_direction.x, facing_direction.z)
 	if camera_rig != null:
 		camera_rig.top_level = true
 		camera_rig.global_position = global_position + camera_offset
@@ -31,8 +40,10 @@ func _ready() -> void:
 	if tool_controller != null:
 		tool_controller.active_tool_changed.connect(_on_active_tool_changed)
 		tool_controller.backpack_changed.connect(_on_backpack_changed)
+		tool_controller.tool_dimensions_changed.connect(_update_tool_visual_scale)
 		_on_active_tool_changed(tool_controller.active_tool)
 		_on_backpack_changed(tool_controller.backpack_snow, tool_controller.get_backpack_capacity())
+		_update_tool_visual_scale()
 
 
 func _notification(what: int) -> void:
@@ -53,6 +64,13 @@ func set_arena_bounds(half_extents: Vector2, margin: float = 0.55) -> void:
 		maxf(half_extents.x - margin, 1.0),
 		maxf(half_extents.y - margin, 1.0)
 	)
+
+
+func get_tool_forward_direction() -> Vector3:
+	if visual_root != null:
+		var yaw: float = visual_root.rotation.y
+		return Vector3(sin(yaw), 0.0, cos(yaw)).normalized()
+	return facing_direction
 
 
 func get_backpack_world_position() -> Vector3:
@@ -98,6 +116,26 @@ func _on_active_tool_changed(tool_id: int) -> void:
 		shovel_visual.visible = (tool_id == ToolController.ToolType.SHOVEL)
 	if blower_visual != null:
 		blower_visual.visible = (tool_id == ToolController.ToolType.BLOWER)
+	_update_tool_visual_scale()
+
+
+func _update_tool_visual_scale() -> void:
+	if tool_controller == null or tool_controller.config == null:
+		return
+	var cfg: UpgradeConfig = tool_controller.config
+	if shovel_visual != null:
+		shovel_visual.position.z = cfg.shovel_forward_offset
+	if shovel_blade_mesh != null:
+		var sw: float = cfg.get_shovel_width(tool_controller.shovel_level)
+		var sd: float = maxf(cfg.shovel_depth, 0.1)
+		shovel_blade_mesh.scale = Vector3(sw / BASE_SHOVEL_MESH_WIDTH, 1.0, sd / BASE_SHOVEL_MESH_DEPTH)
+	if blower_visual != null:
+		blower_visual.position.z = cfg.blower_forward_offset
+	if blower_body_mesh != null:
+		var bl_lvl: int = maxi(tool_controller.blower_level, 1)
+		var bw: float = cfg.get_blower_width(bl_lvl)
+		var bd: float = maxf(cfg.blower_depth, 0.1)
+		blower_body_mesh.scale = Vector3(bw / BASE_BLOWER_MESH_WIDTH, 1.0, bd / BASE_BLOWER_MESH_DEPTH)
 
 
 func _on_backpack_changed(current: float, max_cap: float) -> void:

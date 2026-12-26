@@ -1,6 +1,6 @@
 class_name UpgradeConfig
 extends Resource
-## Data-driven balance and upgrade progression resource for Snow Cleaners (no trailer, station-based unloading).
+## Data-driven balance and upgrade progression resource for Snow Cleaners (no trailer, station-based unloading, OBB tool dimensions).
 
 const BRANCH_SHOVEL: StringName = &"shovel"
 const BRANCH_BLOWER: StringName = &"blower"
@@ -16,13 +16,17 @@ const BRANCH_HELPER_UPGRADE: StringName = &"helper_upgrade"
 
 @export_group("Shovel (Lvl 1..5)")
 @export var shovel_costs: PackedInt32Array = PackedInt32Array([0, 40, 86, 185, 398])
-@export var shovel_radius: PackedFloat32Array = PackedFloat32Array([1.15, 1.35, 1.55, 1.75, 1.95])
+@export var shovel_width: PackedFloat32Array = PackedFloat32Array([0.72, 0.92, 1.14, 1.38, 1.64])
+@export var shovel_depth: float = 0.48
+@export var shovel_forward_offset: float = 0.68
 @export var shovel_crust_time: PackedFloat32Array = PackedFloat32Array([0.60, 0.50, 0.40, 0.32, 0.24])
 @export var shovel_loose_rate: PackedFloat32Array = PackedFloat32Array([5.5, 7.5, 9.5, 12.0, 15.0])
 
 @export_group("Snowblower (Lvl 0..5)")
 @export var blower_costs: PackedInt32Array = PackedInt32Array([120, 180, 405, 911, 2050])
-@export var blower_width: PackedFloat32Array = PackedFloat32Array([0.0, 1.5, 1.85, 2.2, 2.55, 2.9])
+@export var blower_width: PackedFloat32Array = PackedFloat32Array([0.0, 1.05, 1.30, 1.55, 1.85, 2.15])
+@export var blower_depth: float = 0.64
+@export var blower_forward_offset: float = 0.78
 @export var blower_loose_rate: PackedFloat32Array = PackedFloat32Array([0.0, 12.0, 17.5, 23.0, 29.0, 36.0])
 
 @export_group("Backpack (Lvl 1..5)")
@@ -88,9 +92,17 @@ func get_next_upgrade_cost(branch_id: StringName, current_level: int, max_helper
 			return -1
 
 
+func get_shovel_width(level: int) -> float:
+	var idx: int = clampi(level - 1, 0, shovel_width.size() - 1)
+	return shovel_width[idx]
+
+
 func get_shovel_radius(level: int) -> float:
-	var idx: int = clampi(level - 1, 0, shovel_radius.size() - 1)
-	return shovel_radius[idx]
+	return get_shovel_width(level) * 0.5
+
+
+func get_shovel_obb_half_extents(level: int) -> Vector2:
+	return Vector2(get_shovel_width(level) * 0.5, maxf(shovel_depth, 0.1) * 0.5)
 
 
 func get_shovel_crust_dps(level: int) -> float:
@@ -103,9 +115,17 @@ func get_shovel_loose_rate(level: int) -> float:
 	return shovel_loose_rate[idx]
 
 
-func get_blower_radius(level: int) -> float:
+func get_blower_width(level: int) -> float:
 	var idx: int = clampi(level, 0, blower_width.size() - 1)
-	return blower_width[idx] * 0.5
+	return blower_width[idx]
+
+
+func get_blower_radius(level: int) -> float:
+	return get_blower_width(level) * 0.5
+
+
+func get_blower_obb_half_extents(level: int) -> Vector2:
+	return Vector2(get_blower_width(level) * 0.5, maxf(blower_depth, 0.1) * 0.5)
 
 
 func get_blower_loose_rate(level: int) -> float:

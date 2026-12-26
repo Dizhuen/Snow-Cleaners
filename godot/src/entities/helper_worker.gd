@@ -70,7 +70,8 @@ class ClearSnowState extends State:
 			return
 
 		# Strictly is_shovel = false so helpers NEVER break dense crust
-		var res: Dictionary = h.grid.damage_cell(h.target_cell.x, h.target_cell.y, take, false)
+		var vol_scale: float = maxf(h.grid.get_cell_volume_scale(), 0.001)
+		var res: Dictionary = h.grid.damage_cell(h.target_cell.x, h.target_cell.y, take / vol_scale, false)
 		var got: float = float(res["collected"])
 		if got > 0.0:
 			h.carried_snow = minf(h.carried_snow + got, h.get_backpack_capacity())

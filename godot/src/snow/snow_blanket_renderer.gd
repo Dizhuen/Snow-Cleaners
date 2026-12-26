@@ -30,8 +30,8 @@ func build(grid_data: SnowGridData) -> void:
 
 	var plane := PlaneMesh.new()
 	plane.size = world_sz
-	plane.subdivide_width = clampi(w - 1, 1, 96)
-	plane.subdivide_depth = clampi(h - 1, 1, 96)
+	plane.subdivide_width = clampi(w - 1, 1, 128)
+	plane.subdivide_depth = clampi(h - 1, 1, 104)
 
 	var shader: Shader = load(SHADER_PATH) as Shader
 	_shader_mat = ShaderMaterial.new()

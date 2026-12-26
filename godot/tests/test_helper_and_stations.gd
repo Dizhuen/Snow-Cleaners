@@ -53,8 +53,11 @@ static func _test_helper_worker_station_fsm(t: TestFramework, host: Node) -> voi
 	grid.types[crust_idx] = SnowGridData.CELL_CRUST
 	grid.heights[crust_idx] = 1.0
 	var loose_idx: int = grid.get_cell_index(4, 6)
-	grid.types[loose_idx] = SnowGridData.CELL_LOOSE
-	grid.heights[loose_idx] = 1.0
+	for dz in range(2):
+		for dx in range(2):
+			var l_i: int = grid.get_cell_index(4 + dx, 6 + dz)
+			grid.types[l_i] = SnowGridData.CELL_LOOSE
+			grid.heights[l_i] = 1.0
 
 	var st0 := UnloadStation.new()
 	host.add_child(st0)

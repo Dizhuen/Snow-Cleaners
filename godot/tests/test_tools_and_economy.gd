@@ -1,12 +1,13 @@
 class_name TestToolsAndEconomy
 extends RefCounted
-## Unit tests for NumberFormatter, UpgradeConfig (no trailer, station radius), and ToolController.
+## Unit tests for NumberFormatter, UpgradeConfig (OBB dimensions, station radius), ToolController, and 1:1 PlayerController visual scaling.
 
 
 static func run_all(t: TestFramework, host: Node) -> void:
 	_test_number_formatter(t)
 	_test_upgrade_config_math(t)
 	_test_tool_controller_mechanics(t, host)
+	_test_player_tool_visual_scaling(t, host)
 
 
 static func _test_number_formatter(t: TestFramework) -> void:
@@ -30,6 +31,8 @@ static func _test_upgrade_config_math(t: TestFramework) -> void:
 	t.assert_approx(cfg.get_backpack_capacity(1), 25.0, 0.01, "Backpack Lvl 1 capacity is 25")
 	t.assert_approx(cfg.get_station_radius_bonus(1), 0.0, 0.01, "Station radius bonus Lvl 1 is 0.0m")
 	t.assert_true(cfg.get_station_radius_bonus(2) > 0.5, "Station radius bonus Lvl 2 expands zone")
+	t.assert_true(cfg.get_shovel_width(2) > cfg.get_shovel_width(1), "Upgrading shovel widens blade OBB")
+	t.assert_true(cfg.get_blower_width(2) > cfg.get_blower_width(1), "Upgrading snowblower widens auger OBB")
 
 
 static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> void:
@@ -37,13 +40,16 @@ static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> voi
 	var scfg: SnowConfig = load("res://src/snow/snow_config.tres") as SnowConfig
 
 	var grid := SnowGridData.new()
-	grid.setup(16, 16, scfg)
-	var crust_idx: int = grid.get_cell_index(8, 8)
+	grid.setup(32, 32, scfg)
+	var crust_idx: int = grid.get_cell_index(16, 16)
 	grid.types[crust_idx] = SnowGridData.CELL_CRUST
 	grid.heights[crust_idx] = 1.0
-	var loose_idx: int = grid.get_cell_index(2, 2)
+	var loose_idx: int = grid.get_cell_index(8, 8)
 	grid.types[loose_idx] = SnowGridData.CELL_LOOSE
 	grid.heights[loose_idx] = 1.0
+	var behind_idx: int = grid.get_cell_index(8, 20)
+	grid.types[behind_idx] = SnowGridData.CELL_LOOSE
+	grid.heights[behind_idx] = 1.0
 
 	var tc := ToolController.new()
 	host.add_child(tc)
@@ -53,15 +59,17 @@ static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> voi
 	t.assert_true(not tc.is_blower_unlocked(), "Snowblower locked initially")
 	t.assert_true(not tc.set_manual_tool(ToolController.ToolType.BLOWER), "Cannot manually select locked Snowblower")
 
-	# Unlock Snowblower and verify hysteresis switch on loose snow
+	# Unlock Snowblower and verify hysteresis switch on loose snow strictly in front of blade
 	tc.apply_upgrade(UpgradeConfig.BRANCH_BLOWER, 1)
 	t.assert_true(tc.is_blower_unlocked(), "Snowblower unlocks at level 1")
 
-	var loose_pos: Vector3 = grid.cell_to_world(2, 2)
-	tc.tick_work(0.10, grid, null, loose_pos - Vector3(0.0, 0.0, -0.72), Vector3(0.0, 0.0, -1.0))
+	var loose_pos: Vector3 = grid.cell_to_world(8, 8)
+	var player_pos: Vector3 = loose_pos - Vector3(0.0, 0.0, -0.68)
+	tc.tick_work(0.10, grid, null, player_pos, Vector3(0.0, 0.0, -1.0))
 	t.assert_eq(tc.active_tool, ToolController.ToolType.SHOVEL, "Hysteresis prevents instant switch before 0.25s")
-	tc.tick_work(0.20, grid, null, loose_pos - Vector3(0.0, 0.0, -0.72), Vector3(0.0, 0.0, -1.0))
+	tc.tick_work(0.20, grid, null, player_pos, Vector3(0.0, 0.0, -1.0))
 	t.assert_eq(tc.active_tool, ToolController.ToolType.BLOWER, "Auto-select switches to Snowblower after hysteresis")
+	t.assert_eq(grid.types[behind_idx], SnowGridData.CELL_LOOSE, "Snow behind player is untouched by forward blade OBB")
 
 	# Backpack full bonus arming & extraction
 	tc.add_snow(100.0)
@@ -72,3 +80,27 @@ static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> voi
 	t.assert_true(not tc.full_bonus_armed, "Full bonus resets once backpack is emptied")
 
 	tc.queue_free()
+
+
+static func _test_player_tool_visual_scaling(t: TestFramework, host: Node) -> void:
+	var packed: PackedScene = load("res://src/player/player.tscn") as PackedScene
+	t.assert_ne(packed, null, "player.tscn loads")
+	if packed == null:
+		return
+
+	var player: PlayerController = packed.instantiate() as PlayerController
+	host.add_child(player)
+	var cfg: UpgradeConfig = player.tool_controller.config
+
+	var expected_lvl1_sx: float = cfg.get_shovel_width(1) / PlayerController.BASE_SHOVEL_MESH_WIDTH
+	t.assert_approx(player.shovel_blade_mesh.scale.x, expected_lvl1_sx, 0.01, "ShovelBlade Lvl 1 visual width matches OBB 1:1")
+
+	player.tool_controller.apply_upgrade(UpgradeConfig.BRANCH_SHOVEL, 3)
+	var expected_lvl3_sx: float = cfg.get_shovel_width(3) / PlayerController.BASE_SHOVEL_MESH_WIDTH
+	t.assert_approx(player.shovel_blade_mesh.scale.x, expected_lvl3_sx, 0.01, "ShovelBlade Lvl 3 visual width scales 1:1 with upgrade")
+
+	player.tool_controller.apply_upgrade(UpgradeConfig.BRANCH_BLOWER, 2)
+	var expected_bl2_sx: float = cfg.get_blower_width(2) / PlayerController.BASE_BLOWER_MESH_WIDTH
+	t.assert_approx(player.blower_body_mesh.scale.x, expected_bl2_sx, 0.01, "BlowerBody Lvl 2 visual width scales 1:1 with upgrade")
+
+	player.queue_free()

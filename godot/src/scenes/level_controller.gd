@@ -142,7 +142,7 @@ func _physics_process(delta: float) -> void:
 			grid,
 			particle_pool,
 			player.global_position,
-			player.facing_direction,
+			player.get_tool_forward_direction(),
 			false,
 			clump_pool,
 			player

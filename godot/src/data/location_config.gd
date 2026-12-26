@@ -4,8 +4,8 @@ extends Resource
 
 @export var location_id: StringName = &"courtyard"
 @export var display_name: String = "Двор"
-@export var grid_width: int = 80
-@export var grid_height: int = 64
+@export var grid_width: int = 160
+@export var grid_height: int = 128
 @export var crust_ratio: float = 0.22
 @export var completion_multiplier: float = 1.25
 @export var spawn_position: Vector3 = Vector3(-5.5, 0.0, 4.8)

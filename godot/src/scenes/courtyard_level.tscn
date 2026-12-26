@@ -15,8 +15,8 @@
 script = ExtResource("4_lcfg")
 location_id = &"courtyard"
 display_name = "Двор"
-grid_width = 80
-grid_height = 64
+grid_width = 160
+grid_height = 128
 crust_ratio = 0.22
 completion_multiplier = 1.25
 spawn_position = Vector3(-5.5, 0, 4.8)
@@ -30,8 +30,8 @@ max_helpers = 1
 background_mode = 1
 background_color = Color(0.54, 0.66, 0.80, 1)
 ambient_light_source = 2
-ambient_light_color = Color(0.76, 0.84, 0.94, 1)
-ambient_light_energy = 0.72
+ambient_light_color = Color(0.72, 0.82, 0.94, 1)
+ambient_light_energy = 0.56
 
 [sub_resource type="StandardMaterial3D" id="Mat_asphalt"]
 albedo_color = Color(0.20, 0.22, 0.26, 1)
@@ -65,7 +65,7 @@ environment = SubResource("Env_courtyard")
 [node name="SunLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 14, 0)
 light_color = Color(1.0, 0.96, 0.90, 1)
-light_energy = 1.15
+light_energy = 0.98
 shadow_enabled = true
 directional_shadow_mode = 0
 
