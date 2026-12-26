@@ -547,8 +547,6 @@ func sample_snow_height(world_pos: Vector3) -> float:
 
 func find_nearest_cell_of_type(world_pos: Vector3, cell_type: int) -> Vector2i:
 	## Expanding square-ring search from world_pos: O(r^2) instead of full-grid O(W*H) scan.
-	if _remaining_snow_cells <= 0:
-		return Vector2i(-1, -1)
 	var center: Vector2i = world_to_cell(world_pos)
 	var cx0: int = clampi(center.x, 0, width - 1)
 	var cz0: int = clampi(center.y, 0, height - 1)
