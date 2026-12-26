@@ -1,0 +1,18 @@
+{
+  "asset": "stone_wall_seg",
+  "category": "environment_asset",
+  "target_dimensions_m": [
+    2.04,
+    0.38,
+    0.86
+  ],
+  "dimension_tolerance_ratio": 0.15,
+  "pivot_rule": "bottom_center",
+  "max_tris": 600,
+  "allow_open_shells": false,
+  "allow_tiling_uvs": false,
+  "require_rig": false,
+  "export_formats": [
+    "glb"
+  ]
+}

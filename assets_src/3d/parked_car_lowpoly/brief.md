@@ -1,7 +1,6 @@
 # parked_car_lowpoly
 
-Stylized low-poly winter parked car with snow-dusted roof and hood for Snow Cleaners.
+Adorable chibi stylized slate-blue compact hatchback (`#869EB0`) with rounded vinyl-toy silhouette (`2.70 x 1.48 x 1.42 m`, fits `CarCollider (3.0, 1.4, 1.6)`), warm glowing round headlights (`#FFE08A`), matte dark rubber tires (`#2B2E34`) with flat silver hubcap discs, white license plates, and thick sculpted matte `#F4F8FF` snow pillows on roof, hood, and rear deck.
 
-- **Dimensions**: 2.90 m (L along X) x 1.50 m (W along Y) x 1.50 m (H along Z)
-- **Pivot**: bottom_center (Z=0 under tires)
-- **Parts**: compact slate-blue body with front/rear bumpers, cabin greenhouse with tinted glass panes, side mirrors, headlights, red taillights, front grille, 4 grounded rubber wheels with alloy hubs, and sculpted winter snow caps on roof and hood.
+- Bottom-grounded at `Z=0`, faces `-Y` forward, zero `Skeleton3D`.
+- Triangle budget: target `<= 2,000` tris (`max_tris: 2600`).

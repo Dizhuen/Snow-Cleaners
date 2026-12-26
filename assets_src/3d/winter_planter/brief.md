@@ -1,7 +1,6 @@
 # winter_planter
 
-Stylized low-poly concrete winter planter with snow-capped evergreen spruce tree for Snow Cleaners.
+Slimmed cozy stone planter (`#D4C7B4`) with pillowy snow bed and a 3-tier stylized winter pine (`#4A7B5C`) featuring thick scalloped matte `#F4F8FF` snow caps on **ALL** tiers.
 
-- **Dimensions**: 1.30 m (W) x 1.30 m (D) x 2.20 m (H)
-- **Pivot**: bottom_center (Z=0 under planter base)
-- **Parts**: concrete planter base and wide rim collar, snow-covered soil mound, wooden spruce trunk, 3 tiered dark evergreen foliage cones with bright winter snow caps on each tier.
+- Bottom-grounded at `Z=0`, faces `-Y` forward, zero `Skeleton3D`.
+- Triangle budget: target `<= 1,300` tris (`max_tris: 1800`).

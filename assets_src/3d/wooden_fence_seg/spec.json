@@ -1,0 +1,18 @@
+{
+  "asset": "wooden_fence_seg",
+  "category": "environment_asset",
+  "target_dimensions_m": [
+    2.0,
+    0.16,
+    1.21
+  ],
+  "dimension_tolerance_ratio": 0.15,
+  "pivot_rule": "bottom_center",
+  "max_tris": 700,
+  "allow_open_shells": false,
+  "allow_tiling_uvs": false,
+  "require_rig": false,
+  "export_formats": [
+    "glb"
+  ]
+}
