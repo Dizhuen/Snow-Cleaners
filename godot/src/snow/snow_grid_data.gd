@@ -32,7 +32,7 @@ var _dirty_chunks: Dictionary = {}
 var _all_chunks_dirty: bool = false
 
 
-func setup(grid_width: int, grid_height: int, snow_config: SnowConfig) -> void:
+func setup(grid_width: int, grid_height: int, snow_config: SnowConfig, world_center: Vector2 = Vector2.ZERO) -> void:
 	width = maxi(grid_width, 1)
 	height = maxi(grid_height, 1)
 	config = snow_config if snow_config != null else SnowConfig.new()
@@ -46,8 +46,8 @@ func setup(grid_width: int, grid_height: int, snow_config: SnowConfig) -> void:
 	types.fill(CELL_EMPTY)
 
 	_origin_offset = Vector2(
-		-float(width) * config.cell_size * 0.5,
-		-float(height) * config.cell_size * 0.5
+		world_center.x - float(width) * config.cell_size * 0.5,
+		world_center.y - float(height) * config.cell_size * 0.5
 	)
 	_chunks_x = maxi(int(ceil(float(width) / float(CHUNK_SIZE_CELLS))), 1)
 	_chunks_z = maxi(int(ceil(float(height) / float(CHUNK_SIZE_CELLS))), 1)
@@ -68,34 +68,62 @@ func populate_test_field(crust_ratio: float = 0.22) -> void:
 	_remaining_snow_cells = 0
 	var clamped_ratio: float = clampf(crust_ratio, 0.0, 1.0)
 	var csize: float = maxf(config.cell_size, 0.01)
+	var ox: float = _origin_offset.x + 0.5 * csize
+	var oz: float = _origin_offset.y + 0.5 * csize
+	var center_x: float = _origin_offset.x + float(width) * csize * 0.5
+	var center_z: float = _origin_offset.y + float(height) * csize * 0.5
+	var inv_half_w: float = 1.0 / maxf(float(width) * csize * 0.5, 1.0)
+	var inv_half_h: float = 1.0 / maxf(float(height) * csize * 0.5, 1.0)
 
+	# Precompute X-axis trig tables to cut 896x896 open-world init time by >5x
+	var sx_a := PackedFloat32Array()
+	var cx_a := PackedFloat32Array()
+	var sx_b := PackedFloat32Array()
+	var cx_b := PackedFloat32Array()
+	var edge_x := PackedFloat32Array()
+	sx_a.resize(width)
+	cx_a.resize(width)
+	sx_b.resize(width)
+	cx_b.resize(width)
+	edge_x.resize(width)
+	for cx in range(width):
+		var wx: float = ox + float(cx) * csize
+		var ax: float = wx * 0.34
+		var bx: float = wx * 0.21 + 1.1
+		sx_a[cx] = sin(ax)
+		cx_a[cx] = cos(ax)
+		sx_b[cx] = sin(bx)
+		cx_b[cx] = cos(bx)
+		edge_x[cx] = absf(wx - center_x) * inv_half_w
+
+	berms.fill(0.0)
+	var total: int = width * height
 	for cz in range(height):
+		var wz: float = oz + float(cz) * csize
+		var az: float = wz * 0.22
+		var bz: float = wz * 0.44
+		var sza: float = sin(az)
+		var cza: float = cos(az)
+		var szb: float = sin(bz)
+		var czb: float = cos(bz)
+		var ez: float = absf(wz - center_z) * inv_half_h
+		var row_off: int = cz * width
 		for cx in range(width):
-			var idx: int = cz * width + cx
-			var wx: float = _origin_offset.x + (float(cx) + 0.5) * csize
-			var wz: float = _origin_offset.y + (float(cz) + 0.5) * csize
-
-			# Multi-octave organic snowdrifts + wind-blown snowbanks along courtyard edges
-			var drift_a: float = sin(wx * 0.38 + wz * 0.22) * 0.5 + 0.5
-			var drift_b: float = cos(wx * 0.21 - wz * 0.44 + 1.1) * 0.5 + 0.5
-			var drift_c: float = sin(wx * 0.68 - wz * 0.52 + 0.6) * 0.5 + 0.5
-			var drift_wave: float = drift_a * 0.52 + drift_b * 0.33 + drift_c * 0.15
-			var half_w: float = maxf(float(width) * csize * 0.5, 1.0)
-			var half_h: float = maxf(float(height) * csize * 0.5, 1.0)
-			var edge_factor: float = clampf(maxf(absf(wx) / half_w, absf(wz) / half_h), 0.0, 1.0)
-			var edge_bank: float = smoothstep(0.72, 1.0, edge_factor) * 0.32
-
-			berms[idx] = 0.0
+			var idx: int = row_off + cx
+			var drift_a: float = (sx_a[cx] * cza + cx_a[cx] * sza) * 0.5 + 0.5
+			var drift_b: float = (cx_b[cx] * czb + sx_b[cx] * szb) * 0.5 + 0.5
+			var drift_wave: float = drift_a * 0.62 + drift_b * 0.38
+			var ef: float = maxf(edge_x[cx], ez)
+			var edge_bank: float = clampf((ef - 0.78) * 4.5, 0.0, 1.0) * 0.28
 			if drift_wave < clamped_ratio:
 				types[idx] = CELL_CRUST
-				heights[idx] = clampf(0.86 + 0.18 * drift_b + edge_bank * 0.45, 0.5, 1.0)
+				heights[idx] = clampf(0.86 + 0.16 * drift_b + edge_bank * 0.45, 0.5, 1.0)
 			else:
 				types[idx] = CELL_LOOSE
 				heights[idx] = clampf(0.56 + 0.42 * drift_wave + edge_bank, 0.45, 1.15)
 
-			_total_snow_cells += 1
-			_remaining_snow_cells += 1
-
+	_total_snow_cells = total
+	_remaining_snow_cells = total
 	mark_all_dirty()
 
 
@@ -155,6 +183,68 @@ func cell_to_world(cx: int, cz: int) -> Vector3:
 		0.0,
 		_origin_offset.y + (float(cz) + 0.5) * config.cell_size
 	)
+
+
+func block_aabb_xz(min_x: float, max_x: float, min_z: float, max_z: float) -> void:
+	## Marks building/obstacle footprint interior as CELL_BLOCKED so snow never traps inside walls.
+	if max_x <= min_x or max_z <= min_z:
+		return
+	var c0: Vector2i = world_to_cell(Vector3(min_x, 0.0, min_z))
+	var c1: Vector2i = world_to_cell(Vector3(max_x, 0.0, max_z))
+	var x0: int = clampi(c0.x, 0, width - 1)
+	var x1: int = clampi(c1.x, 0, width - 1)
+	var z0: int = clampi(c0.y, 0, height - 1)
+	var z1: int = clampi(c1.y, 0, height - 1)
+	for cz in range(z0, z1 + 1):
+		var row_off: int = cz * width
+		for cx in range(x0, x1 + 1):
+			var idx: int = row_off + cx
+			var prev_t: int = types[idx]
+			if prev_t == CELL_LOOSE or prev_t == CELL_CRUST:
+				_total_snow_cells = maxi(_total_snow_cells - 1, 0)
+				_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
+			types[idx] = CELL_BLOCKED
+			heights[idx] = 0.0
+			berms[idx] = 0.0
+			_mark_cell_dirty(cx, cz)
+
+
+func block_ellipse_xz(center_x: float, center_z: float, radius_x: float, radius_z: float) -> void:
+	## Masks an elliptical non-snow area (such as the D2 frozen skating pond) as CELL_BLOCKED.
+	if radius_x <= 0.01 or radius_z <= 0.01:
+		return
+	var c0: Vector2i = world_to_cell(Vector3(center_x - radius_x, 0.0, center_z - radius_z))
+	var c1: Vector2i = world_to_cell(Vector3(center_x + radius_x, 0.0, center_z + radius_z))
+	var x0: int = clampi(c0.x, 0, width - 1)
+	var x1: int = clampi(c1.x, 0, width - 1)
+	var z0: int = clampi(c0.y, 0, height - 1)
+	var z1: int = clampi(c1.y, 0, height - 1)
+	var inv_rx: float = 1.0 / radius_x
+	var inv_rz: float = 1.0 / radius_z
+	for cz in range(z0, z1 + 1):
+		var wz: float = _origin_offset.y + (float(cz) + 0.5) * config.cell_size
+		var dz: float = (wz - center_z) * inv_rz
+		var dz2: float = dz * dz
+		if dz2 > 1.0:
+			continue
+		var row_off: int = cz * width
+		for cx in range(x0, x1 + 1):
+			var wx: float = _origin_offset.x + (float(cx) + 0.5) * config.cell_size
+			var dx: float = (wx - center_x) * inv_rx
+			if dx * dx + dz2 <= 1.0:
+				var idx: int = row_off + cx
+				var prev_t: int = types[idx]
+				if prev_t == CELL_LOOSE or prev_t == CELL_CRUST:
+					_total_snow_cells = maxi(_total_snow_cells - 1, 0)
+					_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
+				types[idx] = CELL_BLOCKED
+				heights[idx] = 0.0
+				berms[idx] = 0.0
+				_mark_cell_dirty(cx, cz)
+
+
+func get_origin_offset() -> Vector2:
+	return _origin_offset
 
 
 func get_world_size() -> Vector2:

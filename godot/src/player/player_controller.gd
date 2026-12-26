@@ -35,6 +35,12 @@ const STEP_DURATION_BASE: float = 0.155
 @export var friction: float = 24.0
 @export var camera_offset: Vector3 = Vector3(0.0, 15.5, 11.25)
 @export var camera_follow_speed: float = 8.0
+@export var camera_yaw_speed: float = 10.0
+@export var follow_world_terrain: bool = false
+
+var camera_yaw: float = 0.0
+var _target_camera_yaw: float = 0.0
+var _xray_mat: StandardMaterial3D = null
 
 var facing_direction: Vector3 = Vector3(0.0, 0.0, -1.0)
 var _joystick_input: Vector2 = Vector2.ZERO
@@ -131,6 +137,7 @@ func _ready() -> void:
 		camera_rig.global_position = global_position + camera_offset
 	if camera_3d != null:
 		camera_3d.fov = 28.0
+		camera_3d.far = 190.0
 		camera_3d.look_at(global_position, Vector3.UP)
 	if shovel_visual != null:
 		_shovel_rest_y = shovel_visual.position.y
@@ -143,6 +150,7 @@ func _ready() -> void:
 			bp_mat.emission_energy_multiplier = 0.0
 	_bind_articulated_parts()
 	_build_procedural_ik_limbs()
+	_apply_player_xray_pass()
 	reset_procedural_pose()
 	if tool_controller != null:
 		tool_controller.active_tool_changed.connect(_on_active_tool_changed)
@@ -189,6 +197,18 @@ func get_blower_part_names() -> PackedStringArray:
 		if node != null:
 			out.append(node.name)
 	return out
+
+
+func rotate_camera_yaw(delta_rad: float) -> void:
+	_target_camera_yaw = wrapf(_target_camera_yaw + delta_rad, -PI, PI)
+
+
+func snap_camera_yaw(step_rad: float) -> void:
+	_target_camera_yaw = wrapf(_target_camera_yaw + step_rad, -PI, PI)
+
+
+func get_camera_yaw() -> float:
+	return camera_yaw
 
 
 func set_joystick_direction(dir: Vector2) -> void:
@@ -244,9 +264,25 @@ func _physics_process(delta: float) -> void:
 	if input_dir.length_squared() > 1.0:
 		input_dir = input_dir.normalized()
 
+	# Desktop Q/E smooth camera orbit
+	var yaw_input: float = 0.0
+	if Input.is_physical_key_pressed(KEY_Q):
+		yaw_input -= 1.0
+	if Input.is_physical_key_pressed(KEY_E):
+		yaw_input += 1.0
+	if absf(yaw_input) > 0.01:
+		_target_camera_yaw = wrapf(_target_camera_yaw + yaw_input * 1.9 * delta, -PI, PI)
+	camera_yaw = lerp_angle(camera_yaw, _target_camera_yaw, minf(camera_yaw_speed * delta, 1.0))
+
+	# Screen-aligned movement relative to current camera yaw (at yaw=0: right=+X, down=+Z)
+	var cos_y: float = cos(camera_yaw)
+	var sin_y: float = sin(camera_yaw)
+	var move_world_x: float = input_dir.x * cos_y + input_dir.y * sin_y
+	var move_world_z: float = -input_dir.x * sin_y + input_dir.y * cos_y
+
 	_snow_speed_scale = lerpf(_snow_speed_scale, _target_snow_speed_scale, minf(12.0 * delta, 1.0))
 	var eff_speed: float = move_speed * _snow_speed_scale
-	var target_vel := Vector3(input_dir.x * eff_speed, 0.0, input_dir.y * eff_speed)
+	var target_vel := Vector3(move_world_x * eff_speed, 0.0, move_world_z * eff_speed)
 	var rate: float = acceleration if input_dir.length_squared() > 0.001 else friction
 	velocity = velocity.move_toward(target_vel, rate * delta)
 	velocity.y = 0.0
@@ -271,7 +307,8 @@ func _physics_process(delta: float) -> void:
 	if (absf(global_position.x - clamped_x) > 0.002 or absf(global_position.z - clamped_z) > 0.002) and input_dir.length_squared() > 0.05:
 		hit_wall = true
 		_wall_bump_side = sin(_anim_time * 7.0) * 0.6
-	global_position = Vector3(clamped_x, maxf(global_position.y, 0.0), clamped_z)
+	var ground_y: float = WorldTerrain.get_height(clamped_x, clamped_z) if follow_world_terrain else maxf(global_position.y, 0.0)
+	global_position = Vector3(clamped_x, ground_y, clamped_z)
 
 	if hit_wall and _wall_bump_timer <= 0.08:
 		_wall_bump_timer = 0.30
@@ -283,7 +320,7 @@ func _physics_process(delta: float) -> void:
 
 	var prev_yaw: float = visual_root.rotation.y if visual_root != null else 0.0
 	if input_dir.length_squared() > 0.01:
-		facing_direction = Vector3(input_dir.x, 0.0, input_dir.y).normalized()
+		facing_direction = Vector3(move_world_x, 0.0, move_world_z).normalized()
 		if visual_root != null:
 			var target_yaw: float = atan2(facing_direction.x, facing_direction.z)
 			visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, minf(14.0 * delta, 1.0))
@@ -293,10 +330,11 @@ func _physics_process(delta: float) -> void:
 		_turn_rate = lerpf(_turn_rate, 0.0, minf(10.0 * delta, 1.0))
 
 	if camera_rig != null:
-		var desired_cam: Vector3 = global_position + camera_offset
+		var rotated_offset: Vector3 = camera_offset.rotated(Vector3.UP, camera_yaw)
+		var desired_cam: Vector3 = global_position + rotated_offset
 		camera_rig.global_position = camera_rig.global_position.lerp(desired_cam, minf(camera_follow_speed * delta, 1.0))
 		if camera_3d != null:
-			camera_3d.look_at(global_position, Vector3.UP)
+			camera_3d.look_at(global_position + Vector3(0.0, 0.5, 0.0), Vector3.UP)
 
 	var moved_dist: float = Vector2(global_position.x - prev_pos.x, global_position.z - prev_pos.z).length()
 	_update_procedural_animations(delta, moved_dist)
@@ -669,17 +707,18 @@ func _update_procedural_feet(dt: float, flat_vel: Vector3, speed_norm: float, sn
 	var l_stepping: bool = _step_progress_l < 1.0
 	var r_stepping: bool = _step_progress_r < 1.0
 
+	var foot_base_y: float = global_position.y + FOOT_GROUND_Y
 	if not l_stepping and not r_stepping:
 		var dist_l: float = Vector2(_foot_pos_l.x - ideal_l.x, _foot_pos_l.z - ideal_l.z).length()
 		var dist_r: float = Vector2(_foot_pos_r.x - ideal_r.x, _foot_pos_r.z - ideal_r.z).length()
 		if dist_l > trigger_dist and (dist_l >= dist_r or not _last_stepped_left):
-			_step_start_l = Vector3(_foot_pos_l.x, FOOT_GROUND_Y, _foot_pos_l.z)
+			_step_start_l = Vector3(_foot_pos_l.x, foot_base_y, _foot_pos_l.z)
 			_step_target_l = ideal_l
 			_step_progress_l = 0.0
 			_last_stepped_left = true
 			l_stepping = true
 		elif dist_r > trigger_dist:
-			_step_start_r = Vector3(_foot_pos_r.x, FOOT_GROUND_Y, _foot_pos_r.z)
+			_step_start_r = Vector3(_foot_pos_r.x, foot_base_y, _foot_pos_r.z)
 			_step_target_r = ideal_r
 			_step_progress_r = 0.0
 			_last_stepped_left = false
@@ -689,17 +728,17 @@ func _update_procedural_feet(dt: float, flat_vel: Vector3, speed_norm: float, sn
 		_step_progress_l = minf(_step_progress_l + dt / step_dur, 1.0)
 		var s: float = _step_progress_l * _step_progress_l * (3.0 - 2.0 * _step_progress_l)
 		_foot_pos_l = _step_start_l.lerp(_step_target_l, s)
-		_foot_pos_l.y = FOOT_GROUND_Y + sin(_step_progress_l * PI) * step_h
+		_foot_pos_l.y = foot_base_y + sin(_step_progress_l * PI) * step_h
 	else:
-		_foot_pos_l.y = FOOT_GROUND_Y
+		_foot_pos_l.y = foot_base_y
 
 	if r_stepping:
 		_step_progress_r = minf(_step_progress_r + dt / step_dur, 1.0)
 		var s: float = _step_progress_r * _step_progress_r * (3.0 - 2.0 * _step_progress_r)
 		_foot_pos_r = _step_start_r.lerp(_step_target_r, s)
-		_foot_pos_r.y = FOOT_GROUND_Y + sin(_step_progress_r * PI) * step_h
+		_foot_pos_r.y = foot_base_y + sin(_step_progress_r * PI) * step_h
 	else:
-		_foot_pos_r.y = FOOT_GROUND_Y
+		_foot_pos_r.y = foot_base_y
 
 
 func _solve_leg_ik_visuals(vis_basis: Basis) -> void:
@@ -810,3 +849,39 @@ func _on_backpack_changed(current: float, max_cap: float) -> void:
 	if mat != null:
 		var is_full: bool = ratio >= 0.98
 		mat.emission_energy_multiplier = 0.38 if is_full else 0.0
+
+
+func _apply_player_xray_pass() -> void:
+	## Subtle warm see-through silhouette pass so the player is always visible behind roofs/trees.
+	if _xray_mat == null:
+		_xray_mat = StandardMaterial3D.new()
+		_xray_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_xray_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_xray_mat.albedo_color = Color(1.0, 0.86, 0.42, 0.26)
+		_xray_mat.no_depth_test = true
+		_xray_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_xray_mat.render_priority = 2
+	for root_node: Node in [cleaner_model, _ik_rig_root]:
+		if root_node == null:
+			continue
+		_attach_xray_recursive(root_node)
+
+
+func _attach_xray_recursive(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi.material_override != null:
+			var dup_m: Material = mi.material_override.duplicate() as Material
+			if dup_m != null:
+				dup_m.next_pass = _xray_mat
+				mi.material_override = dup_m
+		elif mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var sm: Material = mi.get_active_material(s)
+				if sm != null:
+					var dup_s: Material = sm.duplicate() as Material
+					if dup_s != null:
+						dup_s.next_pass = _xray_mat
+						mi.set_surface_override_material(s, dup_s)
+	for child in node.get_children():
+		_attach_xray_recursive(child)

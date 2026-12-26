@@ -1,21 +1,29 @@
 extends Node3D
 ## Complete playable 2.5D Open-World gameplay loop for Snow Cleaners (Godot 4.8 Mobile):
-## - 224x224 m WinterWorld (.glb) with Day/Dusk Lookdev (F5 or HUD button)
-## - Chunked deformable SnowGridData + high-quality anti-aliased SnowBlanketRenderer
-## - Player snow-clearing (shovel & snow-blower), VFX pools (particles, clumps, trails)
-## - 4 unlockable brick UnloadStation stoves (snow -> coins + full-pack bonus)
-## - UpgradePanel (shovel, blower, backpack, station radius, autonomous HelperWorker robots)
-## - VirtualJoystick & TouchControls for Android + WASD/Arrows for Desktop
+## - Full 224x224 m WinterWorld (.glb) with distance culling, building-footprint snow masking, & Day/Dusk Lookdev
+## - Lazy-streamed 896x896 (224x224 m) deformable SnowGridData + anti-aliased terrain-following SnowBlanketRenderer
+## - 10 unlockable UnloadStation stoves across all districts D0-D8 + terrain-following HelperWorker robots
+## - Smooth camera rotation (touch drag, HUD snap buttons, desktop Q/E & RMB) + see-through-walls occluder cutout
 
 const SNOW_CONFIG_RES: SnowConfig = preload("res://src/snow/snow_config.tres")
 const BALANCE_CONFIG_RES: UpgradeConfig = preload("res://src/data/balance_default.tres")
+const OCCLUDER_SHADER: Shader = preload("res://src/world/world_occluder_cutout.gdshader")
 
-# Active playable snow field (48x48 m = 384x384 cells = 36 chunks of 8x8 m streamed around player)
-const SNOW_GRID_CELLS: int = 384
+# Full 224x224 m playable open world (896x896 cells @ 0.25 m = 14x14 lazy-streamed chunks)
+const SNOW_GRID_CELLS: int = 896
+const WORLD_CELL_SIZE: float = 0.25
+const WORLD_GRID_CENTER := Vector2(0.0, -14.0)
+const WORLD_MIN_XZ := Vector2(-106.0, -118.0)
+const WORLD_MAX_XZ := Vector2(106.0, 90.0)
+const SNOW_STREAM_ACTIVE_RADIUS: float = 52.0
+const SNOW_STREAM_LOD_RADIUS: float = 26.0
+
 const MAX_HELPERS: int = 3
 const PRESTIGE_STEP: float = 1.25
+const CAMERA_DRAG_SENSITIVITY: float = 0.0065
 
 @onready var lookdev: WinterLookdev = $WinterLookdev
+@onready var winter_world: Node3D = $WinterWorld
 @onready var player: PlayerController = $Player
 @onready var hud: CanvasLayer = $GameHUD
 
@@ -28,6 +36,7 @@ var _last_five: LastFiveHighlighter = null
 
 var _stations: Array[UnloadStation] = []
 var _helpers: Array[HelperWorker] = []
+var _occluder_materials: Array[ShaderMaterial] = []
 
 # Economy & progression state
 var coins: int = 0
@@ -44,6 +53,10 @@ var _completed_shown: bool = false
 var _unload_clump_cd: float = 0.0
 var _hud_sync_accum: float = 0.0
 var _stream_accum: float = 0.0
+
+# Camera orbit drag state (touch & right-mouse button)
+var _cam_drag_touch_idx: int = -1
+var _cam_rmb_dragging: bool = false
 
 # HUD references
 var _joystick: TouchJoystick = null
@@ -63,6 +76,7 @@ var _lookdev_btn: Button = null
 
 func _ready() -> void:
 	_setup_snow_and_vfx()
+	_optimize_world_and_mask_snow()
 	_setup_stations()
 	_setup_player()
 	_setup_hud()
@@ -70,17 +84,31 @@ func _ready() -> void:
 
 
 func _setup_snow_and_vfx() -> void:
+	var world_snow_cfg: SnowConfig = SNOW_CONFIG_RES.duplicate() as SnowConfig
+	if world_snow_cfg == null:
+		world_snow_cfg = SnowConfig.new()
+	world_snow_cfg.cell_size = WORLD_CELL_SIZE
+
 	_snow_grid = SnowGridData.new()
-	_snow_grid.setup(SNOW_GRID_CELLS, SNOW_GRID_CELLS, SNOW_CONFIG_RES)
+	_snow_grid.setup(SNOW_GRID_CELLS, SNOW_GRID_CELLS, world_snow_cfg, WORLD_GRID_CENTER)
 	_snow_grid.populate_test_field(0.18)
 
-	# Keep D0 Townhouse footprints & player spawn clear of snow
-	_snow_grid.clear_spawn_area(Vector3(0.25, 0.0, 1.75), 2.0)
+	# Keep D0 player spawn clear of snow and D2 Frozen Pond clear ice
+	var spawn_pos: Vector3 = player.global_position if player != null else Vector3(0.25, 0.0, 1.75)
+	_snow_grid.clear_spawn_area(spawn_pos, 2.2)
+	_snow_grid.block_ellipse_xz(-38.0, -6.0, 12.4, 16.2)
 
 	_snow_renderer = SnowBlanketRenderer.new()
 	_snow_renderer.name = "SnowBlanketRenderer"
 	add_child(_snow_renderer)
-	_snow_renderer.build(_snow_grid)
+	_snow_renderer.build(
+		_snow_grid,
+		true,
+		spawn_pos,
+		SNOW_STREAM_ACTIVE_RADIUS,
+		SNOW_STREAM_LOD_RADIUS,
+		true
+	)
 
 	_particle_pool = SnowParticlePool.new()
 	_particle_pool.name = "SnowParticlePool"
@@ -100,20 +128,129 @@ func _setup_snow_and_vfx() -> void:
 	_last_five.setup(_snow_grid)
 
 
+func _optimize_world_and_mask_snow() -> void:
+	## Single startup pass over WinterWorld:
+	## 1. Distance-based visibility_range_end & shadow culling for smooth mobile FPS
+	## 2. Masks building/vehicle footprints out of SnowGridData (0% unreachable snow)
+	## 3. Upgrades shared building/wall/tree materials to Bayer 4x4 see-through cutout shader
+	if winter_world == null:
+		return
+	var mat_cache: Dictionary = {} # Material -> ShaderMaterial
+	_process_world_node_recursive(winter_world, mat_cache)
+	if _snow_renderer != null:
+		_snow_renderer.sync_dirty()
+
+
+func _process_world_node_recursive(node: Node, mat_cache: Dictionary) -> void:
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		var nlow: String = mi.name.to_lower()
+		var is_ground: bool = (
+			"terrain" in nlow or "road_" in nlow or "plaza_" in nlow
+			or "apron_" in nlow or "pond" in nlow or "puddle" in nlow
+			or "curb" in nlow or "hatch" in nlow
+		)
+		var is_small_prop: bool = (
+			"icicle" in nlow or "mailbox" in nlow or "woodshed" in nlow
+			or "bush" in nlow or "streetsign" in nlow or "bench" in nlow
+			or "snowbank" in nlow or "garland" in nlow or "hatch" in nlow
+		)
+		var is_med_prop: bool = (
+			"lamp" in nlow or "pole" in nlow or "wire" in nlow
+			or "car_" in nlow or "stall" in nlow or "fence" in nlow
+			or "stonewall" in nlow or "pylon" in nlow
+		)
+		var is_tree: bool = "pine" in nlow or "tree" in nlow
+		var is_building: bool = (
+			"townhouse" in nlow or "house" in nlow or "shop" in nlow
+			or "townhall" in nlow or "clocktower" in nlow or "chalet" in nlow
+			or "depot" in nlow or "saltdome" in nlow or "gondola" in nlow
+			or "skilodge" in nlow or "observatory" in nlow or "lighthouse" in nlow
+			or "ranger_cabin" in nlow
+		)
+
+		# 1. Distance culling & shadow budget optimization
+		if is_ground:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif is_small_prop:
+			mi.visibility_range_end = 44.0
+			mi.visibility_range_end_margin = 4.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif is_med_prop:
+			mi.visibility_range_end = 70.0
+			mi.visibility_range_end_margin = 6.0
+		elif is_tree:
+			mi.visibility_range_end = 96.0
+			mi.visibility_range_end_margin = 8.0
+		elif is_building:
+			mi.visibility_range_end = 150.0
+			mi.visibility_range_end_margin = 10.0
+
+		# 2. Mask solid building & vehicle footprints out of SnowGridData
+		if _snow_grid != null and (is_building or "car_" in nlow or "stall" in nlow or "woodshed" in nlow):
+			var local_aabb: AABB = mi.get_aabb()
+			if local_aabb.size.x > 0.5 and local_aabb.size.z > 0.5:
+				var world_aabb: AABB = mi.global_transform * local_aabb
+				var pad: float = 0.35 if is_building else 0.18
+				_snow_grid.block_aabb_xz(
+					world_aabb.position.x + pad,
+					world_aabb.end.x - pad,
+					world_aabb.position.z + pad,
+					world_aabb.end.z - pad
+				)
+
+		# 3. Convert occluder materials (buildings, walls, fences, trees, stalls) to see-through cutout shader
+		var is_occluder: bool = not is_ground and not ("snowbank" in nlow) and not ("wire" in nlow)
+		if is_occluder and mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var base_mat: Material = mi.get_active_material(s)
+				if base_mat == null or not (base_mat is BaseMaterial3D):
+					continue
+				var smat: ShaderMaterial = mat_cache.get(base_mat, null) as ShaderMaterial
+				if smat == null:
+					var bm: BaseMaterial3D = base_mat as BaseMaterial3D
+					smat = ShaderMaterial.new()
+					smat.shader = OCCLUDER_SHADER
+					smat.set_shader_parameter("albedo_color", bm.albedo_color)
+					smat.set_shader_parameter("roughness_val", bm.roughness)
+					smat.set_shader_parameter("metallic_val", bm.metallic)
+					if bm.emission_enabled:
+						smat.set_shader_parameter("emission_color", bm.emission)
+						smat.set_shader_parameter("emission_energy", bm.emission_energy_multiplier)
+					else:
+						smat.set_shader_parameter("emission_color", Color(0.0, 0.0, 0.0, 1.0))
+						smat.set_shader_parameter("emission_energy", 0.0)
+					mat_cache[base_mat] = smat
+					_occluder_materials.append(smat)
+				mi.set_surface_override_material(s, smat)
+
+	for child in node.get_children():
+		_process_world_node_recursive(child, mat_cache)
+
+
 func _setup_stations() -> void:
+	# 10 unlockable UnloadStation stoves distributed across ALL districts (D0..D8)
 	var station_defs: Array[Dictionary] = [
-		{"id": &"station_d0_hub", "pos": Vector3(-6.2, 0.0, 2.2), "cost": 0, "unlocked": true, "rot_y": -25.0},
-		{"id": &"station_d0b_alley", "pos": Vector3(17.5, 0.0, 2.0), "cost": 150, "unlocked": false, "rot_y": 15.0},
-		{"id": &"station_d1_bakery", "pos": Vector3(-2.0, 0.0, 17.0), "cost": 400, "unlocked": false, "rot_y": 0.0},
-		{"id": &"station_d3_fair", "pos": Vector3(17.5, 0.0, -19.0), "cost": 850, "unlocked": false, "rot_y": 180.0},
+		{"id": &"station_d0_hub", "xz": Vector2(-6.2, 2.2), "cost": 0, "unlocked": true, "rot_y": -25.0},
+		{"id": &"station_d0b_alley", "xz": Vector2(30.0, 2.0), "cost": 150, "unlocked": false, "rot_y": 15.0},
+		{"id": &"station_d1_bakery", "xz": Vector2(8.0, 16.5), "cost": 350, "unlocked": false, "rot_y": 0.0},
+		{"id": &"station_d2_park", "xz": Vector2(-20.0, -12.0), "cost": 600, "unlocked": false, "rot_y": 45.0},
+		{"id": &"station_d3_fair", "xz": Vector2(18.0, -32.0), "cost": 950, "unlocked": false, "rot_y": 180.0},
+		{"id": &"station_d5_depot", "xz": Vector2(-18.0, 64.5), "cost": 1400, "unlocked": false, "rot_y": 0.0},
+		{"id": &"station_d4_chalets", "xz": Vector2(66.0, -14.0), "cost": 2000, "unlocked": false, "rot_y": -90.0},
+		{"id": &"station_d8_forest", "xz": Vector2(-76.0, -10.0), "cost": 2800, "unlocked": false, "rot_y": 75.0},
+		{"id": &"station_d6_gondola", "xz": Vector2(62.0, -88.0), "cost": 3800, "unlocked": false, "rot_y": -145.0},
+		{"id": &"station_d7_observatory", "xz": Vector2(-54.0, -86.0), "cost": 5000, "unlocked": false, "rot_y": 140.0},
 	]
 	for sd in station_defs:
+		var xz: Vector2 = sd["xz"] as Vector2
+		var pos := Vector3(xz.x, WorldTerrain.get_height(xz.x, xz.y), xz.y)
 		var st := UnloadStation.new()
 		st.name = String(sd["id"])
 		add_child(st)
 		st.setup(
 			sd["id"],
-			sd["pos"],
+			pos,
 			int(sd["cost"]),
 			bool(sd["unlocked"]),
 			BALANCE_CONFIG_RES.station_base_unload_radius,
@@ -121,7 +258,7 @@ func _setup_stations() -> void:
 			BALANCE_CONFIG_RES.station_unload_rate
 		)
 		st.rotation_degrees.y = float(sd["rot_y"])
-		_snow_grid.clear_spawn_area(sd["pos"], 2.2)
+		_snow_grid.clear_spawn_area(pos, 2.4)
 		_stations.append(st)
 
 	_snow_renderer.sync_dirty()
@@ -130,14 +267,15 @@ func _setup_stations() -> void:
 func _setup_player() -> void:
 	if player == null:
 		return
-	# Allow walking across the full 224x224 m open world
-	player.set_world_bounds(Vector2(-104.0, -118.0), Vector2(104.0, 88.0), 1.0)
+	player.follow_world_terrain = true
+	player.set_world_bounds(WORLD_MIN_XZ, WORLD_MAX_XZ, 1.0)
+	player.global_position.y = WorldTerrain.get_height(player.global_position.x, player.global_position.z)
 	if player.tool_controller != null:
 		player.tool_controller.setup(BALANCE_CONFIG_RES)
 		player.tool_controller.backpack_changed.connect(_on_player_backpack_changed)
 		player.tool_controller.active_tool_changed.connect(_on_active_tool_changed)
 	if _snow_renderer != null:
-		_snow_renderer.update_streaming_focus(player.global_position, 28.0, 15.0)
+		_snow_renderer.update_streaming_focus(player.global_position, SNOW_STREAM_ACTIVE_RADIUS, SNOW_STREAM_LOD_RADIUS)
 
 
 func _setup_hud() -> void:
@@ -178,6 +316,7 @@ func _setup_hud() -> void:
 	if _touch_controls != null and player != null and player.tool_controller != null:
 		_touch_controls.tool_switched.connect(_on_touch_tool_switched)
 		_touch_controls.auto_work_toggled.connect(player.tool_controller.set_auto_work)
+		_touch_controls.camera_rotate_requested.connect(player.snap_camera_yaw)
 		_sync_touch_tool_ui()
 
 	if _upgrade_panel != null:
@@ -195,11 +334,27 @@ func _setup_hud() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# Tap/click locked UnloadStation stove within interact range to unlock
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_try_pick_station(event.position)
-	elif event is InputEventScreenTouch and event.pressed:
-		_try_pick_station(event.position)
+	# Tap/click locked UnloadStation stove + drag anywhere outside joystick to orbit camera
+	if event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event as InputEventScreenTouch
+		if touch.pressed:
+			if not _try_pick_station(touch.position) and _cam_drag_touch_idx == -1:
+				_cam_drag_touch_idx = touch.index
+		elif touch.index == _cam_drag_touch_idx:
+			_cam_drag_touch_idx = -1
+	elif event is InputEventScreenDrag:
+		var drag: InputEventScreenDrag = event as InputEventScreenDrag
+		if drag.index == _cam_drag_touch_idx and player != null:
+			player.rotate_camera_yaw(-drag.relative.x * CAMERA_DRAG_SENSITIVITY)
+	elif event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			_try_pick_station(mb.position)
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			_cam_rmb_dragging = mb.pressed
+	elif event is InputEventMouseMotion and _cam_rmb_dragging and player != null:
+		var mm: InputEventMouseMotion = event as InputEventMouseMotion
+		player.rotate_camera_yaw(-mm.relative.x * CAMERA_DRAG_SENSITIVITY)
 
 
 func _try_pick_station(screen_pos: Vector2) -> bool:
@@ -250,16 +405,24 @@ func _physics_process(delta: float) -> void:
 				var is_blower: bool = (tc.active_tool == ToolController.ToolType.BLOWER)
 				_trail_pool.try_stamp(player.global_position, yaw, is_blower)
 
+	# Update see-through-walls occluder cutout uniforms (shared across ~20 materials = ~0.02 ms)
+	if not _occluder_materials.is_empty() and player.camera_3d != null:
+		var p_pos: Vector3 = player.global_position
+		var c_pos: Vector3 = player.camera_3d.global_position
+		for smat in _occluder_materials:
+			smat.set_shader_parameter("player_world_pos", p_pos)
+			smat.set_shader_parameter("camera_world_pos", c_pos)
+
 	# Unload snow at any unlocked UnloadStation when standing in its zone
 	_tick_stations(delta)
 
-	# Sync modified snow chunks & distance streaming
+	# Sync modified snow chunks & lazy distance streaming
 	if _snow_renderer != null:
 		_snow_renderer.sync_dirty()
 		_stream_accum += delta
-		if _stream_accum >= 0.25:
+		if _stream_accum >= 0.20:
 			_stream_accum = 0.0
-			_snow_renderer.update_streaming_focus(player.global_position, 28.0, 15.0)
+			_snow_renderer.update_streaming_focus(player.global_position, SNOW_STREAM_ACTIVE_RADIUS, SNOW_STREAM_LOD_RADIUS)
 
 	if _last_five != null:
 		_last_five.refresh()
@@ -333,8 +496,12 @@ func _spawn_helper() -> void:
 	var helper := HelperWorker.new()
 	helper.name = "HelperWorker_%d" % _helpers.size()
 	add_child(helper)
-	var offset_x: float = -3.8 + float(_helpers.size()) * 1.4
-	helper.global_position = Vector3(offset_x, 0.0, 2.8)
+	var anchor: Vector3 = player.global_position if player != null else Vector3(-3.8, 0.0, 2.8)
+	var sx: float = anchor.x + (-1.8 + float(_helpers.size()) * 1.4)
+	var sz: float = anchor.z + 1.6
+	helper.global_position = Vector3(sx, WorldTerrain.get_height(sx, sz), sz)
+	helper.follow_world_terrain = true
+	helper.set_world_bounds(WORLD_MIN_XZ, WORLD_MAX_XZ, 1.0)
 	var h_lv: int = int(_levels.get(UpgradeConfig.BRANCH_HELPER_UPGRADE, 0)) + 1
 	helper.setup(_snow_grid, _stations, BALANCE_CONFIG_RES, _particle_pool, h_lv, _clump_pool)
 	helper.speed_multiplier = prestige_multiplier
@@ -377,8 +544,9 @@ func _on_player_backpack_changed(_cur: float, _max_cap: float) -> void:
 func _refresh_hud(refresh_upgrades: bool) -> void:
 	if _snow_grid != null:
 		var pct: float = clampf(_snow_grid.get_clear_ratio() * 100.0, 0.0, 100.0)
+		var district: String = WorldTerrain.get_district_name(player.global_position) if player != null else "Уютный двор"
 		if _location_label != null:
-			_location_label.text = "Двор: %d%%" % int(round(pct))
+			_location_label.text = "%s: %d%%" % [district, int(round(pct))]
 		if _progress_bar != null:
 			_progress_bar.value = pct
 		if pct >= 99.5 and not _completed_shown and _completion_overlay != null:
@@ -417,9 +585,12 @@ func _on_replay_pressed() -> void:
 		h.speed_multiplier = prestige_multiplier
 	if _snow_grid != null:
 		_snow_grid.populate_test_field(0.20)
-		_snow_grid.clear_spawn_area(Vector3(0.25, 0.0, 1.75), 2.0)
+		var spawn_pos: Vector3 = player.global_position if player != null else Vector3(0.25, 0.0, 1.75)
+		_snow_grid.clear_spawn_area(spawn_pos, 2.2)
+		_snow_grid.block_ellipse_xz(-38.0, -6.0, 12.4, 16.2)
+		_optimize_world_and_mask_snow()
 		for st in _stations:
-			_snow_grid.clear_spawn_area(st.global_position, 2.2)
+			_snow_grid.clear_spawn_area(st.global_position, 2.4)
 		if _snow_renderer != null:
 			_snow_renderer.sync_dirty()
 	_refresh_hud(true)

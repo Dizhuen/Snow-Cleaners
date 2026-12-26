@@ -28,6 +28,9 @@ var target_station: UnloadStation = null
 
 var _fsm: StateMachine = null
 var _arena_half_extents: Vector2 = Vector2(9.4, 7.4)
+var _world_min_xz: Vector2 = Vector2(-9.4, -7.4)
+var _world_max_xz: Vector2 = Vector2(9.4, 7.4)
+var follow_world_terrain: bool = false
 var _particle_cooldown: float = 0.0
 var _clump_cooldown: float = 0.0
 var _seek_cooldown: float = 0.0
@@ -290,11 +293,12 @@ func move_toward_xz(target_pos: Vector3, delta: float) -> float:
 	var dir: Vector3 = diff / dist
 	var raw_x: float = global_position.x + dir.x * step_dist
 	var raw_z: float = global_position.z + dir.z * step_dist
-	var clamped_x: float = clampf(raw_x, -_arena_half_extents.x, _arena_half_extents.x)
-	var clamped_z: float = clampf(raw_z, -_arena_half_extents.y, _arena_half_extents.y)
+	var clamped_x: float = clampf(raw_x, _world_min_xz.x, _world_max_xz.x)
+	var clamped_z: float = clampf(raw_z, _world_min_xz.y, _world_max_xz.y)
 	if absf(raw_x - clamped_x) > 0.001 or absf(raw_z - clamped_z) > 0.001:
 		_bump_timer = 0.22
-	global_position = Vector3(clamped_x, 0.0, clamped_z)
+	var gy: float = WorldTerrain.get_height(clamped_x, clamped_z) if follow_world_terrain else 0.0
+	global_position = Vector3(clamped_x, gy, clamped_z)
 	rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), minf(12.0 * delta, 1.0))
 	_last_step_dist = step_dist
 	return maxf(dist - step_dist, 0.0)
@@ -411,3 +415,9 @@ func _build_visuals() -> void:
 	body.material_override = mat
 	body.position = Vector3(0.0, 0.14, 0.0)
 	add_child(body)
+
+
+func set_world_bounds(min_xz: Vector2, max_xz: Vector2, margin: float = 0.65) -> void:
+	_world_min_xz = Vector2(min_xz.x + margin, min_xz.y + margin)
+	_world_max_xz = Vector2(max_xz.x - margin, max_xz.y - margin)
+	_arena_half_extents = (_world_max_xz - _world_min_xz) * 0.5

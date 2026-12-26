@@ -1,15 +1,16 @@
 class_name SnowBlanketRenderer
 extends Node3D
 ## Open-world chunked deformable snow blanket renderer:
-## - Splits any map size into 64x64-cell (8m x 8m) chunks with 1-texel border padding (66x66 = 17.4 KB/chunk)
+## - Splits any map size (up to full 224x224 m) into 64x64-cell chunks with 1-texel border padding
+## - Lazy on-demand GPU chunk materialization (instant startup + throttled streaming around player)
 ## - O(1) localized GPU texture uploads (only modified chunks update)
-## - Automatic zero-cost hiding of completely cleared chunks
-## - Decoupled high-res per-pixel heightmap (0.125m/texel) + lean vertex mesh LOD (24x24 near, 10x10 far)
+## - Automatic zero-cost hiding of completely cleared or out-of-range chunks
 
 const SHADER_PATH: String = "res://src/snow/snow_blanket.gdshader"
 const CHUNK_CELLS: int = SnowGridData.CHUNK_SIZE_CELLS
 const MESH_SUBDIV_HI: int = 48
 const MESH_SUBDIV_LOD: int = 20
+const MAX_CHUNKS_BUILT_PER_TICK: int = 3
 
 
 class SnowChunk extends RefCounted:
@@ -20,8 +21,12 @@ class SnowChunk extends RefCounted:
 	var cells_h: int = 0
 	var tex_w: int = 0
 	var tex_h: int = 0
+	var world_w: float = 0.0
+	var world_h: float = 0.0
 	var world_center: Vector3 = Vector3.ZERO
 	var is_full_chunk: bool = true
+	var materialized: bool = false
+	var needs_upload: bool = true
 	var has_snow: bool = true
 	var in_range: bool = true
 	var using_lod: bool = false
@@ -39,21 +44,30 @@ var _chunk_list: Array[SnowChunk] = []
 var _shared_mesh_hi: PlaneMesh = null
 var _shared_mesh_lod: PlaneMesh = null
 var _highlight_active: bool = false
+var _use_terrain_height: bool = false
 var _sync_count: int = 0
 var _last_updated_chunks: int = 0
 
 
-func build(grid_data: SnowGridData) -> void:
+func build(
+	grid_data: SnowGridData,
+	lazy_streaming: bool = false,
+	initial_focus: Vector3 = Vector3.ZERO,
+	active_radius: float = 52.0,
+	lod_radius: float = 26.0,
+	use_terrain_height: bool = false
+) -> void:
 	_clear_chunks()
 	_grid = grid_data
 	if _grid == null:
 		return
 
+	_use_terrain_height = use_terrain_height
 	_shader = load(SHADER_PATH) as Shader
 	var cell_sz: float = _grid.config.cell_size
 	var full_world_sz: float = float(CHUNK_CELLS) * cell_sz
 
-	# Shared lean vertex meshes (per-pixel normals & bevels come from full 66x66 texture)
+	# Shared vertex meshes (per-pixel normals & bevels come from full 66x66 texture)
 	_shared_mesh_hi = PlaneMesh.new()
 	_shared_mesh_hi.size = Vector2(full_world_sz, full_world_sz)
 	_shared_mesh_hi.subdivide_width = MESH_SUBDIV_HI
@@ -65,8 +79,11 @@ func build(grid_data: SnowGridData) -> void:
 	_shared_mesh_lod.subdivide_depth = MESH_SUBDIV_LOD
 
 	var chunk_grid: Vector2i = _grid.get_chunk_grid_size()
-	var origin: Vector2 = -_grid.get_world_size() * 0.5
+	var origin: Vector2 = _grid.get_origin_offset()
 	_highlight_active = _grid.is_last_five_active()
+	var active_sq: float = active_radius * active_radius
+	var lod_sq: float = lod_radius * lod_radius
+	var built_now: int = 0
 
 	for cz in range(chunk_grid.y):
 		var start_z: int = cz * CHUNK_CELLS
@@ -74,17 +91,29 @@ func build(grid_data: SnowGridData) -> void:
 		for cx in range(chunk_grid.x):
 			var start_x: int = cx * CHUNK_CELLS
 			var cells_w: int = mini(CHUNK_CELLS, _grid.width - start_x)
-			var chunk := _create_chunk(Vector2i(cx, cz), start_x, start_z, cells_w, cells_h, cell_sz, origin)
-			_write_chunk_texture(chunk)
-			chunk.texture = ImageTexture.create_from_image(chunk.image)
-			chunk.material.set_shader_parameter("snow_map", chunk.texture)
-			_update_chunk_visibility(chunk)
+			var chunk := _register_chunk(Vector2i(cx, cz), start_x, start_z, cells_w, cells_h, cell_sz, origin)
 			_chunks[chunk.coord] = chunk
 			_chunk_list.append(chunk)
 
+			if not lazy_streaming:
+				_materialize_chunk(chunk)
+				built_now += 1
+			else:
+				var dx: float = chunk.world_center.x - initial_focus.x
+				var dz: float = chunk.world_center.z - initial_focus.z
+				var dsq: float = dx * dx + dz * dz
+				chunk.in_range = dsq <= active_sq
+				if chunk.in_range:
+					_materialize_chunk(chunk)
+					if chunk.is_full_chunk and dsq > lod_sq:
+						chunk.using_lod = true
+						chunk.mesh_instance.mesh = _shared_mesh_lod
+					_update_chunk_visibility(chunk)
+					built_now += 1
+
 	_grid.clear_dirty()
 	_sync_count = 1
-	_last_updated_chunks = _chunk_list.size()
+	_last_updated_chunks = built_now
 
 
 func sync_dirty() -> bool:
@@ -109,8 +138,12 @@ func sync_dirty() -> bool:
 		var chunk: SnowChunk = _chunks.get(coord, null) as SnowChunk
 		if chunk == null:
 			continue
+		if not chunk.materialized:
+			chunk.needs_upload = true
+			continue
 		_write_chunk_texture(chunk)
 		chunk.texture.update(chunk.image)
+		chunk.needs_upload = false
 		_update_chunk_visibility(chunk)
 		updated_count += 1
 
@@ -122,23 +155,38 @@ func sync_dirty() -> bool:
 	return false
 
 
-func update_streaming_focus(focus_pos: Vector3, active_radius: float = 26.0, lod_radius: float = 15.0) -> void:
-	## Open-world distance culling & mesh LOD switching around the active camera/player position.
+func update_streaming_focus(focus_pos: Vector3, active_radius: float = 48.0, lod_radius: float = 24.0) -> void:
+	## Open-world distance culling, throttled lazy chunk materialization, and LOD switching.
 	if _chunk_list.is_empty():
 		return
 	var active_sq: float = active_radius * active_radius
 	var lod_sq: float = lod_radius * lod_radius
+	var built_this_tick: int = 0
+
 	for chunk in _chunk_list:
 		var dx: float = chunk.world_center.x - focus_pos.x
 		var dz: float = chunk.world_center.z - focus_pos.z
 		var dsq: float = dx * dx + dz * dz
 		chunk.in_range = dsq <= active_sq
-		if chunk.is_full_chunk and chunk.mesh_instance != null:
-			var want_lod: bool = dsq > lod_sq
-			if want_lod != chunk.using_lod:
-				chunk.using_lod = want_lod
-				chunk.mesh_instance.mesh = _shared_mesh_lod if want_lod else _shared_mesh_hi
-		_update_chunk_visibility(chunk)
+
+		if chunk.in_range and not chunk.materialized:
+			if built_this_tick < MAX_CHUNKS_BUILT_PER_TICK:
+				_materialize_chunk(chunk)
+				built_this_tick += 1
+			else:
+				continue
+
+		if chunk.materialized:
+			if chunk.in_range and chunk.needs_upload:
+				_write_chunk_texture(chunk)
+				chunk.texture.update(chunk.image)
+				chunk.needs_upload = false
+			if chunk.is_full_chunk and chunk.mesh_instance != null:
+				var want_lod: bool = dsq > lod_sq
+				if want_lod != chunk.using_lod:
+					chunk.using_lod = want_lod
+					chunk.mesh_instance.mesh = _shared_mesh_lod if want_lod else _shared_mesh_hi
+			_update_chunk_visibility(chunk)
 
 
 func get_sync_count() -> int:
@@ -155,6 +203,14 @@ func get_chunk_count() -> int:
 	return _chunk_list.size()
 
 
+func get_materialized_chunk_count() -> int:
+	var cnt: int = 0
+	for chunk in _chunk_list:
+		if chunk.materialized:
+			cnt += 1
+	return cnt
+
+
 func get_visible_chunk_count() -> int:
 	var cnt: int = 0
 	for chunk in _chunk_list:
@@ -167,7 +223,7 @@ func get_last_updated_chunk_count() -> int:
 	return _last_updated_chunks
 
 
-func _create_chunk(
+func _register_chunk(
 	coord: Vector2i,
 	start_x: int,
 	start_z: int,
@@ -182,36 +238,40 @@ func _create_chunk(
 	chunk.start_z = start_z
 	chunk.cells_w = cells_w
 	chunk.cells_h = cells_h
-	# +2 texels (1-texel border padding on each side) for seamless chunk boundaries
 	chunk.tex_w = cells_w + 2
 	chunk.tex_h = cells_h + 2
 	chunk.is_full_chunk = (cells_w == CHUNK_CELLS and cells_h == CHUNK_CELLS)
+	chunk.world_w = float(cells_w) * cell_sz
+	chunk.world_h = float(cells_h) * cell_sz
+	chunk.world_center = Vector3(
+		origin.x + (float(start_x) + float(cells_w) * 0.5) * cell_sz,
+		0.02,
+		origin.y + (float(start_z) + float(cells_h) * 0.5) * cell_sz
+	)
+	return chunk
 
+
+func _materialize_chunk(chunk: SnowChunk) -> void:
+	if chunk.materialized:
+		return
 	chunk.pixel_bytes = PackedByteArray()
 	chunk.pixel_bytes.resize(chunk.tex_w * chunk.tex_h * 4)
 	chunk.image = Image.create(chunk.tex_w, chunk.tex_h, false, Image.FORMAT_RGBA8)
 
-	var world_w: float = float(cells_w) * cell_sz
-	var world_h: float = float(cells_h) * cell_sz
-	chunk.world_center = Vector3(
-		origin.x + (float(start_x) + float(cells_w) * 0.5) * cell_sz,
-		0.015,
-		origin.y + (float(start_z) + float(cells_h) * 0.5) * cell_sz
-	)
-
 	var mat := ShaderMaterial.new()
 	mat.shader = _shader
 	mat.set_shader_parameter("texel_size", Vector2(1.0 / float(chunk.tex_w), 1.0 / float(chunk.tex_h)))
-	mat.set_shader_parameter("chunk_world_size", Vector2(world_w, world_h))
+	mat.set_shader_parameter("chunk_world_size", Vector2(chunk.world_w, chunk.world_h))
 	mat.set_shader_parameter("uv_remap", Vector4(
-		float(cells_w) / float(chunk.tex_w),
-		float(cells_h) / float(chunk.tex_h),
+		float(chunk.cells_w) / float(chunk.tex_w),
+		float(chunk.cells_h) / float(chunk.tex_h),
 		1.0 / float(chunk.tex_w),
 		1.0 / float(chunk.tex_h)
 	))
 	mat.set_shader_parameter("max_snow_height", _grid.config.max_height)
 	mat.set_shader_parameter("berm_height", _grid.config.berm_max_height)
 	mat.set_shader_parameter("highlight_active", 1.0 if _highlight_active else 0.0)
+	mat.set_shader_parameter("use_terrain_height", 1.0 if _use_terrain_height else 0.0)
 	mat.set_shader_parameter("loose_color", _grid.config.loose_color)
 	mat.set_shader_parameter("shadow_color", _grid.config.shadow_color)
 	mat.set_shader_parameter("crust_color", _grid.config.crust_color)
@@ -221,19 +281,27 @@ func _create_chunk(
 	var mesh_res: PlaneMesh = _shared_mesh_hi
 	if not chunk.is_full_chunk:
 		mesh_res = PlaneMesh.new()
-		mesh_res.size = Vector2(world_w, world_h)
-		mesh_res.subdivide_width = clampi(int(round(float(cells_w) * float(MESH_SUBDIV_HI) / float(CHUNK_CELLS))), 6, MESH_SUBDIV_HI)
-		mesh_res.subdivide_depth = clampi(int(round(float(cells_h) * float(MESH_SUBDIV_HI) / float(CHUNK_CELLS))), 6, MESH_SUBDIV_HI)
+		mesh_res.size = Vector2(chunk.world_w, chunk.world_h)
+		mesh_res.subdivide_width = clampi(int(round(float(chunk.cells_w) * float(MESH_SUBDIV_HI) / float(CHUNK_CELLS))), 6, MESH_SUBDIV_HI)
+		mesh_res.subdivide_depth = clampi(int(round(float(chunk.cells_h) * float(MESH_SUBDIV_HI) / float(CHUNK_CELLS))), 6, MESH_SUBDIV_HI)
 
 	var mi := MeshInstance3D.new()
-	mi.name = "SnowChunk_%d_%d" % [coord.x, coord.y]
+	mi.name = "SnowChunk_%d_%d" % [chunk.coord.x, chunk.coord.y]
 	mi.mesh = mesh_res
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if _use_terrain_height:
+		mi.extra_cull_margin = 10.0
 	mi.position = chunk.world_center
 	add_child(mi)
 	chunk.mesh_instance = mi
-	return chunk
+
+	_write_chunk_texture(chunk)
+	chunk.texture = ImageTexture.create_from_image(chunk.image)
+	chunk.material.set_shader_parameter("snow_map", chunk.texture)
+	chunk.materialized = true
+	chunk.needs_upload = false
+	_update_chunk_visibility(chunk)
 
 
 func _write_chunk_texture(chunk: SnowChunk) -> void:
