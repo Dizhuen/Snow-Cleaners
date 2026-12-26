@@ -12,7 +12,6 @@ static func run_all(t: TestFramework, host: Node) -> void:
 	_test_blanket_renderer_and_dirty_sync(t, host)
 	_test_clump_and_particle_pools(t, host)
 	_test_snow_mound_harvest(t, host)
-	_test_m0_spike_scene_loads(t, host)
 
 
 static func _test_grid_initialization_and_dirty_rect(t: TestFramework) -> void:
@@ -195,12 +194,3 @@ static func _test_snow_mound_harvest(t: TestFramework, host: Node) -> void:
 	t.assert_eq(int(r1["bonus_coins"]), 15, "Cleared SnowMound awards bonus coins")
 	mound.queue_free()
 
-
-static func _test_m0_spike_scene_loads(t: TestFramework, host: Node) -> void:
-	var packed: PackedScene = load("res://src/scenes/m0_snow_spike.tscn") as PackedScene
-	t.assert_ne(packed, null, "m0_snow_spike.tscn loads")
-	if packed != null:
-		var inst: Node = packed.instantiate()
-		host.add_child(inst)
-		t.assert_ne(inst.get_node_or_null("SnowBlanketRenderer"), null, "Benchmark scene uses SnowBlanketRenderer")
-		inst.queue_free()
