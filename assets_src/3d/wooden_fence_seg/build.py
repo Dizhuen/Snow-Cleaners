@@ -1,4 +1,4 @@
-"""Modular 2.0m honey-brown wooden picket fence segment with snow cap (Blender 5.3.1)."""
+"""Modular 2.0m honey-brown wooden picket fence with rounded pillowy snow ridge (Blender 5.3.1)."""
 from __future__ import annotations
 
 import math
@@ -23,48 +23,57 @@ from craft_helpers import (  # type: ignore
 )
 
 
-def make_fence_snow_cap(
+def make_rounded_fence_snow_ridge(
     name: str,
     width_x: float,
     y_center: float,
     y_half: float,
     heights: list[float],
-    thickness: float,
+    height: float,
     col: bpy.types.Collection,
     mat: bpy.types.Material,
 ) -> bpy.types.Object:
-    """Continuous pillowy matte-clay snow drift resting across plank tops."""
+    """Thick rounded capsule/pillowy snow ridge following plank tops with subtle width undulation."""
     bm = bmesh.new()
-    nx = len(heights)
-    ny = 3
-    top_grid = []
-    bot_grid = []
+    nx = len(heights) * 2 - 1
+    pts_in_ring = 8
+    rings: list[list[bmesh.types.BMVert]] = []
+
     for ix in range(nx):
         u = ix / (nx - 1)
         x = (u - 0.5) * width_x
-        z_top = heights[ix]
-        top_row = []
-        bot_row = []
-        for iy in range(ny):
-            v = iy / (ny - 1)
-            y = y_center + (v - 0.5) * 2.0 * y_half
-            dome_y = math.sin(v * math.pi) ** 0.5
-            h = thickness * (0.45 + 0.55 * dome_y)
-            top_row.append(bm.verts.new(Vector((x, y, z_top + h))))
-            bot_row.append(bm.verts.new(Vector((x, y, z_top - 0.03))))
-        top_grid.append(top_row)
-        bot_grid.append(bot_row)
+        # Interpolate plank height smoothly across X
+        f_idx = u * (len(heights) - 1)
+        i0 = min(len(heights) - 1, int(f_idx))
+        i1 = min(len(heights) - 1, i0 + 1)
+        frac = f_idx - i0
+        z_top = heights[i0] * (1.0 - frac) + heights[i1] * frac
+
+        edge_x = 0.86 if (ix == 0 or ix == nx - 1) else 1.0
+        w_und = 1.0 + 0.14 * math.sin(u * math.pi * 5.0 + 0.4)
+        eff_y = y_half * w_und * edge_x
+        eff_h = height * (0.90 + 0.12 * math.cos(u * math.pi * 4.0)) * edge_x
+
+        ring: list[bmesh.types.BMVert] = []
+        for s in range(pts_in_ring):
+            ang = 2.0 * math.pi * s / pts_in_ring
+            ly = y_center + math.cos(ang) * eff_y
+            sz = math.sin(ang)
+            if sz >= 0.0:
+                lz = z_top - 0.015 + (sz ** 0.72) * eff_h
+            else:
+                lz = z_top - 0.015 + sz * 0.042
+            ring.append(bm.verts.new(Vector((x, ly, lz))))
+        rings.append(ring)
 
     for ix in range(nx - 1):
-        for iy in range(ny - 1):
-            bm.faces.new((top_grid[ix][iy], top_grid[ix + 1][iy], top_grid[ix + 1][iy + 1], top_grid[ix][iy + 1]))
-            bm.faces.new((bot_grid[ix][iy], bot_grid[ix][iy + 1], bot_grid[ix + 1][iy + 1], bot_grid[ix + 1][iy]))
-    for ix in range(nx - 1):
-        bm.faces.new((bot_grid[ix][0], bot_grid[ix + 1][0], top_grid[ix + 1][0], top_grid[ix][0]))
-        bm.faces.new((top_grid[ix][ny - 1], top_grid[ix + 1][ny - 1], bot_grid[ix + 1][ny - 1], bot_grid[ix][ny - 1]))
-    for iy in range(ny - 1):
-        bm.faces.new((bot_grid[0][iy], top_grid[0][iy], top_grid[0][iy + 1], bot_grid[0][iy + 1]))
-        bm.faces.new((top_grid[nx - 1][iy], bot_grid[nx - 1][iy], bot_grid[nx - 1][iy + 1], top_grid[nx - 1][iy + 1]))
+        r0, r1 = rings[ix], rings[ix + 1]
+        for s in range(pts_in_ring):
+            sn = (s + 1) % pts_in_ring
+            bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return finalize_bmesh(name, bm, col, mat, smooth=True)
 
 
@@ -78,7 +87,7 @@ def build() -> None:
 
     parts: list[bpy.types.Object] = []
 
-    # 7 chamfered planks spanning 2.0m wide with slightly varied heights (0.95m - 1.12m)
+    # 7 softly rounded chamfered planks spanning 2.0m wide (0.95m - 1.12m)
     plank_heights = [1.02, 1.10, 0.98, 1.08, 1.12, 0.95, 1.04]
     count = len(plank_heights)
     total_w = 2.0
@@ -87,16 +96,16 @@ def build() -> None:
     for i, ph in enumerate(plank_heights):
         px = -total_w * 0.5 + step * (i + 0.5)
         parts.append(make_beveled_box(
-            f"Plank_{i}", (plank_w, 0.055, ph), (px, -0.025, ph * 0.5),
-            col, mat_wood, bevel=0.012, segments=1,
+            f"Plank_{i}", (plank_w, 0.058, ph), (px, -0.025, ph * 0.5),
+            col, mat_wood, bevel=0.022, segments=2,
         ))
 
     # 2 horizontal rear rails connecting planks cleanly
-    parts.append(make_beveled_box("RailLow", (total_w, 0.045, 0.085), (0.0, 0.025, 0.28), col, mat_wood, bevel=0.0))
-    parts.append(make_beveled_box("RailHigh", (total_w, 0.045, 0.085), (0.0, 0.025, 0.74), col, mat_wood, bevel=0.0))
+    parts.append(make_beveled_box("RailLow", (total_w, 0.045, 0.085), (0.0, 0.025, 0.28), col, mat_wood, bevel=0.008, segments=1))
+    parts.append(make_beveled_box("RailHigh", (total_w, 0.045, 0.085), (0.0, 0.025, 0.74), col, mat_wood, bevel=0.008, segments=1))
 
-    # Continuous pillowy matte #F4F8FF snow cap resting on top
-    parts.append(make_fence_snow_cap("FenceSnowCap", total_w, -0.02, 0.058, plank_heights, 0.095, col, mat_snow))
+    # Thick rounded capsule/pillowy matte #F4F8FF snow ridge closely following plank tops
+    parts.append(make_rounded_fence_snow_ridge("FenceSnowCap", total_w, -0.015, 0.072, plank_heights, 0.105, col, mat_snow))
 
     merged = join_mesh_objects(parts, "wooden_fence_seg")
     ground_bottom_center([merged], center_xy=True)
