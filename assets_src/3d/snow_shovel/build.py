@@ -44,7 +44,7 @@ def _make_rounded_scoop_blade(
     col: bpy.types.Collection,
     mat: bpy.types.Material,
 ) -> bpy.types.Object:
-    """Thick curved matte-clay snow-pusher scoop blade with rounded vinyl-toy corners."""
+    """Thick curved matte-clay snow-pusher scoop blade with smooth rounded corners."""
     bm = bmesh.new()
     nx, nz = 18, 8
     half_x = width_x * 0.5
@@ -55,19 +55,19 @@ def _make_rounded_scoop_blade(
         u = ix / (nx - 1)
         x = -half_x + width_x * u
         edge_t = abs(2.0 * u - 1.0)
-        # Soft corner rounding along top/front edges
-        corner_round = 1.0 - 0.14 * (edge_t ** 4.0)
-        wing_fwd = -0.048 * (edge_t ** 2.2)
-        top_height = 0.255 * corner_round
+        # Soft corner rounding along top/front edges without sharp V-chevron
+        corner_round = 1.0 - 0.14 * (edge_t ** 3.6)
+        wing_fwd = -0.022 * (edge_t ** 2.6)
+        top_height = 0.245 * corner_round
         f_row = []
         b_row = []
         for iz in range(nz):
             v = iz / (nz - 1)
             z = 0.008 + top_height * v
-            # Bottom lip hugs Z=0.008 with thickness so blade touches Z=0 cleanly
-            y_curve = -0.22 + 0.135 * math.sin(v * math.pi * 0.80) + 0.032 * v + wing_fwd
+            # Smooth monotonic scoop arc (relaxes top C-curl and bottom V-chevron)
+            y_curve = -0.215 + 0.095 * (v ** 1.35) + 0.018 * math.sin(v * math.pi * 0.5) + wing_fwd
             # Slight pillowy taper at outer left/right edges
-            local_t = thick * (0.72 if iz in (0, nz - 1) else 1.0)
+            local_t = thick * (0.76 if iz in (0, nz - 1) else 1.0)
             f_row.append(bm.verts.new(Vector((x, y_curve - local_t * 0.5, z))))
             b_row.append(bm.verts.new(Vector((x, y_curve + local_t * 0.5, z))))
         front_grid.append(f_row)
@@ -99,50 +99,39 @@ def build() -> None:
 
     parts: list[bpy.types.Object] = []
 
-    # 1. Exact 0.850 m wide dark steel curved scoop blade with rounded vinyl-toy corners
+    # 1. Exact 0.850 m wide dark steel curved scoop blade with smooth rounded corners
     blade_w = 0.850
     parts.append(_make_rounded_scoop_blade("Shovel_Blade", blade_w, col, mat_blade))
 
-    # Rounded front wear-edge tube hugging bottom of blade (keeps exact 0.850 m width)
+    # Rounded front wear-edge tube matching the relaxed bottom edge (keeps exact 0.850 m width)
     lip_pts = [
-        (-0.415, -0.268, 0.014),
-        (-0.220, -0.232, 0.014),
-        (0.0, -0.220, 0.014),
-        (0.220, -0.232, 0.014),
-        (0.415, -0.268, 0.014),
+        (-0.415, -0.236, 0.014),
+        (-0.220, -0.219, 0.014),
+        (0.0, -0.215, 0.014),
+        (0.220, -0.219, 0.014),
+        (0.415, -0.236, 0.014),
     ]
     parts.append(make_swept_tube("Shovel_WearLip", lip_pts, 0.014, col, mat_blade, segments=10))
 
-    # Soft reinforcement ribs on back of blade
-    for rx in (-0.22, 0.0, 0.22):
-        parts.append(
-            make_beveled_box(
-                f"Shovel_Rib_{rx:.2f}", (0.036, 0.028, 0.165), (rx, -0.095, 0.125), col, mat_blade,
-                bevel=0.010, segments=2, rotation=(math.radians(-26.0), 0.0, 0.0),
-            )
-        )
-
-    # 2. Warm rounded socket collar bridging blade center to wooden shaft
+    # 2. Warm rounded socket collar terminating STRICTLY on the REAR face of the blade
     parts.append(
         make_beveled_cylinder(
-            "Shovel_Socket", 0.032, 0.10, (0.0, -0.055, 0.18), col, mat_blade,
-            radius_top=0.026, segments=12, bevel=0.008, bevel_segments=1,
-            rotation=(math.radians(-38.0), 0.0, 0.0),
+            "Shovel_Socket", 0.029, 0.09, (0.0, -0.082, 0.181), col, mat_blade,
+            radius_top=0.024, segments=12, bevel=0.008, bevel_segments=1,
+            rotation=(math.radians(-44.8), 0.0, 0.0),
         )
     )
 
-    # 3. Warm wooden shaft passing cleanly through lower IK hand grip (+0.035, +0.150, +0.415)
-    #    up to the D-grip base near (0.0, +0.235, +0.515)
-    shaft_pts = catmull_rom_sample([
-        (0.0, -0.04, 0.20),
-        (0.018, 0.065, 0.315),
-        (0.035, 0.150, 0.415),  # Exact lower hand IK target
-        (0.012, 0.215, 0.495),
-        (0.0, 0.242, 0.520),
-    ], samples_per_seg=2)
-    parts.append(make_swept_tube("Shovel_Shaft", shaft_pts, 0.022, col, mat_wood, segments=12))
+    # 3. Straight wooden shaft locked strictly to X = 0.0 passing cleanly through (0, +0.150, +0.415)
+    shaft_pts = [
+        (0.0, -0.088, 0.175),
+        (0.0, 0.031, 0.295),
+        (0.0, 0.150, 0.415),  # Exact lower hand IK target
+        (0.0, 0.205, 0.478),  # D-grip base neck
+    ]
+    parts.append(make_swept_tube("Shovel_Shaft", shaft_pts, 0.020, col, mat_wood, segments=12))
 
-    # 4. Compact wooden D/T-grip passing cleanly through upper IK hand grip (-0.04, +0.266, +0.548)
+    # 4. Open symmetric D-grip centered at X = 0.0 passing cleanly through (-0.04, +0.266, +0.548) & (0, +0.266, +0.548)
     grip_bar_pts = [
         (-0.082, 0.266, 0.548),
         (-0.040, 0.266, 0.548),  # Exact upper hand IK target
@@ -150,19 +139,20 @@ def build() -> None:
         (0.040, 0.266, 0.548),
         (0.082, 0.266, 0.548),
     ]
-    parts.append(make_swept_tube("Shovel_DGripBar", grip_bar_pts, 0.021, col, mat_grip, segments=12))
+    parts.append(make_swept_tube("Shovel_DGripBar", grip_bar_pts, 0.017, col, mat_grip, segments=12))
 
-    # Rounded side cheeks connecting shaft neck to D-grip crossbar
+    # Wide curved side arms leaving a clear, readable open finger hole centered at X = 0.0
     for side in (-1.0, 1.0):
         cheek_pts = catmull_rom_sample([
-            (0.0, 0.238, 0.515),
-            (side * 0.062, 0.252, 0.530),
-            (side * 0.076, 0.266, 0.548),
+            (0.0, 0.205, 0.478),
+            (side * 0.072, 0.220, 0.494),
+            (side * 0.078, 0.245, 0.522),
+            (side * 0.078, 0.266, 0.548),
         ], samples_per_seg=2)
-        parts.append(make_swept_tube(f"Shovel_DGripArm_{side:+.0f}", cheek_pts, 0.017, col, mat_grip, segments=10))
+        parts.append(make_swept_tube(f"Shovel_DGripArm_{side:+.0f}", cheek_pts, 0.013, col, mat_grip, segments=10))
         parts.append(
             make_sphere_sculpt(
-                f"Shovel_DGripCap_{side:+.0f}", 0.021, (side * 0.082, 0.266, 0.548), col, mat_grip,
+                f"Shovel_DGripCap_{side:+.0f}", 0.017, (side * 0.082, 0.266, 0.548), col, mat_grip,
                 segments=10, ring_count=6,
             )
         )

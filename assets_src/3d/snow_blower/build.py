@@ -8,8 +8,8 @@ Exact 5 rigid parts & Blender world pivots:
   Blower_Chassis (0.0,   0.0,   0.0)
     ├── Auger_Rotor  (0.0,  -0.18,  0.245)
     ├── Chute_Nozzle (0.0,  -0.08,  0.48)
-    ├── Wheel_L      (-0.33, 0.16,  0.17)
-    └── Wheel_R      (0.33,  0.16,  0.17)
+    ├── Wheel_L      (-0.33, 0.21,  0.17)
+    └── Wheel_R      (0.33,  0.21,  0.17)
 """
 from __future__ import annotations
 
@@ -33,7 +33,6 @@ from craft_helpers import (  # type: ignore
     make_beveled_cylinder,
     make_pbr_material,
     make_pivoted_part,
-    make_snow_pillow,
     make_sphere_sculpt,
     make_swept_tube,
     srgb,
@@ -127,6 +126,108 @@ def _make_spiral_auger(
     return finalize_bmesh(name, bm, col, mat, smooth=True)
 
 
+def _make_open_chute_hood(
+    name: str,
+    col: bpy.types.Collection,
+    mat_orange: bpy.types.Material,
+    mat_dark: bpy.types.Material,
+) -> list[bpy.types.Object]:
+    """Curved open-front orange discharge chute shell + deflector arc (manifold closed mesh)."""
+    objs: list[bpy.types.Object] = []
+
+    def _solid_arc_tube(
+        part_name: str,
+        spine_pts: list[tuple[float, float, float]],
+        r_in: float,
+        r_out: float,
+        arc_start_deg: float,
+        arc_end_deg: float,
+        na: int,
+        closed_ring: bool,
+        mat: bpy.types.Material,
+    ) -> bpy.types.Object:
+        bm = bmesh.new()
+        pts = [Vector(p) for p in spine_pts]
+        n = len(pts)
+        inner_rings = []
+        outer_rings = []
+        for i, p in enumerate(pts):
+            if i == 0:
+                t = (pts[1] - pts[0]).normalized()
+            elif i == n - 1:
+                t = (pts[-1] - pts[-2]).normalized()
+            else:
+                t = (pts[i + 1] - pts[i - 1]).normalized()
+            # Keep local X axis fixed so chute stays symmetric in left-right
+            x_ax = Vector((1.0, 0.0, 0.0))
+            n_ax = t.cross(x_ax).normalized()
+            in_r = []
+            out_r = []
+            for ia in range(na):
+                if closed_ring:
+                    ang = math.radians(360.0 * ia / na)
+                else:
+                    ang = math.radians(arc_start_deg + (arc_end_deg - arc_start_deg) * ia / (na - 1))
+                d = x_ax * math.cos(ang) + n_ax * math.sin(ang)
+                in_r.append(bm.verts.new(p + d * r_in))
+                out_r.append(bm.verts.new(p + d * r_out))
+            inner_rings.append(in_r)
+            outer_rings.append(out_r)
+
+        seg_a = na if closed_ring else na - 1
+        for i in range(n - 1):
+            for ia in range(seg_a):
+                ian = (ia + 1) % na
+                bm.faces.new((outer_rings[i][ia], outer_rings[i][ian], outer_rings[i + 1][ian], outer_rings[i + 1][ia]))
+                bm.faces.new((inner_rings[i][ia], inner_rings[i + 1][ia], inner_rings[i + 1][ian], inner_rings[i][ian]))
+
+        # Cap start & end annular rims so mesh is completely manifold closed
+        for ia in range(seg_a):
+            ian = (ia + 1) % na
+            bm.faces.new((inner_rings[0][ia], inner_rings[0][ian], outer_rings[0][ian], outer_rings[0][ia]))
+            bm.faces.new((outer_rings[-1][ia], outer_rings[-1][ian], inner_rings[-1][ian], inner_rings[-1][ia]))
+
+        # Cap side edges if this is an open arc hood
+        if not closed_ring:
+            for i in range(n - 1):
+                bm.faces.new((inner_rings[i][0], outer_rings[i][0], outer_rings[i + 1][0], inner_rings[i + 1][0]))
+                bm.faces.new((outer_rings[i][na - 1], inner_rings[i][na - 1], inner_rings[i + 1][na - 1], outer_rings[i + 1][na - 1]))
+
+        return finalize_bmesh(part_name, bm, col, mat, smooth=True)
+
+    # Hollow curved orange chute stack (manifold ring wall, open at top discharge mouth)
+    stack_pts = catmull_rom_sample([
+        (0.0, -0.08, 0.48),
+        (0.0, -0.088, 0.62),
+        (0.0, -0.118, 0.74),
+        (0.0, -0.185, 0.815),
+    ], samples_per_seg=2)
+    objs.append(
+        _solid_arc_tube(f"{name}_Stack", stack_pts, 0.064, 0.088, 0.0, 360.0, 14, True, mat_orange)
+    )
+
+    # Recessed dark interior throat inside the chute opening so the mouth reads hollow
+    objs.append(
+        make_beveled_cylinder(
+            f"{name}_Throat", 0.062, 0.09, (0.0, -0.115, 0.68), col, mat_dark,
+            segments=12, bevel=0.008, bevel_segments=1,
+            rotation=(math.radians(24.0), 0.0, 0.0),
+        )
+    )
+
+    # Curved open deflector visor arching over the discharge mouth (facing -Y)
+    visor_pts = catmull_rom_sample([
+        (0.0, -0.145, 0.805),
+        (0.0, -0.220, 0.858),
+        (0.0, -0.295, 0.835),
+    ], samples_per_seg=2)
+    objs.append(
+        _solid_arc_tube(f"{name}_Deflector", visor_pts, 0.068, 0.094, -15.0, 195.0, 11, False, mat_orange)
+    )
+
+    return objs
+
+
 def _build_balloon_wheel(
     tag: str,
     cx: float,
@@ -190,21 +291,26 @@ def build() -> None:
     chassis_pv = (0.0, 0.0, 0.0)
     auger_pv = (0.0, -0.18, 0.245)
     chute_pv = (0.0, -0.08, 0.48)
-    wheel_l_pv = (-0.33, 0.16, 0.17)
-    wheel_r_pv = (0.33, 0.16, 0.17)
+    wheel_l_pv = (-0.33, 0.21, 0.17)
+    wheel_r_pv = (0.33, 0.21, 0.17)
 
-    # 1. Blower_Chassis: pillowed orange auger hood (1.25m wide), rounded engine, handlebars, grips, snow caps
+    # 1. Blower_Chassis: pillowed orange auger hood (1.25m wide), closed side plates/scraper bar, engine, handlebars, grips
     hood_w = 1.25
     chassis_parts = [
         _make_pillowed_auger_hood("Auger_Hood", hood_w, col, mat_orange),
-        # Soft rounded side cheek plates enclosing the auger ends
+        # Soft rounded side cheek plates seated cleanly down to the skids/scraper bar
         make_beveled_box(
-            "Hood_Side_L", (0.048, 0.36, 0.38), (-hood_w * 0.5 + 0.024, -0.145, 0.235), col, mat_orange,
-            bevel=0.022, segments=2,
+            "Hood_Side_L", (0.048, 0.36, 0.422), (-hood_w * 0.5 + 0.024, -0.145, 0.233), col, mat_orange,
+            bevel=0.020, segments=2,
         ),
         make_beveled_box(
-            "Hood_Side_R", (0.048, 0.36, 0.38), (hood_w * 0.5 - 0.024, -0.145, 0.235), col, mat_orange,
-            bevel=0.022, segments=2,
+            "Hood_Side_R", (0.048, 0.36, 0.422), (hood_w * 0.5 - 0.024, -0.145, 0.233), col, mat_orange,
+            bevel=0.020, segments=2,
+        ),
+        # Full-width scraper bar closing the bottom-front gap cleanly between skids and housing base
+        make_beveled_box(
+            "Scraper_Bar", (hood_w - 0.04, 0.10, 0.044), (0.0, -0.10, 0.026), col, mat_metal,
+            bevel=0.010, segments=2,
         ),
         # Rounded skid shoes on lower hood corners
         make_beveled_box(
@@ -230,24 +336,11 @@ def build() -> None:
             "Engine_Cap", 0.048, 0.045, (-0.11, 0.17, 0.53), col, mat_orange,
             segments=12, bevel=0.012, bevel_segments=2,
         ),
-        # Rear wheel axle connecting Wheel_L and Wheel_R
+        # Rear wheel axle shifted +0.05m back (y=0.21) for clean tire-to-housing clearance
         make_beveled_cylinder(
-            "Rear_Axle", 0.028, 0.68, (0.0, 0.16, 0.17), col, mat_metal,
+            "Rear_Axle", 0.028, 0.68, (0.0, 0.21, 0.17), col, mat_metal,
             segments=12, bevel=0.006, bevel_segments=1,
             rotation=(0.0, math.pi * 0.5, 0.0),
-        ),
-        # Plush snow caps resting on hood & engine
-        make_snow_pillow(
-            "Hood_Snow_L", (0.36, 0.20, 0.075), (-0.34, -0.16, 0.49), col, mat_snow,
-            overhang=0.020, droop=0.016, segments=14, ring_count=7,
-        ),
-        make_snow_pillow(
-            "Hood_Snow_R", (0.32, 0.18, 0.068), (0.36, -0.15, 0.488), col, mat_snow,
-            overhang=0.018, droop=0.014, segments=14, ring_count=7,
-        ),
-        make_snow_pillow(
-            "Engine_Snow", (0.26, 0.16, 0.056), (0.06, 0.20, 0.525), col, mat_snow,
-            overhang=0.016, droop=0.014, segments=12, ring_count=6,
         ),
         # Twin thin dark push handlebars rising toward exact grip targets (±0.24, +0.395, +0.905)
         make_swept_tube(
@@ -286,62 +379,62 @@ def build() -> None:
             "Control_Console", (0.38, 0.10, 0.12), (0.0, 0.365, 0.875), col, mat_orange,
             bevel=0.032, segments=3, rotation=(math.radians(-22.0), 0.0, 0.0),
         ),
-        # Cute chunky toggle knob on console
+        # Clean symmetrical control levers & knob tips on the orange console
+        make_beveled_cylinder(
+            "Console_Lever_L", 0.010, 0.085, (-0.105, 0.372, 0.945), col, mat_metal,
+            segments=8, bevel=0.003, bevel_segments=1,
+            rotation=(math.radians(-18.0), 0.0, 0.0),
+        ),
         make_sphere_sculpt(
-            "Console_Knob", 0.022, (0.08, 0.38, 0.945), col, mat_dark,
+            "Console_Knob_L", 0.019, (-0.105, 0.386, 0.985), col, mat_dark,
+            segments=10, ring_count=6,
+        ),
+        make_beveled_cylinder(
+            "Console_Lever_R", 0.010, 0.085, (0.105, 0.372, 0.945), col, mat_metal,
+            segments=8, bevel=0.003, bevel_segments=1,
+            rotation=(math.radians(-18.0), 0.0, 0.0),
+        ),
+        make_sphere_sculpt(
+            "Console_Knob_R", 0.019, (0.105, 0.386, 0.985), col, mat_dark,
             segments=10, ring_count=6,
         ),
     ]
 
-    # 2. Auger_Rotor: central shaft + left/right spiral blades + center orange paddle
+    # 2. Auger_Rotor: central shaft + recessed left/right spiral blades + center orange paddle
     auger_parts = [
         make_beveled_cylinder(
-            "Auger_Shaft", 0.032, 1.16, (0.0, -0.18, 0.245), col, mat_dark,
+            "Auger_Shaft", 0.030, 1.14, (0.0, -0.18, 0.245), col, mat_dark,
             segments=12, bevel=0.008, bevel_segments=1,
             rotation=(0.0, math.pi * 0.5, 0.0),
         ),
         _make_spiral_auger(
-            "Auger_Spiral_L", -0.56, -0.05, -0.18, 0.245, 0.032, 0.175, 1.65, col, mat_metal
+            "Auger_Spiral_L", -0.545, -0.075, -0.18, 0.245, 0.030, 0.150, 1.65, col, mat_metal
         ),
         _make_spiral_auger(
-            "Auger_Spiral_R", 0.56, 0.05, -0.18, 0.245, 0.032, 0.175, 1.65, col, mat_metal
+            "Auger_Spiral_R", 0.545, 0.075, -0.18, 0.245, 0.030, 0.150, 1.65, col, mat_metal
         ),
         make_beveled_box(
-            "Auger_Paddle_A", (0.09, 0.028, 0.29), (0.0, -0.18, 0.245), col, mat_orange,
+            "Auger_Paddle_A", (0.088, 0.026, 0.25), (0.0, -0.18, 0.245), col, mat_orange,
             bevel=0.010, segments=2,
         ),
         make_beveled_box(
-            "Auger_Paddle_B", (0.09, 0.29, 0.028), (0.0, -0.18, 0.245), col, mat_orange,
+            "Auger_Paddle_B", (0.088, 0.25, 0.026), (0.0, -0.18, 0.245), col, mat_orange,
             bevel=0.010, segments=2,
         ),
     ]
 
-    # 3. Chute_Nozzle: curved bright orange discharge chute + rounded deflector hood
-    chute_pts = catmull_rom_sample([
-        (0.0, -0.08, 0.48),
-        (0.0, -0.09, 0.64),
-        (0.0, -0.13, 0.78),
-        (0.0, -0.22, 0.85),
-    ], samples_per_seg=2)
+    # 3. Chute_Nozzle: collar + hollowed curved orange discharge chute + open deflector arc
     chute_parts = [
         make_beveled_cylinder(
             "Chute_Collar", 0.105, 0.06, (0.0, -0.08, 0.49), col, mat_dark,
             segments=16, bevel=0.014, bevel_segments=2,
         ),
-        make_swept_tube(
-            "Chute_Tube", chute_pts, [0.082, 0.080, 0.076, 0.070], col, mat_orange,
-            segments=14, smooth=True,
-        ),
-        make_sphere_sculpt(
-            "Chute_Deflector", 0.088, (0.0, -0.23, 0.865), col, mat_orange,
-            scale=(1.05, 1.25, 0.68), segments=14, ring_count=8,
-            rotation=(math.radians(28.0), 0.0, 0.0),
-        ),
     ]
+    chute_parts.extend(_make_open_chute_hood("Chute", col, mat_orange, mat_dark))
 
-    # 4 & 5. Balloon treaded wheels with silver rims
-    wheel_l_parts = _build_balloon_wheel("Wheel_L", -0.33, 0.16, 0.17, col, mat_rubber, mat_metal)
-    wheel_r_parts = _build_balloon_wheel("Wheel_R", 0.33, 0.16, 0.17, col, mat_rubber, mat_metal)
+    # 4 & 5. Balloon treaded wheels with silver rims (shifted back +0.05m to y=0.21)
+    wheel_l_parts = _build_balloon_wheel("Wheel_L", -0.33, 0.21, 0.17, col, mat_rubber, mat_metal)
+    wheel_r_parts = _build_balloon_wheel("Wheel_R", 0.33, 0.21, 0.17, col, mat_rubber, mat_metal)
 
     # Build exact 5 rigid pivoted parts
     chassis_obj = make_pivoted_part(chassis_parts, "Blower_Chassis", chassis_pv)
