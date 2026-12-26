@@ -327,11 +327,12 @@ func _update_procedural_animation(delta: float) -> void:
 
 	var state_name: StringName = get_state_name()
 	var is_moving: bool = _last_step_dist > 0.001
-	var brush_speed: float = 14.0 if (_is_vacuuming or state_name == STATE_CLEAR or state_name == STATE_SEEK) else 2.2
+	var is_active: bool = _is_vacuuming or state_name == STATE_CLEAR or state_name == STATE_SEEK or is_moving
+	var plow_rock: float = sin(_anim_time * 16.0) * 0.045 if is_active else 0.0
 	if _brush_l != null:
-		_brush_l.rotation.y += brush_speed * delta
+		_brush_l.rotation.x = plow_rock
 	if _brush_r != null:
-		_brush_r.rotation.y -= brush_speed * delta
+		_brush_r.rotation.x = -plow_rock
 
 	var wheel_roll: float = _last_step_dist / 0.105
 	if _wheel_l != null:

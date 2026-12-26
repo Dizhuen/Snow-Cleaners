@@ -198,10 +198,10 @@ func update_visuals(delta: float, player_pos: Vector3, player_coins: int, unload
 		if is_unlocked:
 			var flicker: float = sin(_anim_time * 9.5) * 0.35 + cos(_anim_time * 15.3) * 0.18
 			if is_player_unloading:
-				_embers_mat.emission = Color(1.0, 0.42, 0.06, 1.0)
+				_embers_mat.emission = Color(1.0, 0.62, 0.17, 1.0)
 				_embers_mat.emission_energy_multiplier = 3.2 + flicker * 0.8
 			else:
-				_embers_mat.emission = Color(1.0, 0.28, 0.03, 1.0)
+				_embers_mat.emission = Color(1.0, 0.62, 0.17, 1.0)
 				_embers_mat.emission_energy_multiplier = 1.65 + flicker * 0.4
 		elif is_player_in_interact_range and player_coins >= unlock_cost:
 			_embers_mat.emission = Color(0.95, 0.55, 0.12, 1.0)
@@ -298,10 +298,10 @@ func _build_visuals() -> void:
 				_chimney_cap_rest_pos = _chimney_cap.position
 
 	_embers_mat = StandardMaterial3D.new()
-	_embers_mat.albedo_color = Color(1.0, 0.28, 0.04, 1.0)
+	_embers_mat.albedo_color = Color(1.0, 0.62, 0.17, 1.0)
 	_embers_mat.roughness = 0.42
 	_embers_mat.emission_enabled = true
-	_embers_mat.emission = Color(1.0, 0.30, 0.04, 1.0)
+	_embers_mat.emission = Color(1.0, 0.62, 0.17, 1.0)
 	_embers_mat.emission_energy_multiplier = 1.6
 	if _embers_mesh != null:
 		_embers_mesh.material_override = _embers_mat
