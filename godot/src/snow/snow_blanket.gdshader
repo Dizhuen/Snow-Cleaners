@@ -9,9 +9,9 @@ uniform float max_snow_height = 0.44;
 uniform float berm_height = 0.30;
 uniform float highlight_active = 0.0;
 
-uniform vec4 loose_color : source_color = vec4(0.89, 0.93, 0.98, 1.0);
-uniform vec4 shadow_color : source_color = vec4(0.56, 0.71, 0.88, 1.0);
-uniform vec4 crust_color : source_color = vec4(0.46, 0.74, 0.94, 1.0);
+uniform vec4 loose_color : source_color = vec4(0.957, 0.973, 1.0, 1.0);
+uniform vec4 shadow_color : source_color = vec4(0.58, 0.72, 0.89, 1.0);
+uniform vec4 crust_color : source_color = vec4(0.486, 0.792, 0.878, 1.0);
 uniform vec4 highlight_color : source_color = vec4(1.0, 0.84, 0.28, 1.0);
 
 varying vec2 v_tex_uv;
@@ -93,9 +93,13 @@ void fragment() {
 	base_snow = mix(base_snow, vec3(0.96, 0.98, 1.0), clamp(s_smooth.b * 0.38, 0.0, 0.38));
 	base_snow = base_snow * mix(0.84, 1.0, rim_contact) + sss_tint;
 
-	// Crisp icy crust differentiation
-	vec3 icy_col = mix(crust_color.rgb * 0.88, vec3(0.76, 0.92, 1.0), clamp(world_n.y * 0.85, 0.0, 1.0));
-	vec3 col = mix(base_snow, icy_col, crust_mask);
+	// Crisp icy crust differentiation: keep flat ice rich cyan (no flat washout), add frosted-white bevel ring & Fresnel sheen
+	float ice_slope = clamp(1.0 - world_n.y, 0.0, 1.0);
+	float crust_bevel = smoothstep(0.06, 0.20, s_smooth.g) * (1.0 - crust_mask);
+	float ice_fresnel = pow(clamp(1.0 - dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	vec3 icy_col = mix(crust_color.rgb, vec3(0.76, 0.93, 1.0), clamp(ice_slope * 1.65 + ice_fresnel * 0.55, 0.0, 0.82));
+	vec3 col = mix(base_snow, vec3(0.98, 0.99, 1.0), crust_bevel * 0.72);
+	col = mix(col, icy_col, crust_mask);
 
 	// World-locked sunlit snow-crystal sparkle (branchless triangle wave, zero per-pixel sin())
 	vec2 glint_cell = floor(v_world_pos.xz * 15.0);
@@ -112,8 +116,8 @@ void fragment() {
 	}
 
 	ALBEDO = col;
-	ROUGHNESS = clamp(mix(0.86, 0.28, crust_mask) - sparkle * 0.22, 0.14, 0.96);
+	ROUGHNESS = clamp(mix(0.89, 0.16, crust_mask) - sparkle * 0.18, 0.12, 0.96);
 	METALLIC = 0.0;
-	SPECULAR = mix(0.26, 0.68, crust_mask);
+	SPECULAR = mix(0.20, 0.78, crust_mask);
 	EMISSION = emission_col;
 }

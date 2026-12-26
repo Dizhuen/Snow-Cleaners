@@ -1,0 +1,118 @@
+name: Rebuild 3D Assets (Blender 5.3.1 -> Godot 4.8)
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Target git branch to checkout and commit rebuilt GLBs to"
+        required: false
+        default: "main"
+        type: string
+      slugs:
+        description: "Comma-separated asset slugs to rebuild, or 'all'"
+        required: false
+        default: "all"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  rebuild-assets:
+    name: Build, Inspect & Import Blender 5.3.1 Assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || 'main' }}
+          fetch-depth: 0
+
+      - name: Cache Blender 5.3.1 binary inside .blender-studio
+        uses: actions/cache@v4
+        with:
+          path: .blender-studio/.blender/5.3.1
+          key: blender-studio-5.3.1-linux-x64-v1
+
+      - name: Bootstrap Dizhuen/blender-dev-studio bridge
+        run: |
+          chmod +x tools/setup_blender_studio.sh
+          ./tools/setup_blender_studio.sh
+
+      - name: Build, inspect, and import selected 3D assets
+        env:
+          INPUT_SLUGS: ${{ inputs.slugs || 'all' }}
+        run: |
+          set -euo pipefail
+          mkdir -p render_artifacts
+
+          if [ "${INPUT_SLUGS}" = "all" ] || [ -z "${INPUT_SLUGS}" ]; then
+            SLUGS=()
+            for dir in assets_src/3d/*/; do
+              if [ -f "${dir}build.py" ]; then
+                SLUGS+=("$(basename "${dir}")")
+              fi
+            done
+          else
+            IFS=',' read -ra RAW_SLUGS <<< "${INPUT_SLUGS}"
+            SLUGS=()
+            for s in "${RAW_SLUGS[@]}"; do
+              trimmed="$(echo "${s}" | xargs)"
+              if [ -n "${trimmed}" ]; then
+                SLUGS+=("${trimmed}")
+              fi
+            done
+          fi
+
+          if [ "${#SLUGS[@]}" -eq 0 ]; then
+            echo "::error::No asset slugs found to rebuild."
+            exit 1
+          fi
+
+          echo "Rebuilding ${#SLUGS[@]} asset(s): ${SLUGS[*]}"
+          for slug in "${SLUGS[@]}"; do
+            echo "::group::Asset: ${slug}"
+            if [ ! -f "assets_src/3d/${slug}/build.py" ]; then
+              echo "::error::Missing assets_src/3d/${slug}/build.py"
+              exit 1
+            fi
+            timeout 180 python3 tools/asset_pipeline.py build --slug "${slug}"
+            timeout 240 python3 tools/asset_pipeline.py inspect --slug "${slug}" --require-pass
+            timeout 120 python3 tools/asset_pipeline.py import-godot --slug "${slug}"
+
+            mkdir -p "render_artifacts/${slug}"
+            if [ -f "assets_src/3d/${slug}/out/contact_sheet.png" ]; then
+              cp "assets_src/3d/${slug}/out/contact_sheet.png" "render_artifacts/${slug}/"
+            fi
+            if [ -f "assets_src/3d/${slug}/out/mesh_audit.json" ]; then
+              cp "assets_src/3d/${slug}/out/mesh_audit.json" "render_artifacts/${slug}/"
+            fi
+            echo "::endgroup::"
+          done
+
+      - name: Upload diorama render artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diorama-renders
+          path: render_artifacts/
+          retention-days: 7
+
+      - name: Commit rebuilt GLB models back to branch
+        id: commit
+        env:
+          TARGET_BRANCH: ${{ inputs.branch || 'main' }}
+        run: |
+          set -euo pipefail
+          git add godot/assets/models/
+          if git diff --cached --quiet; then
+            echo "No changes in godot/assets/models/ to commit."
+            echo "committed=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(assets): rebuild 3D diorama GLB models via Blender 5.3.1 CI"
+          git push origin "HEAD:${TARGET_BRANCH}"
+          echo "committed=true" >> "${GITHUB_OUTPUT}"

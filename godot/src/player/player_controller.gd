@@ -329,65 +329,78 @@ func _build_procedural_ik_limbs() -> void:
 	add_child(_ik_rig_root)
 
 	var leg_mat := StandardMaterial3D.new()
-	leg_mat.albedo_color = Color(0.14, 0.21, 0.34, 1.0)
-	leg_mat.roughness = 0.85
+	leg_mat.albedo_color = Color(0.212, 0.231, 0.259, 1.0)
+	leg_mat.roughness = 0.82
 
 	var boot_mat := StandardMaterial3D.new()
-	boot_mat.albedo_color = Color(0.24, 0.16, 0.11, 1.0)
+	boot_mat.albedo_color = Color(0.486, 0.329, 0.220, 1.0)
 	boot_mat.roughness = 0.78
 
+	var fur_cuff_mat := StandardMaterial3D.new()
+	fur_cuff_mat.albedo_color = Color(0.847, 0.765, 0.647, 1.0)
+	fur_cuff_mat.roughness = 0.86
+
 	var sleeve_mat := StandardMaterial3D.new()
-	sleeve_mat.albedo_color = Color(0.92, 0.42, 0.12, 1.0)
-	sleeve_mat.roughness = 0.72
+	sleeve_mat.albedo_color = Color(0.961, 0.714, 0.137, 1.0)
+	sleeve_mat.roughness = 0.76
 
 	var mitten_mat := StandardMaterial3D.new()
-	mitten_mat.albedo_color = Color(0.16, 0.19, 0.24, 1.0)
-	mitten_mat.roughness = 0.80
+	mitten_mat.albedo_color = Color(0.839, 0.271, 0.227, 1.0)
+	mitten_mat.roughness = 0.84
 
 	# Thin flexible "string-leg" unit cylinders (height = 1.0 along Y, scaled dynamically)
 	var thigh_mesh := CylinderMesh.new()
 	thigh_mesh.top_radius = 0.030
 	thigh_mesh.bottom_radius = 0.024
 	thigh_mesh.height = 1.0
-	thigh_mesh.radial_segments = 6
+	thigh_mesh.radial_segments = 8
 	thigh_mesh.rings = 1
 
 	var shin_mesh := CylinderMesh.new()
 	shin_mesh.top_radius = 0.024
 	shin_mesh.bottom_radius = 0.020
 	shin_mesh.height = 1.0
-	shin_mesh.radial_segments = 6
+	shin_mesh.radial_segments = 8
 	shin_mesh.rings = 1
 
-	var boot_mesh := BoxMesh.new()
-	boot_mesh.size = Vector3(0.115, 0.068, 0.195)
+	var boot_capsule_mesh := CapsuleMesh.new()
+	boot_capsule_mesh.radius = 0.048
+	boot_capsule_mesh.height = 0.19
+	boot_capsule_mesh.radial_segments = 8
+	boot_capsule_mesh.rings = 4
+
+	var boot_cuff_mesh := TorusMesh.new()
+	boot_cuff_mesh.inner_radius = 0.022
+	boot_cuff_mesh.outer_radius = 0.056
+	boot_cuff_mesh.rings = 10
+	boot_cuff_mesh.ring_segments = 8
 
 	var upper_arm_mesh := CylinderMesh.new()
 	upper_arm_mesh.top_radius = 0.044
 	upper_arm_mesh.bottom_radius = 0.036
 	upper_arm_mesh.height = 1.0
-	upper_arm_mesh.radial_segments = 6
+	upper_arm_mesh.radial_segments = 8
 	upper_arm_mesh.rings = 1
 
 	var fore_arm_mesh := CylinderMesh.new()
 	fore_arm_mesh.top_radius = 0.036
 	fore_arm_mesh.bottom_radius = 0.030
 	fore_arm_mesh.height = 1.0
-	fore_arm_mesh.radial_segments = 6
+	fore_arm_mesh.radial_segments = 8
 	fore_arm_mesh.rings = 1
 
 	var mitten_mesh := SphereMesh.new()
 	mitten_mesh.radius = 0.052
 	mitten_mesh.height = 0.104
-	mitten_mesh.radial_segments = 6
+	mitten_mesh.radial_segments = 8
 	mitten_mesh.rings = 4
 
 	_thigh_l = _create_ik_mesh("IK_Thigh_L", thigh_mesh, leg_mat)
 	_shin_l = _create_ik_mesh("IK_Shin_L", shin_mesh, leg_mat)
-	_boot_l = _create_ik_mesh("IK_Boot_L", boot_mesh, boot_mat)
+	_boot_l = _create_ik_boot("IK_Boot_L", boot_capsule_mesh, boot_mat, boot_cuff_mesh, fur_cuff_mat)
 	_thigh_r = _create_ik_mesh("IK_Thigh_R", thigh_mesh, leg_mat)
 	_shin_r = _create_ik_mesh("IK_Shin_R", shin_mesh, leg_mat)
-	_boot_r = _create_ik_mesh("IK_Boot_R", boot_mesh, boot_mat)
+	_boot_r = _create_ik_boot("IK_Boot_R", boot_capsule_mesh, boot_mat, boot_cuff_mesh, fur_cuff_mat)
 
 	_upper_arm_l = _create_ik_mesh("IK_UpperArm_L", upper_arm_mesh, sleeve_mat)
 	_fore_arm_l = _create_ik_mesh("IK_ForeArm_L", fore_arm_mesh, sleeve_mat)
@@ -406,6 +419,38 @@ func _create_ik_mesh(node_name: String, mesh_res: Mesh, mat: Material) -> MeshIn
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_ik_rig_root.add_child(m)
 	return m
+
+
+func _create_ik_boot(
+	node_name: String,
+	boot_mesh: Mesh,
+	boot_mat: Material,
+	cuff_mesh: Mesh,
+	cuff_mat: Material
+) -> MeshInstance3D:
+	var root := MeshInstance3D.new()
+	root.name = node_name
+	root.top_level = true
+	root.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ik_rig_root.add_child(root)
+
+	var body := MeshInstance3D.new()
+	body.name = "BootBody"
+	body.mesh = boot_mesh
+	body.material_override = boot_mat
+	body.position = Vector3(0.0, 0.012, 0.032)
+	body.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	root.add_child(body)
+
+	var cuff := MeshInstance3D.new()
+	cuff.name = "FurCuff"
+	cuff.mesh = cuff_mesh
+	cuff.material_override = cuff_mat
+	cuff.position = Vector3(0.0, 0.048, -0.025)
+	cuff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	root.add_child(cuff)
+	return root
 
 
 func _snap_feet_to_rest() -> void:
