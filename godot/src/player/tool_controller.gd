@@ -1,0 +1,258 @@
+class_name ToolController
+extends Node
+## Manages player snow-clearing tools (Shovel + unlockable Snowblower), auto-selection hysteresis, and backpack.
+
+enum ToolType {
+	SHOVEL = 0,
+	BLOWER = 1,
+}
+
+signal active_tool_changed(tool_id: int)
+signal backpack_changed(current: float, max_cap: float)
+signal snow_collected(amount: float)
+
+@export var config: UpgradeConfig = null
+
+var shovel_level: int = 1
+var blower_level: int = 0
+var backpack_level: int = 1
+var backpack_snow: float = 0.0
+
+var active_tool: int = ToolType.SHOVEL
+var auto_work_enabled: bool = true
+var auto_tool_select: bool = true
+var speed_multiplier: float = 1.0
+
+var _pending_tool: int = ToolType.SHOVEL
+var _switch_timer: float = 0.0
+var _particle_cooldown: float = 0.0
+
+
+func setup(upgrade_config: UpgradeConfig) -> void:
+	config = upgrade_config if upgrade_config != null else UpgradeConfig.new()
+	reset_state()
+
+
+func reset_state() -> void:
+	shovel_level = 1
+	blower_level = 0
+	backpack_level = 1
+	backpack_snow = 0.0
+	active_tool = ToolType.SHOVEL
+	auto_work_enabled = true
+	auto_tool_select = true
+	speed_multiplier = 1.0
+	_pending_tool = ToolType.SHOVEL
+	_switch_timer = 0.0
+	_particle_cooldown = 0.0
+	_emit_backpack()
+	_emit_tool()
+
+
+func is_blower_unlocked() -> bool:
+	return blower_level >= 1
+
+
+func get_backpack_capacity() -> float:
+	if config == null:
+		return 15.0
+	return config.get_backpack_capacity(backpack_level)
+
+
+func get_backpack_free_space() -> float:
+	return maxf(get_backpack_capacity() - backpack_snow, 0.0)
+
+
+func is_backpack_full() -> bool:
+	return get_backpack_free_space() <= 0.01
+
+
+func get_active_work_radius() -> float:
+	if config == null:
+		return 1.1
+	if active_tool == ToolType.BLOWER and is_blower_unlocked():
+		return config.get_blower_radius(blower_level)
+	return config.get_shovel_radius(shovel_level)
+
+
+func set_auto_work(enabled: bool) -> void:
+	auto_work_enabled = enabled
+
+
+func set_manual_tool(tool_id: int) -> bool:
+	if tool_id == ToolType.BLOWER and not is_blower_unlocked():
+		return false
+	auto_tool_select = false
+	_pending_tool = tool_id
+	_switch_timer = 0.0
+	if active_tool != tool_id:
+		active_tool = tool_id
+		_emit_tool()
+	return true
+
+
+func enable_auto_tool_select() -> void:
+	auto_tool_select = true
+	_switch_timer = 0.0
+
+
+func toggle_manual_tool() -> int:
+	if not is_blower_unlocked():
+		return active_tool
+	if not auto_tool_select and active_tool == ToolType.BLOWER:
+		enable_auto_tool_select()
+		return active_tool
+	var next_tool: int = ToolType.BLOWER if active_tool == ToolType.SHOVEL else ToolType.SHOVEL
+	set_manual_tool(next_tool)
+	return active_tool
+
+
+func deposit_to_trailer(max_accept: float) -> float:
+	if backpack_snow <= 0.001 or max_accept <= 0.001:
+		return 0.0
+	var moved: float = minf(backpack_snow, max_accept)
+	backpack_snow = maxf(backpack_snow - moved, 0.0)
+	if backpack_snow < 0.001:
+		backpack_snow = 0.0
+	_emit_backpack()
+	return moved
+
+
+func apply_upgrade(branch_id: StringName, new_level: int) -> void:
+	match branch_id:
+		UpgradeConfig.BRANCH_SHOVEL:
+			shovel_level = maxi(new_level, 1)
+		UpgradeConfig.BRANCH_BLOWER:
+			blower_level = maxi(new_level, 0)
+			if blower_level == 1 and auto_tool_select:
+				_switch_timer = 0.0
+		UpgradeConfig.BRANCH_BACKPACK:
+			backpack_level = maxi(new_level, 1)
+			_emit_backpack()
+
+
+func tick_work(
+	delta: float,
+	grid: SnowGridData,
+	particle_pool: SnowParticlePool,
+	player_pos: Vector3,
+	facing_dir: Vector3,
+	is_manual_trigger: bool = false
+) -> Dictionary:
+	var empty_result: Dictionary = {
+		"collected": 0.0,
+		"crust_broken": 0,
+		"cells_cleared": 0,
+		"did_work": false,
+	}
+	if grid == null or config == null or delta <= 0.0:
+		return empty_result
+	if not auto_work_enabled and not is_manual_trigger:
+		return empty_result
+
+	var flat_facing := Vector3(facing_dir.x, 0.0, facing_dir.z)
+	if flat_facing.length_squared() < 0.001:
+		flat_facing = Vector3(0.0, 0.0, -1.0)
+	else:
+		flat_facing = flat_facing.normalized()
+
+	var work_center: Vector3 = player_pos + flat_facing * 0.70
+
+	# Auto-tool selection with hysteresis (Risk R-04 mitigation)
+	if auto_tool_select:
+		_update_auto_tool(delta, grid, work_center)
+
+	var is_shovel: bool = (active_tool == ToolType.SHOVEL) or not is_blower_unlocked()
+	var work_radius: float = get_active_work_radius()
+	var free_space: float = get_backpack_free_space()
+	var mult: float = maxf(speed_multiplier, 0.1)
+
+	var crust_damage: float = 0.0
+	var loose_budget: float = 0.0
+	if is_shovel:
+		crust_damage = config.get_shovel_crust_dps(shovel_level) * delta * mult
+		loose_budget = minf(config.get_shovel_loose_rate(shovel_level) * delta * mult, free_space)
+	else:
+		crust_damage = 0.0
+		loose_budget = minf(config.get_blower_loose_rate(blower_level) * delta * mult, free_space)
+
+	var res: Dictionary = grid.work_radius_budgeted(
+		work_center,
+		work_radius,
+		crust_damage,
+		loose_budget,
+		is_shovel
+	)
+
+	var collected: float = float(res["collected"])
+	var crust_broken: int = int(res["crust_broken"])
+	var cells_cleared: int = int(res["cells_cleared"])
+	var hit_crust: bool = bool(res["hit_crust"])
+	var hit_loose: bool = bool(res["hit_loose"])
+
+	if collected > 0.0:
+		backpack_snow = minf(backpack_snow + collected, get_backpack_capacity())
+		snow_collected.emit(collected)
+		if EventBus != null:
+			EventBus.snow_collected.emit(collected)
+		_emit_backpack()
+
+	_particle_cooldown = maxf(_particle_cooldown - delta, 0.0)
+	if particle_pool != null and _particle_cooldown <= 0.0 and (hit_crust or hit_loose or crust_broken > 0):
+		particle_pool.spawn_burst(work_center, hit_crust or crust_broken > 0, 4 if crust_broken > 0 else 2)
+		_particle_cooldown = 0.08
+
+	return {
+		"collected": collected,
+		"crust_broken": crust_broken,
+		"cells_cleared": cells_cleared,
+		"did_work": hit_crust or hit_loose or crust_broken > 0,
+	}
+
+
+func _update_auto_tool(delta: float, grid: SnowGridData, work_center: Vector3) -> void:
+	if not is_blower_unlocked():
+		if active_tool != ToolType.SHOVEL:
+			active_tool = ToolType.SHOVEL
+			_emit_tool()
+		_pending_tool = ToolType.SHOVEL
+		_switch_timer = 0.0
+		return
+
+	var scan_radius: float = maxf(config.get_shovel_radius(shovel_level), config.get_blower_radius(blower_level))
+	var has_crust: bool = grid.has_cell_type_in_radius(work_center, scan_radius, SnowGridData.CELL_CRUST)
+	var has_loose: bool = grid.has_cell_type_in_radius(work_center, scan_radius, SnowGridData.CELL_LOOSE)
+
+	var desired: int = active_tool
+	if has_crust:
+		desired = ToolType.SHOVEL
+	elif has_loose:
+		desired = ToolType.BLOWER
+
+	if desired == active_tool:
+		_pending_tool = active_tool
+		_switch_timer = 0.0
+		return
+
+	if desired != _pending_tool:
+		_pending_tool = desired
+		_switch_timer = 0.0
+
+	_switch_timer += delta
+	if _switch_timer >= config.tool_switch_hysteresis_sec:
+		active_tool = desired
+		_switch_timer = 0.0
+		_emit_tool()
+
+
+func _emit_backpack() -> void:
+	var cap: float = get_backpack_capacity()
+	backpack_changed.emit(backpack_snow, cap)
+	if EventBus != null:
+		EventBus.backpack_changed.emit(backpack_snow, cap)
+
+
+func _emit_tool() -> void:
+	active_tool_changed.emit(active_tool)
+	if EventBus != null:
+		EventBus.active_tool_changed.emit(active_tool)

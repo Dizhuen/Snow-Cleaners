@@ -1,0 +1,98 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://src/player/player_controller.gd" id="1_pc"]
+[ext_resource type="Script" path="res://src/player/tool_controller.gd" id="2_tc"]
+[ext_resource type="Resource" path="res://src/data/balance_default.tres" id="3_cfg"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
+radius = 0.36
+height = 1.3
+
+[sub_resource type="StandardMaterial3D" id="Mat_jacket"]
+albedo_color = Color(0.86, 0.36, 0.16, 1)
+roughness = 0.85
+
+[sub_resource type="CapsuleMesh" id="Mesh_body"]
+radius = 0.32
+height = 1.05
+
+[sub_resource type="StandardMaterial3D" id="Mat_hat"]
+albedo_color = Color(0.18, 0.28, 0.42, 1)
+roughness = 0.85
+
+[sub_resource type="SphereMesh" id="Mesh_head"]
+radius = 0.24
+height = 0.48
+
+[sub_resource type="StandardMaterial3D" id="Mat_pack"]
+albedo_color = Color(0.24, 0.26, 0.30, 1)
+roughness = 0.9
+
+[sub_resource type="BoxMesh" id="Mesh_pack"]
+size = Vector3(0.42, 0.50, 0.24)
+
+[sub_resource type="StandardMaterial3D" id="Mat_snow_fill"]
+albedo_color = Color(0.95, 0.98, 1.0, 1)
+roughness = 0.8
+
+[sub_resource type="BoxMesh" id="Mesh_shovel"]
+size = Vector3(0.55, 0.10, 0.36)
+
+[sub_resource type="BoxMesh" id="Mesh_blower"]
+size = Vector3(0.75, 0.42, 0.58)
+
+[node name="Player" type="CharacterBody3D"]
+collision_layer = 2
+collision_mask = 1
+script = ExtResource("1_pc")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
+shape = SubResource("CapsuleShape3D_player")
+
+[node name="ToolController" type="Node" parent="."]
+script = ExtResource("2_tc")
+config = ExtResource("3_cfg")
+
+[node name="VisualRoot" type="Node3D" parent="."]
+
+[node name="BodyMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.58, 0)
+material_override = SubResource("Mat_jacket")
+mesh = SubResource("Mesh_body")
+
+[node name="HeadMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.24, 0)
+material_override = SubResource("Mat_hat")
+mesh = SubResource("Mesh_head")
+
+[node name="BackpackFrame" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, -0.34)
+material_override = SubResource("Mat_pack")
+mesh = SubResource("Mesh_pack")
+
+[node name="BackpackFill" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.88, -0.34)
+material_override = SubResource("Mat_snow_fill")
+mesh = SubResource("Mesh_pack")
+
+[node name="ShovelVisual" type="Node3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.22, 0.68)
+
+[node name="ShovelBlade" type="MeshInstance3D" parent="VisualRoot/ShovelVisual"]
+material_override = SubResource("Mat_hat")
+mesh = SubResource("Mesh_shovel")
+
+[node name="BlowerVisual" type="Node3D" parent="VisualRoot"]
+visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.28, 0.75)
+
+[node name="BlowerBody" type="MeshInstance3D" parent="VisualRoot/BlowerVisual"]
+material_override = SubResource("Mat_jacket")
+mesh = SubResource("Mesh_blower")
+
+[node name="CameraRig" type="Node3D" parent="."]
+
+[node name="Camera3D" type="Camera3D" parent="CameraRig"]
+fov = 28.0
+current = true

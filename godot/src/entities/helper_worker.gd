@@ -1,0 +1,263 @@
+class_name HelperWorker
+extends CharacterBody3D
+## Hired snow-clearing helper driven by StateMachine: clears LOOSE snow only and stops when trailer is full.
+
+const STATE_SEEK: StringName = &"SeekSnow"
+const STATE_CLEAR: StringName = &"ClearSnow"
+const STATE_RETURN: StringName = &"ReturnToTrailer"
+const STATE_WAIT: StringName = &"WaitTrailer"
+
+var grid: SnowGridData = null
+var trailer: SnowTrailer = null
+var config: UpgradeConfig = null
+var particle_pool: SnowParticlePool = null
+
+var helper_level: int = 1
+var speed_multiplier: float = 1.0
+var carried_snow: float = 0.0
+var target_cell: Vector2i = Vector2i(-1, -1)
+
+var _fsm: StateMachine = null
+var _arena_half_extents: Vector2 = Vector2(9.4, 7.4)
+var _particle_cooldown: float = 0.0
+
+
+class SeekSnowState extends State:
+	func physics_update(delta: float) -> void:
+		var h: HelperWorker = owner_actor as HelperWorker
+		if h == null or h.grid == null or h.trailer == null:
+			return
+		if h.trailer.is_full():
+			transition_requested.emit(HelperWorker.STATE_WAIT, {})
+			return
+		if h.carried_snow >= h.get_backpack_capacity() - 0.05:
+			transition_requested.emit(HelperWorker.STATE_RETURN, {})
+			return
+
+		if not h.is_target_loose_valid():
+			h.target_cell = h.grid.find_nearest_cell_of_type(h.global_position, SnowGridData.CELL_LOOSE)
+			if h.target_cell.x < 0:
+				if h.carried_snow > 0.05:
+					transition_requested.emit(HelperWorker.STATE_RETURN, {})
+				else:
+					transition_requested.emit(HelperWorker.STATE_WAIT, {})
+				return
+
+		var target_pos: Vector3 = h.grid.cell_to_world(h.target_cell.x, h.target_cell.y)
+		if h.move_toward_xz(target_pos, delta) <= 0.75:
+			transition_requested.emit(HelperWorker.STATE_CLEAR, {})
+
+
+class ClearSnowState extends State:
+	func physics_update(delta: float) -> void:
+		var h: HelperWorker = owner_actor as HelperWorker
+		if h == null or h.grid == null or h.trailer == null:
+			return
+		if h.trailer.is_full():
+			transition_requested.emit(HelperWorker.STATE_WAIT, {})
+			return
+		if not h.is_target_loose_valid():
+			if h.carried_snow >= h.get_backpack_capacity() - 0.05:
+				transition_requested.emit(HelperWorker.STATE_RETURN, {})
+			else:
+				transition_requested.emit(HelperWorker.STATE_SEEK, {})
+			return
+
+		var free_space: float = maxf(h.get_backpack_capacity() - h.carried_snow, 0.0)
+		var rate: float = h.get_collect_rate() * delta
+		var take: float = minf(rate, free_space)
+		if take <= 0.0001:
+			transition_requested.emit(HelperWorker.STATE_RETURN, {})
+			return
+
+		# Strictly is_shovel = false so helpers NEVER break dense crust (Risk R-03)
+		var res: Dictionary = h.grid.damage_cell(h.target_cell.x, h.target_cell.y, take, false)
+		var got: float = float(res["collected"])
+		if got > 0.0:
+			h.carried_snow = minf(h.carried_snow + got, h.get_backpack_capacity())
+			h.try_spawn_puff(h.grid.cell_to_world(h.target_cell.x, h.target_cell.y), delta)
+
+		if h.carried_snow >= h.get_backpack_capacity() - 0.05:
+			transition_requested.emit(HelperWorker.STATE_RETURN, {})
+		elif not h.is_target_loose_valid():
+			transition_requested.emit(HelperWorker.STATE_SEEK, {})
+
+
+class ReturnToTrailerState extends State:
+	func physics_update(delta: float) -> void:
+		var h: HelperWorker = owner_actor as HelperWorker
+		if h == null or h.trailer == null:
+			return
+		if h.trailer.is_full():
+			transition_requested.emit(HelperWorker.STATE_WAIT, {})
+			return
+		var deposit_r: float = h.config.trailer_deposit_radius if h.config != null else 2.2
+		var dist: float = h.move_toward_xz(h.trailer.global_position, delta)
+		if dist <= deposit_r:
+			var moved: float = h.trailer.add_snow(h.carried_snow)
+			h.carried_snow = maxf(h.carried_snow - moved, 0.0)
+			if h.carried_snow < 0.01:
+				h.carried_snow = 0.0
+			if h.trailer.is_full():
+				transition_requested.emit(HelperWorker.STATE_WAIT, {})
+			else:
+				transition_requested.emit(HelperWorker.STATE_SEEK, {})
+
+
+class WaitTrailerState extends State:
+	func physics_update(_delta: float) -> void:
+		var h: HelperWorker = owner_actor as HelperWorker
+		if h == null or h.trailer == null or h.grid == null:
+			return
+		h.velocity = Vector3.ZERO
+		if h.trailer.has_space():
+			if h.carried_snow > 0.05:
+				transition_requested.emit(HelperWorker.STATE_RETURN, {})
+			else:
+				var loose: Vector2i = h.grid.find_nearest_cell_of_type(h.global_position, SnowGridData.CELL_LOOSE)
+				if loose.x >= 0:
+					h.target_cell = loose
+					transition_requested.emit(HelperWorker.STATE_SEEK, {})
+
+
+func _ready() -> void:
+	_build_visuals()
+	_build_fsm()
+
+
+func setup(
+	p_grid: SnowGridData,
+	p_trailer: SnowTrailer,
+	p_config: UpgradeConfig,
+	p_particle_pool: SnowParticlePool,
+	p_level: int = 1
+) -> void:
+	grid = p_grid
+	trailer = p_trailer
+	config = p_config if p_config != null else UpgradeConfig.new()
+	particle_pool = p_particle_pool
+	helper_level = maxi(p_level, 1)
+	carried_snow = 0.0
+	target_cell = Vector2i(-1, -1)
+	if grid != null:
+		var ext: Vector2 = grid.get_world_half_extents()
+		_arena_half_extents = Vector2(maxf(ext.x - 0.55, 1.0), maxf(ext.y - 0.55, 1.0))
+	if _fsm != null:
+		_fsm.transition_to(STATE_SEEK)
+
+
+func set_helper_level(new_level: int) -> void:
+	helper_level = maxi(new_level, 1)
+
+
+func get_state_name() -> StringName:
+	if _fsm == null or _fsm.current_state == null:
+		return &""
+	return StringName(_fsm.current_state.name)
+
+
+func get_collect_rate() -> float:
+	if config == null:
+		return 1.8
+	return config.get_helper_loose_rate(helper_level) * maxf(speed_multiplier, 0.1)
+
+
+func get_backpack_capacity() -> float:
+	if config == null:
+		return 10.0
+	return config.get_helper_backpack_capacity(helper_level)
+
+
+func is_target_loose_valid() -> bool:
+	if grid == null or target_cell.x < 0 or target_cell.y < 0:
+		return false
+	var idx: int = grid.get_cell_index(target_cell.x, target_cell.y)
+	if idx == -1:
+		return false
+	return grid.types[idx] == SnowGridData.CELL_LOOSE and grid.heights[idx] > 0.001
+
+
+func move_toward_xz(target_pos: Vector3, delta: float) -> float:
+	var diff := Vector3(target_pos.x - global_position.x, 0.0, target_pos.z - global_position.z)
+	var dist: float = diff.length()
+	if dist <= 0.01:
+		velocity = Vector3.ZERO
+		return 0.0
+	var spd: float = (config.helper_move_speed if config != null else 3.8) * maxf(speed_multiplier, 0.1)
+	var step_dist: float = minf(spd * delta, dist)
+	var dir: Vector3 = diff / dist
+	global_position = Vector3(
+		clampf(global_position.x + dir.x * step_dist, -_arena_half_extents.x, _arena_half_extents.x),
+		0.0,
+		clampf(global_position.z + dir.z * step_dist, -_arena_half_extents.y, _arena_half_extents.y)
+	)
+	rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), minf(10.0 * delta, 1.0))
+	return maxf(dist - step_dist, 0.0)
+
+
+func try_spawn_puff(world_pos: Vector3, delta: float) -> void:
+	_particle_cooldown = maxf(_particle_cooldown - delta, 0.0)
+	if particle_pool != null and _particle_cooldown <= 0.0:
+		particle_pool.spawn_burst(world_pos, false, 2)
+		_particle_cooldown = 0.22
+
+
+func step_simulation(delta: float) -> void:
+	if _fsm != null and _fsm.current_state != null:
+		_fsm.current_state.physics_update(delta)
+
+
+func _build_fsm() -> void:
+	if _fsm != null:
+		return
+	_fsm = StateMachine.new()
+	_fsm.name = "StateMachine"
+
+	var s_seek := SeekSnowState.new()
+	s_seek.name = String(STATE_SEEK)
+	_fsm.add_child(s_seek)
+
+	var s_clear := ClearSnowState.new()
+	s_clear.name = String(STATE_CLEAR)
+	_fsm.add_child(s_clear)
+
+	var s_return := ReturnToTrailerState.new()
+	s_return.name = String(STATE_RETURN)
+	_fsm.add_child(s_return)
+
+	var s_wait := WaitTrailerState.new()
+	s_wait.name = String(STATE_WAIT)
+	_fsm.add_child(s_wait)
+
+	_fsm.initial_state = s_seek
+	add_child(_fsm)
+
+
+func _build_visuals() -> void:
+	if get_node_or_null("BodyMesh") != null:
+		return
+	var body := MeshInstance3D.new()
+	body.name = "BodyMesh"
+	var cap := CapsuleMesh.new()
+	cap.radius = 0.26
+	cap.height = 0.90
+	body.mesh = cap
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.22, 0.66, 0.44, 1.0)
+	mat.roughness = 0.85
+	body.material_override = mat
+	body.position = Vector3(0.0, 0.48, 0.0)
+	add_child(body)
+
+	var head := MeshInstance3D.new()
+	head.name = "HeadMesh"
+	var sph := SphereMesh.new()
+	sph.radius = 0.20
+	sph.height = 0.40
+	head.mesh = sph
+	var hat_mat := StandardMaterial3D.new()
+	hat_mat.albedo_color = Color(0.92, 0.78, 0.22, 1.0)
+	hat_mat.roughness = 0.85
+	head.material_override = hat_mat
+	head.position = Vector3(0.0, 1.05, 0.0)
+	add_child(head)

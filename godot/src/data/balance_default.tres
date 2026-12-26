@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="UpgradeConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://src/data/upgrade_config.gd" id="1_upg"]
+
+[resource]
+script = ExtResource("1_upg")
+coins_per_loose_snow = 2.0
+unload_full_bonus = 1.1
+manhole_coins_per_snow = 1.5
+crust_to_loose_ratio = 1.5
+shovel_costs = PackedInt32Array(0, 40, 86, 185, 398)
+shovel_radius = PackedFloat32Array(1.1, 1.3, 1.5, 1.7, 1.9)
+shovel_crust_time = PackedFloat32Array(0.65, 0.55, 0.45, 0.35, 0.25)
+shovel_loose_rate = PackedFloat32Array(2.0, 2.75, 3.5, 4.25, 5.0)
+blower_costs = PackedInt32Array(120, 180, 405, 911, 2050)
+blower_width = PackedFloat32Array(0.0, 1.2, 1.5, 1.8, 2.1, 2.4)
+blower_loose_rate = PackedFloat32Array(0.0, 4.5, 6.8, 9.2, 11.6, 14.0)
+backpack_costs = PackedInt32Array(0, 60, 150, 375, 940)
+backpack_capacity = PackedFloat32Array(15.0, 25.0, 35.0, 45.0, 55.0)
+trailer_costs = PackedInt32Array(0, 100, 260, 675, 1750)
+trailer_capacity = PackedFloat32Array(60.0, 105.0, 150.0, 195.0, 240.0)
+helper_hire_costs = PackedInt32Array(250, 950, 3200)
+helper_upgrade_costs = PackedInt32Array(0, 300, 750, 1875, 4680)
+helper_loose_rate = PackedFloat32Array(1.8, 2.6, 3.4, 4.2, 5.0)
+helper_backpack_capacity = PackedFloat32Array(10.0, 15.0, 20.0, 25.0, 30.0)
+helper_move_speed = 3.8
+tool_switch_hysteresis_sec = 0.25
+trailer_deposit_radius = 2.2
+trailer_hitch_radius = 2.5
+trailer_auto_detach_dist = 4.0
+manhole_hint_radius = 5.5

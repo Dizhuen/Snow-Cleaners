@@ -1,0 +1,106 @@
+class_name PlayerController
+extends CharacterBody3D
+## 2.5D top-down XZ character controller with fixed 54-deg FOV-28 camera and primitive tool/backpack visuals.
+
+@export var move_speed: float = 5.2
+@export var acceleration: float = 28.0
+@export var friction: float = 24.0
+@export var camera_offset: Vector3 = Vector3(0.0, 15.5, 11.25)
+@export var camera_follow_speed: float = 8.0
+
+var facing_direction: Vector3 = Vector3(0.0, 0.0, -1.0)
+var _joystick_input: Vector2 = Vector2.ZERO
+var _arena_half_extents: Vector2 = Vector2(9.4, 7.4)
+
+@onready var tool_controller: ToolController = $ToolController
+@onready var visual_root: Node3D = $VisualRoot
+@onready var backpack_fill_mesh: MeshInstance3D = $VisualRoot/BackpackFill
+@onready var shovel_visual: Node3D = $VisualRoot/ShovelVisual
+@onready var blower_visual: Node3D = $VisualRoot/BlowerVisual
+@onready var camera_rig: Node3D = $CameraRig
+@onready var camera_3d: Camera3D = $CameraRig/Camera3D
+
+
+func _ready() -> void:
+	if camera_rig != null:
+		camera_rig.top_level = true
+		camera_rig.global_position = global_position + camera_offset
+	if camera_3d != null:
+		camera_3d.fov = 28.0
+		camera_3d.look_at(global_position, Vector3.UP)
+	if tool_controller != null:
+		tool_controller.active_tool_changed.connect(_on_active_tool_changed)
+		tool_controller.backpack_changed.connect(_on_backpack_changed)
+		_on_active_tool_changed(tool_controller.active_tool)
+		_on_backpack_changed(tool_controller.backpack_snow, tool_controller.get_backpack_capacity())
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_joystick_input = Vector2.ZERO
+		velocity = Vector3.ZERO
+
+
+func set_joystick_direction(dir: Vector2) -> void:
+	if dir.length_squared() > 1.0:
+		_joystick_input = dir.normalized()
+	else:
+		_joystick_input = dir
+
+
+func set_arena_bounds(half_extents: Vector2, margin: float = 0.55) -> void:
+	_arena_half_extents = Vector2(
+		maxf(half_extents.x - margin, 1.0),
+		maxf(half_extents.y - margin, 1.0)
+	)
+
+
+func get_hitch_world_position() -> Vector3:
+	return global_position - facing_direction * 1.75
+
+
+func _physics_process(delta: float) -> void:
+	var kb_dir: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var input_dir: Vector2 = _joystick_input if _joystick_input.length_squared() > 0.01 else kb_dir
+	if input_dir.length_squared() > 1.0:
+		input_dir = input_dir.normalized()
+
+	var target_vel := Vector3(input_dir.x * move_speed, 0.0, input_dir.y * move_speed)
+	var rate: float = acceleration if input_dir.length_squared() > 0.001 else friction
+	velocity = velocity.move_toward(target_vel, rate * delta)
+	velocity.y = 0.0
+	move_and_slide()
+
+	# Keep strictly on XZ plane and inside courtyard bounds
+	global_position = Vector3(
+		clampf(global_position.x, -_arena_half_extents.x, _arena_half_extents.x),
+		0.0,
+		clampf(global_position.z, -_arena_half_extents.y, _arena_half_extents.y)
+	)
+
+	if input_dir.length_squared() > 0.01:
+		facing_direction = Vector3(input_dir.x, 0.0, input_dir.y).normalized()
+		if visual_root != null:
+			var target_yaw: float = atan2(facing_direction.x, facing_direction.z)
+			visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, minf(14.0 * delta, 1.0))
+
+	if camera_rig != null:
+		var desired_cam: Vector3 = global_position + camera_offset
+		camera_rig.global_position = camera_rig.global_position.lerp(desired_cam, minf(camera_follow_speed * delta, 1.0))
+		if camera_3d != null:
+			camera_3d.look_at(global_position, Vector3.UP)
+
+
+func _on_active_tool_changed(tool_id: int) -> void:
+	if shovel_visual != null:
+		shovel_visual.visible = (tool_id == ToolController.ToolType.SHOVEL)
+	if blower_visual != null:
+		blower_visual.visible = (tool_id == ToolController.ToolType.BLOWER)
+
+
+func _on_backpack_changed(current: float, max_cap: float) -> void:
+	if backpack_fill_mesh == null:
+		return
+	var ratio: float = clampf(current / maxf(max_cap, 1.0), 0.0, 1.0)
+	backpack_fill_mesh.visible = ratio > 0.02
+	backpack_fill_mesh.scale = Vector3(1.0, maxf(ratio, 0.08), 1.0)

@@ -1,0 +1,73 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://src/entities/snow_trailer.gd" id="1_tr"]
+[ext_resource type="Resource" path="res://src/data/balance_default.tres" id="2_cfg"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_trailer"]
+size = Vector3(1.25, 0.8, 1.75)
+
+[sub_resource type="StandardMaterial3D" id="Mat_bed"]
+albedo_color = Color(0.84, 0.25, 0.20, 1)
+roughness = 0.78
+
+[sub_resource type="BoxMesh" id="Mesh_bed"]
+size = Vector3(1.25, 0.56, 1.70)
+
+[sub_resource type="StandardMaterial3D" id="Mat_wheel"]
+albedo_color = Color(0.14, 0.15, 0.18, 1)
+roughness = 0.9
+
+[sub_resource type="CylinderMesh" id="Mesh_wheel"]
+top_radius = 0.24
+bottom_radius = 0.24
+height = 0.16
+
+[sub_resource type="StandardMaterial3D" id="Mat_pile"]
+albedo_color = Color(0.95, 0.98, 1.0, 1)
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="Mesh_pile"]
+size = Vector3(1.08, 0.58, 1.52)
+
+[sub_resource type="StandardMaterial3D" id="Mat_hitch"]
+albedo_color = Color(1.0, 0.82, 0.24, 1)
+roughness = 0.4
+
+[node name="SnowTrailer" type="CharacterBody3D"]
+collision_layer = 4
+collision_mask = 1
+script = ExtResource("1_tr")
+config = ExtResource("2_cfg")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+shape = SubResource("BoxShape3D_trailer")
+
+[node name="VisualRoot" type="Node3D" parent="."]
+
+[node name="BedMesh" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.44, 0)
+material_override = SubResource("Mat_bed")
+mesh = SubResource("Mesh_bed")
+
+[node name="WheelLeft" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, -0.68, 0.24, 0)
+material_override = SubResource("Mat_wheel")
+mesh = SubResource("Mesh_wheel")
+
+[node name="WheelRight" type="MeshInstance3D" parent="VisualRoot"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0.68, 0.24, 0)
+material_override = SubResource("Mat_wheel")
+mesh = SubResource("Mesh_wheel")
+
+[node name="SnowPileMesh" type="MeshInstance3D" parent="VisualRoot"]
+visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 0)
+material_override = SubResource("Mat_pile")
+mesh = SubResource("Mesh_pile")
+
+[node name="HitchIndicator" type="MeshInstance3D" parent="VisualRoot"]
+visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.26, 1.05)
+material_override = SubResource("Mat_hitch")
+mesh = SubResource("Mesh_wheel")

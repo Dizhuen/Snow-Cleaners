@@ -1,0 +1,169 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://src/ui/virtual_joystick.gd" id="1_vj"]
+[ext_resource type="Script" path="res://src/ui/touch_controls.gd" id="2_tc"]
+[ext_resource type="Script" path="res://src/ui/upgrade_panel.gd" id="3_up"]
+[ext_resource type="Script" path="res://src/ui/onboarding_hint.gd" id="4_ob"]
+
+[node name="GameHUD" type="CanvasLayer"]
+
+[node name="RootControl" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="VirtualJoystick" type="Control" parent="RootControl"]
+layout_mode = 1
+anchor_top = 0.14
+anchor_right = 0.48
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_vj")
+
+[node name="TouchControls" type="Control" parent="RootControl"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2_tc")
+
+[node name="TopBar" type="PanelContainer" parent="RootControl"]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 16.0
+offset_top = 12.0
+offset_right = -16.0
+offset_bottom = 72.0
+grow_horizontal = 2
+
+[node name="TopMargin" type="MarginContainer" parent="RootControl/TopBar"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_top = 6
+theme_override_constants/margin_bottom = 6
+
+[node name="TopHBox" type="HBoxContainer" parent="RootControl/TopBar/TopMargin"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="LocationLabel" type="Label" parent="RootControl/TopBar/TopMargin/TopHBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 19
+text = "Двор: 0%"
+
+[node name="ProgressBar" type="ProgressBar" parent="RootControl/TopBar/TopMargin/TopHBox"]
+custom_minimum_size = Vector2(180, 24)
+layout_mode = 2
+size_flags_vertical = 4
+max_value = 100.0
+show_percentage = false
+
+[node name="BackpackLabel" type="Label" parent="RootControl/TopBar/TopMargin/TopHBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Рюкзак: 0/15"
+
+[node name="TrailerLabel" type="Label" parent="RootControl/TopBar/TopMargin/TopHBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Прицеп: 0/60"
+
+[node name="Spacer" type="Control" parent="RootControl/TopBar/TopMargin/TopHBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="CoinsLabel" type="Label" parent="RootControl/TopBar/TopMargin/TopHBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Монеты: 0"
+
+[node name="UpgradesButton" type="Button" parent="RootControl/TopBar/TopMargin/TopHBox"]
+custom_minimum_size = Vector2(138, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Апгрейды"
+
+[node name="OnboardingHint" type="PanelContainer" parent="RootControl"]
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -280.0
+offset_top = 82.0
+offset_right = 280.0
+offset_bottom = 126.0
+grow_horizontal = 2
+script = ExtResource("4_ob")
+
+[node name="UpgradePanel" type="PanelContainer" parent="RootControl"]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -240.0
+offset_top = -190.0
+offset_right = 240.0
+offset_bottom = 190.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("3_up")
+
+[node name="CompletionOverlay" type="PanelContainer" parent="RootControl"]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -240.0
+offset_top = -140.0
+offset_right = 240.0
+offset_bottom = 140.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="CompMargin" type="MarginContainer" parent="RootControl/CompletionOverlay"]
+layout_mode = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_bottom = 20
+
+[node name="CompVBox" type="VBoxContainer" parent="RootControl/CompletionOverlay/CompMargin"]
+layout_mode = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="CompTitle" type="Label" parent="RootControl/CompletionOverlay/CompMargin/CompVBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 26
+text = "Двор очищен на 100%!"
+horizontal_alignment = 1
+
+[node name="CompDetails" type="Label" parent="RootControl/CompletionOverlay/CompMargin/CompVBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Постоянный бонус: ×1.25 к доходу и скорости"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="ReplayButton" type="Button" parent="RootControl/CompletionOverlay/CompMargin/CompVBox"]
+custom_minimum_size = Vector2(200, 50)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_font_sizes/font_size = 19
+text = "Пройти ещё раз"
