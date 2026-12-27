@@ -21,9 +21,6 @@ func _run() -> void:
 	TestToolsAndEconomy.run_all(t, self)
 	TestHelperAndStations.run_all(t, self)
 
-	# Verify full 224x224 m main scene: lazy chunk streaming, 10 district stations + 3D beacons,
-	# FreeOrbitCamera, building-only LOS occluders, per-district progression, redesigned UI,
-	# GameSoundBank live audio, SettingsModal, SCV2 save/load, and full reset_progress().
 	var main_packed: PackedScene = load("res://src/scenes/main.tscn")
 	t.assert_ne(main_packed, null, "main.tscn loads as base scene")
 	if main_packed != null:
@@ -38,14 +35,28 @@ func _run() -> void:
 		t.assert_ne(srend, null, "main.gd initializes SnowBlanketRenderer")
 		t.assert_ne(sbank, null, "main.gd initializes GameSoundBank")
 		if sbank != null:
-			t.assert_eq((sbank.get("_snow_steps") as Array).size(), 5, "GameSoundBank loads all 5 live snow step OGGs")
-			t.assert_eq((sbank.get("_snow_scoops") as Array).size(), 3, "GameSoundBank loads all 3 live snow scoop OGGs")
+			t.assert_eq((sbank.get("_snow_steps") as Array).size(), 5, "GameSoundBank loads all 5 zero-decode snow step WAVs")
+			t.assert_eq((sbank.get("_snow_scoops") as Array).size(), 3, "GameSoundBank loads all 3 zero-decode snow scoop WAVs")
 			t.assert_ne(sbank.get("_wind_loop"), null, "GameSoundBank loads winter wind loop OGG")
 			t.assert_ne(sbank.get("_hearth_loop"), null, "GameSoundBank loads warm stove hearth loop OGG")
 			t.assert_ne(sbank.get("_blower_loop"), null, "GameSoundBank loads snowblower loop OGG")
 		t.assert_ne(inst.get("_joystick"), null, "main.gd binds TouchJoystick")
 		t.assert_ne(inst.get("_minimap"), null, "main.gd mounts WorldMinimap in HUD")
 		t.assert_ne(inst.get("_settings_modal"), null, "main.gd mounts SettingsModal with Reset Progress")
+
+		# Verify 10-branch open-world upgrades & live coin sync in UpgradePanel
+		var levels_d: Dictionary = inst.get("_levels")
+		t.assert_eq(levels_d.size(), 10, "Open-world progression has all 10 upgrade branches")
+		t.assert_eq(int(levels_d[UpgradeConfig.BRANCH_SHOVEL]), 1, "Starter Shovel begins at Level 1 (not 0)")
+		t.assert_eq(int(levels_d[UpgradeConfig.BRANCH_BACKPACK]), 1, "Starter Backpack begins at Level 1 (not 0)")
+		var upanel: UpgradePanel = inst.get("_upgrade_panel") as UpgradePanel
+		t.assert_ne(upanel, null, "UpgradePanel is mounted")
+		if upanel != null:
+			inst.set("coins", 234)
+			inst.call("_on_upgrades_btn_pressed")
+			t.assert_eq(int(upanel.get("_coins")), 234, "Opening UpgradePanel immediately syncs live coins")
+			upanel.close_panel()
+
 		if sgrid != null:
 			t.assert_approx(sgrid.get_world_size().x, 224.0, 0.1, "Full open world snow grid spans 224m X")
 			t.assert_approx(sgrid.get_world_size().y, 224.0, 0.1, "Full open world snow grid spans 224m Z")
@@ -101,7 +112,6 @@ func _run() -> void:
 			inst.call("_apply_building_fade", b0, 0.0)
 			t.assert_eq(bmi.get_surface_override_material(0), null, "Unoccluded building restores null opaque override")
 
-		# Verify SCV2 save_progress() / load_progress() and reset_progress()
 		if SaveManager != null and sgrid != null:
 			SaveManager.set_base_dir("user://saves_main_test_tmp")
 			inst.set("coins", 777)
@@ -116,7 +126,6 @@ func _run() -> void:
 			t.assert_eq(int(inst.get("coins")), 777, "load_progress restores saved coins")
 			t.assert_true(sgrid.get_remaining_snow_cells() < sgrid.get_total_snow_cells(), "load_progress restores cleared snow chunk deltas")
 
-			# Full reset_progress() test
 			inst.call("reset_progress", "test_slot")
 			t.assert_eq(int(inst.get("coins")), 0, "reset_progress zeroes coins")
 			t.assert_false(SaveManager.has_world_save_v2("test_slot"), "reset_progress deletes SCV2 save file")

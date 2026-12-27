@@ -288,7 +288,7 @@ func move_toward_xz(target_pos: Vector3, delta: float) -> float:
 		velocity = Vector3.ZERO
 		_last_step_dist = 0.0
 		return 0.0
-	var spd: float = (config.helper_move_speed if config != null else 4.2) * maxf(speed_multiplier, 0.1)
+	var spd: float = (config.get_helper_move_speed(helper_level) if config != null else 4.2) * maxf(speed_multiplier, 0.1)
 	var step_dist: float = minf(spd * delta, dist)
 	var dir: Vector3 = diff / dist
 	var raw_x: float = global_position.x + dir.x * step_dist

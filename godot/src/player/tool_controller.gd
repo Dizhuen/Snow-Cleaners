@@ -17,6 +17,7 @@ signal tool_dimensions_changed()
 var shovel_level: int = 1
 var blower_level: int = 0
 var backpack_level: int = 1
+var crust_breaker_level: int = 1
 var backpack_snow: float = 0.0
 var full_bonus_armed: bool = false
 
@@ -40,6 +41,7 @@ func reset_state() -> void:
 	shovel_level = 1
 	blower_level = 0
 	backpack_level = 1
+	crust_breaker_level = 1
 	backpack_snow = 0.0
 	full_bonus_armed = false
 	active_tool = ToolType.SHOVEL
@@ -178,6 +180,8 @@ func apply_upgrade(branch_id: StringName, new_level: int) -> void:
 			backpack_level = maxi(new_level, 1)
 			full_bonus_armed = backpack_snow >= get_backpack_capacity() * 0.98
 			_emit_backpack()
+		UpgradeConfig.BRANCH_CRUST_BREAKER:
+			crust_breaker_level = maxi(new_level, 1)
 
 
 func tick_work(
@@ -218,7 +222,7 @@ func tick_work(
 	var half_extents: Vector2 = get_active_tool_half_extents()
 	var free_space: float = get_backpack_free_space()
 	# Instant snow collection on blade/auger contact (capped strictly by remaining backpack space)
-	var crust_damage: float = 10.0 if is_shovel else 0.0
+	var crust_damage: float = (10.0 * config.get_crust_damage_mult(crust_breaker_level)) if is_shovel else 0.0
 	var loose_budget: float = free_space
 
 	var res: Dictionary = grid.work_obb_budgeted(
@@ -257,6 +261,7 @@ func tick_work(
 			move_speed_scale = config.get_shovel_slowdown_scale(shovel_level, hit_crust or crust_broken > 0)
 		else:
 			move_speed_scale = config.get_blower_slowdown_scale(blower_level)
+		move_speed_scale = lerpf(move_speed_scale, 1.0, config.get_snow_drag_reduction(crust_breaker_level))
 
 	return {
 		"collected": collected,

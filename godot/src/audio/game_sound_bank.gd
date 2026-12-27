@@ -1,8 +1,7 @@
 class_name GameSoundBank
 extends Node
-## Live-recorded audio & haptic feedback controller for Snow Cleaners.
-## Loads organic OGG foley (snow footsteps, snow scoop, ice crust crack, coins, hearth, blower, wind, UI)
-## and drives smooth continuous loops + randomized one-shots + Android haptics.
+## Zero-stutter live-recorded audio & discrete haptic feedback controller for Snow Cleaners.
+## Uses uncompressed 22kHz mono WAVs for instant zero-decode one-shots + 3 lean OGG loops.
 
 var sound_enabled: bool = true
 var haptics_enabled: bool = true
@@ -55,30 +54,30 @@ func _load_stream(path: String, looping: bool = false) -> AudioStream:
 
 func _load_streams() -> void:
 	for i in range(5):
-		var s: AudioStream = _load_stream("res://assets/audio/snow_step_%d.ogg" % i)
+		var s: AudioStream = _load_stream("res://assets/audio/snow_step_%d.wav" % i)
 		if s != null:
 			_snow_steps.append(s)
 	for i in range(3):
-		var s: AudioStream = _load_stream("res://assets/audio/snow_scoop_%d.ogg" % i)
+		var s: AudioStream = _load_stream("res://assets/audio/snow_scoop_%d.wav" % i)
 		if s != null:
 			_snow_scoops.append(s)
 	for i in range(2):
-		var s: AudioStream = _load_stream("res://assets/audio/crust_crack_%d.ogg" % i)
+		var s: AudioStream = _load_stream("res://assets/audio/crust_crack_%d.wav" % i)
 		if s != null:
 			_crust_cracks.append(s)
 	for i in range(2):
-		var s: AudioStream = _load_stream("res://assets/audio/coin_%d.ogg" % i)
+		var s: AudioStream = _load_stream("res://assets/audio/coin_%d.wav" % i)
 		if s != null:
 			_coins.append(s)
 
-	_shovel_hit = _load_stream("res://assets/audio/shovel_hit.ogg")
-	_station_latch = _load_stream("res://assets/audio/station_latch.ogg")
-	_ui_click = _load_stream("res://assets/audio/ui_click.ogg")
-	_ui_open = _load_stream("res://assets/audio/ui_open.ogg")
-	_ui_close = _load_stream("res://assets/audio/ui_close.ogg")
-	_upgrade_buy = _load_stream("res://assets/audio/upgrade_buy.ogg")
-	_station_unlock = _load_stream("res://assets/audio/station_unlock.ogg")
-	_district_clear = _load_stream("res://assets/audio/district_clear.ogg")
+	_shovel_hit = _load_stream("res://assets/audio/shovel_hit.wav")
+	_station_latch = _load_stream("res://assets/audio/station_latch.wav")
+	_ui_click = _load_stream("res://assets/audio/ui_click.wav")
+	_ui_open = _load_stream("res://assets/audio/ui_open.wav")
+	_ui_close = _load_stream("res://assets/audio/ui_close.wav")
+	_upgrade_buy = _load_stream("res://assets/audio/upgrade_buy.wav")
+	_station_unlock = _load_stream("res://assets/audio/station_unlock.wav")
+	_district_clear = _load_stream("res://assets/audio/district_clear.wav")
 
 	_wind_loop = _load_stream("res://assets/audio/winter_wind_loop.ogg", true)
 	_blower_loop = _load_stream("res://assets/audio/blower_loop.ogg", true)
@@ -133,10 +132,10 @@ func tick(delta: float, is_moving: bool, is_blowing: bool, is_unloading: bool) -
 		return
 
 	if is_moving and _step_cd <= 0.0 and not _snow_steps.is_empty():
-		_step_cd = _rng.randf_range(0.27, 0.34)
+		_step_cd = _rng.randf_range(0.30, 0.38)
 		var idx: int = _pick_varied_index(_snow_steps.size(), _last_step_idx)
 		_last_step_idx = idx
-		_play_one_shot(_snow_steps[idx], &"SFX", -11.5, _rng.randf_range(0.90, 1.12))
+		_play_one_shot(_snow_steps[idx], &"SFX", -12.0, _rng.randf_range(0.90, 1.12))
 
 	_update_continuous_loop(_blower_player, _blower_loop, is_blowing, -8.5, delta)
 	_update_continuous_loop(_hearth_player, _hearth_loop, is_unloading, -7.5, delta)
@@ -164,32 +163,29 @@ func _update_continuous_loop(
 
 func play_snow_scoop(is_crust_broken: bool) -> void:
 	if is_crust_broken and _crust_cd <= 0.0:
-		_crust_cd = 0.14
+		_crust_cd = 0.18
 		if not _crust_cracks.is_empty():
 			var c_idx: int = _rng.randi_range(0, _crust_cracks.size() - 1)
-			_play_one_shot(_crust_cracks[c_idx], &"SFX", -7.0, _rng.randf_range(0.92, 1.14))
+			_play_one_shot(_crust_cracks[c_idx], &"SFX", -7.5, _rng.randf_range(0.92, 1.14))
 		if _shovel_hit != null:
-			_play_one_shot(_shovel_hit, &"SFX", -12.0, _rng.randf_range(0.95, 1.12))
-		vibrate(14)
+			_play_one_shot(_shovel_hit, &"SFX", -12.5, _rng.randf_range(0.95, 1.12))
 	elif _scoop_cd <= 0.0 and not _snow_scoops.is_empty():
-		_scoop_cd = _rng.randf_range(0.18, 0.25)
+		_scoop_cd = _rng.randf_range(0.22, 0.28)
 		var idx: int = _pick_varied_index(_snow_scoops.size(), _last_scoop_idx)
 		_last_scoop_idx = idx
-		_play_one_shot(_snow_scoops[idx], &"SFX", -6.5, _rng.randf_range(0.88, 1.14))
+		_play_one_shot(_snow_scoops[idx], &"SFX", -7.0, _rng.randf_range(0.88, 1.14))
 
 
 func play_coin_clink() -> void:
 	if _coin_cd > 0.0 or _coins.is_empty():
 		return
-	_coin_cd = 0.14
+	_coin_cd = 0.20
 	var idx: int = _rng.randi_range(0, _coins.size() - 1)
-	_play_one_shot(_coins[idx], &"SFX", -8.0, _rng.randf_range(0.96, 1.12))
-	vibrate(8)
+	_play_one_shot(_coins[idx], &"SFX", -8.5, _rng.randf_range(0.96, 1.12))
 
 
 func play_ui_click() -> void:
 	_play_one_shot(_ui_click, &"UI", -5.0, _rng.randf_range(0.97, 1.04))
-	vibrate(6)
 
 
 func play_ui_open() -> void:
@@ -202,18 +198,18 @@ func play_ui_close() -> void:
 
 func play_upgrade_buy() -> void:
 	_play_one_shot(_upgrade_buy, &"UI", -3.0, 1.04)
-	vibrate(18)
+	vibrate(16)
 
 
 func play_station_unlock() -> void:
 	_play_one_shot(_station_latch, &"SFX", -4.0, 1.0)
 	_play_one_shot(_station_unlock, &"UI", -3.5, 1.0)
-	vibrate(32)
+	vibrate(28)
 
 
 func play_district_clear() -> void:
 	_play_one_shot(_district_clear, &"UI", -2.0, 1.0)
-	vibrate(45)
+	vibrate(40)
 
 
 func vibrate(duration_ms: int) -> void:
