@@ -39,8 +39,6 @@ var _trail_pool: SnowTrailPool = null
 var _last_five: LastFiveHighlighter = null
 var _sound_bank: GameSoundBank = null
 var _atmosphere_fx: WinterAtmosphereFX = null
-var _combo_pill: PanelContainer = null
-var _combo_label: Label = null
 
 var _stations: Array[UnloadStation] = []
 var _helpers: Array[HelperWorker] = []
@@ -729,10 +727,6 @@ func _process(delta: float) -> void:
 			_atmosphere_fx.set_dusk_factor(df)
 			_snow_renderer.set_dusk_factor(df)
 		_atmosphere_fx.tick(delta, player.velocity)
-		if player.orbit_camera != null:
-			var target_zoom_off: float = -float(_atmosphere_fx.combo_tier) * 0.45
-			player.orbit_camera.set_combo_zoom(target_zoom_off)
-		_update_combo_hud()
 
 
 func _physics_process(delta: float) -> void:
@@ -764,25 +758,6 @@ func _physics_process(delta: float) -> void:
 			var is_blower: bool = (tc.active_tool == ToolController.ToolType.BLOWER)
 			is_blowing_now = is_blower
 			var broke_crust: bool = int(work.get("crust_broken", 0)) > 0
-			if _atmosphere_fx != null:
-				var cleared_amt: float = float(work.get("cleared", 0.4))
-				var new_tier: int = _atmosphere_fx.register_snow_work(
-					maxf(cleared_amt, 0.35),
-					broke_crust,
-					player.global_position,
-					player.get_tool_forward_direction()
-				)
-				if broke_crust and player.orbit_camera != null:
-					player.orbit_camera.add_shake(0.22)
-				if new_tier > 0:
-					if player.orbit_camera != null:
-						player.orbit_camera.add_shake(0.28 + float(new_tier) * 0.12)
-					if new_tier == 1:
-						_show_toast("❄ СНЕЖНЫЙ ПОТОК x1.5!", Color(0.45, 0.92, 1.0, 1.0), 1.6)
-					elif new_tier == 2:
-						_show_toast("⚡ СНЕЖНЫЙ ВИХРЬ x2.0!", Color(1.0, 0.88, 0.32, 1.0), 1.8)
-					elif new_tier >= 3:
-						_show_toast("🔥 BLIZZARD FEVER x3.0!", Color(1.0, 0.56, 0.22, 1.0), 2.2)
 			if _sound_bank != null:
 				if not is_blower or broke_crust:
 					_sound_bank.play_snow_scoop(broke_crust)
@@ -887,8 +862,7 @@ func _tick_stations(delta: float) -> bool:
 			var was_full: bool = tc.is_backpack_full() or tc.full_bonus_armed
 			var extracted: float = tc.extract_snow(active_unload_rate * delta)
 			if extracted > 0.0:
-				var combo_m: float = _atmosphere_fx.combo_multiplier if _atmosphere_fx != null else 1.0
-				var mult: float = BALANCE_CONFIG_RES.coins_per_loose_snow * val_mult * prestige_multiplier * combo_m
+				var mult: float = BALANCE_CONFIG_RES.coins_per_loose_snow * val_mult * prestige_multiplier
 				if was_full:
 					mult *= full_bonus
 				coins += maxi(int(round(extracted * mult)), 1)
@@ -903,8 +877,6 @@ func _tick_stations(delta: float) -> bool:
 						player.get_backpack_world_position(),
 						st.get_intake_world_position()
 					)
-					if _atmosphere_fx != null:
-						_atmosphere_fx.spawn_spark_burst(st.get_intake_world_position() + Vector3(0.0, 0.4, 0.0), 5, true)
 		st.update_visuals(delta, player.global_position, coins, unloading_now)
 	return any_unloading
 
@@ -1293,56 +1265,3 @@ func toggle_day_dusk() -> void:
 		_sync_lookdev_button_label()
 		_save_dirty = true
 
-
-func _update_combo_hud() -> void:
-	if _atmosphere_fx == null or hud == null:
-		return
-	if _combo_pill == null:
-		_combo_pill = PanelContainer.new()
-		_combo_pill.name = "ComboFeverPill"
-		_combo_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_combo_pill.anchor_left = 0.5
-		_combo_pill.anchor_right = 0.5
-		_combo_pill.anchor_top = 0.0
-		_combo_pill.anchor_bottom = 0.0
-		_combo_pill.offset_left = -115.0
-		_combo_pill.offset_right = 115.0
-		_combo_pill.offset_top = 106.0
-		_combo_pill.offset_bottom = 142.0
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.08, 0.14, 0.24, 0.86)
-		sb.border_color = Color(0.45, 0.92, 1.0, 0.95)
-		sb.set_border_width_all(2)
-		sb.set_corner_radius_all(18)
-		sb.content_margin_left = 14.0
-		sb.content_margin_right = 14.0
-		_combo_pill.add_theme_stylebox_override("panel", sb)
-		_combo_label = Label.new()
-		_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_combo_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_combo_label.add_theme_font_size_override("font_size", 17)
-		_combo_pill.add_child(_combo_label)
-		hud.add_child(_combo_pill)
-		_combo_pill.visible = false
-
-	var tier: int = _atmosphere_fx.combo_tier
-	if tier <= 0 or _atmosphere_fx.combo_timer <= 0.01:
-		_combo_pill.visible = false
-		return
-	_combo_pill.visible = true
-	var sb_cur: StyleBoxFlat = _combo_pill.get_theme_stylebox("panel") as StyleBoxFlat
-	if tier == 1:
-		_combo_label.text = "❄ ПОТОК x1.5"
-		_combo_label.modulate = Color(0.55, 0.95, 1.0)
-		if sb_cur != null:
-			sb_cur.border_color = Color(0.45, 0.92, 1.0, 0.95)
-	elif tier == 2:
-		_combo_label.text = "⚡ ВИХРЬ x2.0"
-		_combo_label.modulate = Color(1.0, 0.90, 0.35)
-		if sb_cur != null:
-			sb_cur.border_color = Color(1.0, 0.84, 0.25, 0.98)
-	else:
-		_combo_label.text = "🔥 FEVER x3.0!"
-		_combo_label.modulate = Color(1.0, 0.62, 0.24)
-		if sb_cur != null:
-			sb_cur.border_color = Color(1.0, 0.50, 0.18, 1.0)

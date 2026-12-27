@@ -1,11 +1,10 @@
 class_name WinterAtmosphereFX
 extends Node3D
-## High-impact mobile-calibrated atmospheric & gameplay juice VFX controller (GL Compatibility, 60 FPS):
+## Mobile-calibrated atmospheric winter VFX controller (GL Compatibility, 60 FPS):
 ## 1. 3D Falling Snowfall around the player (1 MultiMeshInstance3D draw call, 220 flakes)
 ## 2. Aurora Borealis sky ribbon in Dusk mode (1 shader mesh)
 ## 3. Warm golden lantern halos & stove chimney embers/smoke (2 MultiMeshInstance3D draw calls)
 ## 4. Frosty breath puffs from the character's head bone (1 MultiMeshInstance3D draw call)
-## 5. Blizzard Fever / Snow-Clearing Combo Sparks & tier-up bursts (1 MultiMeshInstance3D draw call)
 
 const AURORA_SHADER: Shader = preload("res://src/vfx/aurora_borealis.gdshader")
 const SOFT_PARTICLE_SHADER: Shader = preload("res://src/vfx/soft_particle.gdshader")
@@ -13,7 +12,6 @@ const SOFT_PARTICLE_SHADER: Shader = preload("res://src/vfx/soft_particle.gdshad
 const SNOWFLAKE_COUNT: int = 220
 const EMBER_COUNT: int = 44
 const BREATH_COUNT: int = 18
-const SPARK_COUNT: int = 72
 
 var _player: Node3D = null
 var _head_skel: Skeleton3D = null
@@ -54,20 +52,6 @@ var _breath_max_life: PackedFloat32Array = PackedFloat32Array()
 var _breath_cd: float = 0.6
 var _breath_cursor: int = 0
 
-# 5. Blizzard Fever Combo System & Sparks
-var _spark_mm: MultiMeshInstance3D = null
-var _spark_pos: PackedVector3Array = PackedVector3Array()
-var _spark_vel: PackedVector3Array = PackedVector3Array()
-var _spark_life: PackedFloat32Array = PackedFloat32Array()
-var _spark_max_life: PackedFloat32Array = PackedFloat32Array()
-var _spark_is_gold: PackedByteArray = PackedByteArray()
-var _spark_cursor: int = 0
-
-var combo_score: float = 0.0
-var combo_timer: float = 0.0
-var combo_tier: int = 0 # 0=none, 1=x1.5, 2=x2.0, 3=x3.0 FEVER!
-var combo_multiplier: float = 1.0
-
 
 func setup(player_node: Node3D, world_root: Node3D, stations: Array) -> void:
 	_player = player_node
@@ -80,7 +64,6 @@ func setup(player_node: Node3D, world_root: Node3D, stations: Array) -> void:
 	_build_aurora()
 	_build_lantern_halos_and_embers(world_root, stations)
 	_build_breath_puffs()
-	_build_combo_sparks()
 
 
 func set_dusk_factor(dusk: float) -> void:
@@ -93,64 +76,9 @@ func set_dusk_factor(dusk: float) -> void:
 		_halo_mat.set_shader_parameter("tint_color", Color(1.0, 0.76, 0.32, glow_a))
 
 
-func register_snow_work(cleared_amount: float, broke_crust: bool, world_pos: Vector3, fwd_dir: Vector3) -> int:
-	## Call when player actively clears snow. Returns new combo_tier if player just leveled up a tier, else -1.
-	if cleared_amount <= 0.001:
-		return -1
-	combo_score += cleared_amount * (1.8 if broke_crust else 1.0)
-	combo_timer = 3.2
-
-	var old_tier: int = combo_tier
-	if combo_score >= 65.0:
-		combo_tier = 3
-		combo_multiplier = 3.0
-	elif combo_score >= 28.0:
-		combo_tier = 2
-		combo_multiplier = 2.0
-	elif combo_score >= 9.0:
-		combo_tier = 1
-		combo_multiplier = 1.5
-	else:
-		combo_tier = 0
-		combo_multiplier = 1.0
-
-	# Emit celebratory ice/gold sparks when carving crust or riding a combo streak
-	var burst: int = (6 if broke_crust else 2) + combo_tier * 2
-	var use_gold: bool = (combo_tier >= 2)
-	spawn_spark_burst(world_pos + fwd_dir * 0.65 + Vector3(0.0, 0.25, 0.0), burst, use_gold)
-
-	if combo_tier > old_tier:
-		spawn_spark_burst(world_pos + Vector3(0.0, 0.75, 0.0), 18, true)
-		return combo_tier
-	return -1
-
-
-func spawn_spark_burst(origin: Vector3, count: int, gold: bool = true) -> void:
-	if _spark_mm == null:
-		return
-	for _i in range(count):
-		var idx: int = _spark_cursor % SPARK_COUNT
-		_spark_cursor += 1
-		var ang: float = randf() * TAU
-		var spd: float = randf_range(1.6, 4.4)
-		_spark_pos[idx] = origin + Vector3(randf_range(-0.22, 0.22), randf_range(0.0, 0.22), randf_range(-0.22, 0.22))
-		_spark_vel[idx] = Vector3(cos(ang) * spd, randf_range(2.2, 5.2), sin(ang) * spd)
-		_spark_max_life[idx] = randf_range(0.38, 0.78)
-		_spark_life[idx] = _spark_max_life[idx]
-		_spark_is_gold[idx] = 1 if gold else 0
-
-
 func tick(delta: float, player_velocity: Vector3) -> void:
 	var dt: float = clampf(delta, 0.001, 0.05)
 	_time += dt
-
-	# Decay combo if player stops clearing
-	if combo_timer > 0.0:
-		combo_timer = maxf(combo_timer - dt, 0.0)
-		if combo_timer <= 0.0:
-			combo_score = 0.0
-			combo_tier = 0
-			combo_multiplier = 1.0
 
 	var anchor: Vector3 = _player.global_position if _player != null else Vector3.ZERO
 	_tick_snowfall(dt, anchor)
@@ -158,7 +86,6 @@ func tick(delta: float, player_velocity: Vector3) -> void:
 	_tick_halos()
 	_tick_embers(dt)
 	_tick_breath(dt, player_velocity)
-	_tick_sparks(dt)
 
 
 func _build_snowfall() -> void:
@@ -334,40 +261,6 @@ func _build_breath_puffs() -> void:
 		mm.set_instance_transform(i, zero_tf)
 
 
-func _build_combo_sparks() -> void:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.instance_count = SPARK_COUNT
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.18, 0.18)
-	var mat := ShaderMaterial.new()
-	mat.shader = SOFT_PARTICLE_SHADER
-	mat.set_shader_parameter("tint_color", Color(1.0, 1.0, 1.0, 1.0))
-	mat.set_shader_parameter("softness", 0.85)
-	mat.set_shader_parameter("use_additive_glow", 1.0)
-	quad.material = mat
-	mm.mesh = quad
-
-	_spark_mm = MultiMeshInstance3D.new()
-	_spark_mm.name = "ComboSparksMM"
-	_spark_mm.multimesh = mm
-	_spark_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_spark_mm)
-
-	_spark_pos.resize(SPARK_COUNT)
-	_spark_vel.resize(SPARK_COUNT)
-	_spark_life.resize(SPARK_COUNT)
-	_spark_max_life.resize(SPARK_COUNT)
-	_spark_is_gold.resize(SPARK_COUNT)
-	var zero_tf := Transform3D(Basis.from_scale(Vector3(0.001, 0.001, 0.001)), Vector3(0.0, -50.0, 0.0))
-	for i in range(SPARK_COUNT):
-		_spark_life[i] = 0.0
-		_spark_max_life[i] = 1.0
-		mm.set_instance_transform(i, zero_tf)
-		mm.set_instance_color(i, Color(0.5, 0.9, 1.0, 0.0))
-
-
 func _tick_snowfall(dt: float, anchor: Vector3) -> void:
 	if _snow_mm == null:
 		return
@@ -473,26 +366,3 @@ func _tick_breath(dt: float, player_velocity: Vector3) -> void:
 		var sc: float = (0.55 + u * 1.45) * sin(u * PI)
 		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(sc, sc, sc)), _breath_pos[i]))
 
-
-func _tick_sparks(dt: float) -> void:
-	if _spark_mm == null:
-		return
-	var mm: MultiMesh = _spark_mm.multimesh
-	var zero_tf := Transform3D(Basis.from_scale(Vector3(0.001, 0.001, 0.001)), Vector3(0.0, -50.0, 0.0))
-	for i in range(SPARK_COUNT):
-		if _spark_life[i] <= 0.0:
-			mm.set_instance_transform(i, zero_tf)
-			continue
-		_spark_life[i] -= dt
-		if _spark_life[i] <= 0.0:
-			mm.set_instance_transform(i, zero_tf)
-			continue
-		_spark_vel[i].y -= 7.8 * dt
-		_spark_pos[i] += _spark_vel[i] * dt
-		var u: float = clampf(_spark_life[i] / maxf(_spark_max_life[i], 0.01), 0.0, 1.0)
-		var sc: float = (0.4 + u * 1.35)
-		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(sc, sc, sc)), _spark_pos[i]))
-		if _spark_is_gold[i] == 1:
-			mm.set_instance_color(i, Color(1.0, 0.86, 0.30, u))
-		else:
-			mm.set_instance_color(i, Color(0.45, 0.94, 1.0, u))

@@ -48,13 +48,10 @@ var _touch_moved: Dictionary = {} # int touch_idx -> bool
 var _prev_pinch_dist: float = 0.0
 var _mouse_orbiting: bool = false
 
-# Cinematic opening swoop-in & dynamic gameplay juice
+# Cinematic opening swoop-in
 var _intro_active: bool = false
 var _intro_t: float = 0.0
 var _intro_dur: float = 1.65
-var _shake_trauma: float = 0.0
-var _shake_time: float = 0.0
-var _combo_zoom_offset: float = 0.0
 
 
 func setup(target_node: Node3D, rig_node: Node3D, camera_node: Camera3D) -> void:
@@ -92,13 +89,6 @@ func play_intro_swoop(duration_sec: float = 1.65) -> void:
 func cancel_intro_swoop() -> void:
 	_intro_active = false
 
-
-func add_shake(trauma: float) -> void:
-	_shake_trauma = clampf(_shake_trauma + trauma, 0.0, 1.0)
-
-
-func set_combo_zoom(zoom_offset: float) -> void:
-	_combo_zoom_offset = clampf(zoom_offset, -2.5, 2.5)
 
 
 func add_orbit(delta_yaw_rad: float, delta_pitch_deg: float = 0.0) -> void:
@@ -232,9 +222,6 @@ func step_camera(delta: float) -> void:
 	if absf(zoom_key) > 0.01:
 		add_zoom(zoom_key * 14.0 * delta)
 
-	_shake_time += delta
-	_shake_trauma = maxf(_shake_trauma - 2.4 * delta, 0.0)
-
 	var eff_orbit_smooth: float = 2.6 if _intro_active else orbit_smooth
 	var eff_zoom_smooth: float = 2.4 if _intro_active else zoom_smooth
 	if _intro_active:
@@ -248,7 +235,7 @@ func step_camera(delta: float) -> void:
 
 	yaw = lerp_angle(yaw, _target_yaw, orbit_t)
 	pitch_deg = lerpf(pitch_deg, _target_pitch_deg, orbit_t)
-	distance = lerpf(distance, clampf(_target_distance + _combo_zoom_offset, min_distance, max_distance), zoom_t)
+	distance = lerpf(distance, _target_distance, zoom_t)
 
 	var desired_focus: Vector3 = _target_node.global_position + Vector3(0.0, focus_height_offset, 0.0)
 	_smoothed_focus = _smoothed_focus.lerp(desired_focus, follow_t)
@@ -276,14 +263,8 @@ func _apply_camera_transform() -> void:
 				var to_cam: Vector3 = (desired_pos - _smoothed_focus).normalized()
 				var safe_dist: float = maxf(_smoothed_focus.distance_to(hit_pos) - 0.60, 4.5)
 				desired_pos = _smoothed_focus + to_cam * safe_dist
-	var shake_mag: float = _shake_trauma * _shake_trauma * 0.28
-	var shake_off := Vector3(
-		sin(_shake_time * 43.0) * shake_mag,
-		cos(_shake_time * 37.0) * shake_mag * 0.7,
-		sin(_shake_time * 51.0 + 1.3) * shake_mag
-	)
-	_rig_node.global_position = desired_pos + shake_off
-	_camera.look_at(_smoothed_focus + shake_off * 0.35, Vector3.UP)
+	_rig_node.global_position = desired_pos
+	_camera.look_at(_smoothed_focus, Vector3.UP)
 
 
 func _compute_pinch_distance() -> float:
