@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
-  "asset": "player_cleaner",
-  "timestamp_utc": "2026-12-26T15:28:49Z",
+  "asset": "asset",
+  "timestamp_utc": "2026-12-27T02:21:39Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 8,
-      "vertices": 3290,
-      "edges": 6822,
-      "faces": 3604,
-      "triangles": 6436,
+      "vertices": 5688,
+      "edges": 11770,
+      "faces": 6354,
+      "triangles": 10832,
       "face_types": {
-        "quads": 2832,
-        "tris": 772,
+        "quads": 4478,
+        "tris": 1876,
         "ngons": 0,
-        "quad_ratio": 0.7858
+        "quad_ratio": 0.7048
       }
     },
     "integrity": {
@@ -39,23 +39,23 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.3465,
-        -0.2594,
+        -0.3622,
+        -0.198,
         0.0
       ],
       "world_bbox_max_m": [
-        0.3465,
-        0.4533,
-        1.648
+        0.3622,
+        0.3631,
+        1.6251
       ],
       "dimensions_m": [
-        0.6929,
-        0.7127,
-        1.648
+        0.7245,
+        0.561,
+        1.6251
       ],
       "bottom_center_m": [
         0.0,
-        0.0969,
+        0.0825,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -63,21 +63,24 @@
     "uvs": {
       "objects_missing_uv": [],
       "out_of_bounds_uv_faces": 0,
-      "zero_area_uv_faces": 0
+      "zero_area_uv_faces": 908
     },
     "materials": {
-      "slot_count": 10,
+      "slot_count": 13,
       "names": [
-        "Hero_BeigeFur",
-        "Hero_BrownBoot",
-        "Hero_CharcoalLeg",
-        "Hero_DotEye",
-        "Hero_LeatherStrap",
+        "Hero_AnimeFace",
+        "Hero_BootLeather",
+        "Hero_BrassHardware",
+        "Hero_CharcoalPants",
+        "Hero_ChestnutHair",
+        "Hero_CleanSkin",
+        "Hero_CreamFur",
+        "Hero_DarkStrap",
         "Hero_MustardJacket",
-        "Hero_PeachSkin",
         "Hero_RedKnit",
+        "Hero_RubberSole",
         "Hero_Snowball",
-        "Hero_WovenPack"
+        "Hero_WovenWicker"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -101,7 +104,7 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 6436,
+      "value": 10832,
       "threshold": "<= 11000"
     },
     {
