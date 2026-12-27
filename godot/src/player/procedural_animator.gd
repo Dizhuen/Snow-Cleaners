@@ -1,15 +1,9 @@
 class_name ProceduralAnimator
 extends RefCounted
 ## Full-body 22-bone procedural Skeleton3D animation engine for Snow Cleaners.
-## Architecture:
-##   1. 2nd-order spring-damper physics (Spring1D / Spring3D) with real impulse injection
-##   2. World-space foot-locking step machine (zero foot-sliding, predictive stride, turn-in-place pivots,
-##      landing impact impulses into hips/chest/backpack, heel-strike -> flat -> toe-off ankle/toe roll)
-##   3. Phase-delayed spine wave propagation (Hips -> Spine -> Chest -> UpperChest -> Neck -> Head)
-##      with start anticipation, stop follow-through, centrifugal turn banking, and deep-snow crouch
-##   4. Layered idle personality director (contrapposto weight transfer, ribcage+clavicle breathing,
-##      curious glance & head tilt, playful shovel check-tap, cozy winter shrug/stretch)
-##   5. Live tool-locked 2-bone analytical arm IK + clavicle protraction + dynamic elbow poles + wrist curl.
+## Uses distance-integrated biomechanical gait (never drags/breaks at 5.4 m/s arcade run speed),
+## exact 2-bone analytical leg & arm IK, 2nd-order spring-damper physics with real foot-strike impulses,
+## phase-delayed spine/chest/backpack overlap, centrifugal turn banking, and layered idle personality.
 
 
 class Spring1D:
@@ -30,43 +24,21 @@ class Spring1D:
 		return val
 
 
-class FootState:
-	var side: float = 1.0  # +1.0 = Left, -1.0 = Right
-	var planted_world: Vector3 = Vector3.ZERO
-	var start_world: Vector3 = Vector3.ZERO
-	var target_world: Vector3 = Vector3.ZERO
-	var current_world: Vector3 = Vector3.ZERO
-	var planted_yaw: float = 0.0
-	var start_yaw: float = 0.0
-	var stepping: bool = false
-	var step_t: float = 1.0
-	var step_duration: float = 0.22
-	var step_lift: float = 0.14
-	var last_step_len: float = 0.0
-
-	func _init(p_side: float) -> void:
-		side = p_side
-
-
 var _skeleton: Skeleton3D = null
 var _bones: Dictionary = {}      # bone_name -> bone_idx
 var _rest_rot: Dictionary = {}   # bone_idx -> Quaternion
 var _rest_pos: Dictionary = {}   # bone_idx -> Vector3
-var _initialized_world: bool = false
 
-# Foot-locking stepper state (index 0 = Left, index 1 = Right)
-var _feet: Array[FootState] = []
-var _last_step_foot: int = 1
-var _step_impulse_side: float = 1.0
-
-# Time & locomotion blending
+# Distance-integrated gait state (immune to 5.4 m/s foot-dragging!)
 var _time: float = 0.0
+var _gait_phase: float = 0.0
+var _prev_step_half: int = 0
 var _move_blend: float = 0.0
 var _effort_blend: float = 0.0
-var _stride_cycle: float = 0.0
+var _local_move_dir: Vector2 = Vector2(0.0, 1.0)  # (x = strafe, y = forward) in visual_root space
 var _shovel_effort_phase: float = 0.0
 
-# 2nd-order physics springs for organic weight, overlap & follow-through
+# 2nd-order spring-damper channels for organic weight, overlap & follow-through
 var _hips_y := Spring1D.new()
 var _hips_x := Spring1D.new()
 var _hips_z := Spring1D.new()
@@ -89,14 +61,15 @@ var _shovel_z := Spring1D.new()
 var _shovel_pitch := Spring1D.new()
 var _shovel_yaw := Spring1D.new()
 
-# Idle personality director (cycles through charming organic behaviors!)
+# Idle personality director
 var _idle_timer: float = 0.0
 var _fidget_kind: int = 0       # 0 = contrapposto, 1 = glance+tilt, 2 = shovel tap, 3 = cozy stretch
 var _fidget_t: float = 0.0
 var _fidget_dur: float = 2.6
 var _fidget_dir: float = 1.0
-var _next_fidget_at: float = 2.4
+var _next_fidget_at: float = 2.2
 var _weight_shift_side: float = 1.0
+var _weight_shift_smooth: float = 1.0
 var _weight_shift_timer: float = 0.0
 
 
@@ -105,9 +78,6 @@ func bind(skeleton: Skeleton3D) -> void:
 	_bones.clear()
 	_rest_rot.clear()
 	_rest_pos.clear()
-	_feet.clear()
-	_feet.append(FootState.new(1.0))
-	_feet.append(FootState.new(-1.0))
 	if _skeleton == null:
 		return
 	for bname: String in [
@@ -132,17 +102,19 @@ func get_bone_names() -> PackedStringArray:
 	return out
 
 
-func reset(visual_root: Node3D = null) -> void:
-	_initialized_world = false
+func reset(_visual_root: Node3D = null) -> void:
+	_gait_phase = 0.0
+	_prev_step_half = 0
 	_move_blend = 0.0
 	_effort_blend = 0.0
-	_stride_cycle = 0.0
+	_local_move_dir = Vector2(0.0, 1.0)
 	_shovel_effort_phase = 0.0
 	_idle_timer = 0.0
 	_fidget_kind = 0
 	_fidget_t = 0.0
-	_next_fidget_at = 2.4
+	_next_fidget_at = 2.2
 	_weight_shift_side = 1.0
+	_weight_shift_smooth = 1.0
 	_weight_shift_timer = 0.0
 	for sp: Spring1D in [
 		_hips_y, _hips_x, _hips_z, _hips_yaw, _hips_roll,
@@ -151,39 +123,45 @@ func reset(visual_root: Node3D = null) -> void:
 		_shovel_x, _shovel_y, _shovel_z, _shovel_pitch, _shovel_yaw
 	]:
 		sp.reset(0.0)
-	if visual_root != null:
-		_snap_feet_to_visual_root(visual_root)
 
 
 func trigger_wall_bump(bump_side: float) -> void:
-	_spine_pitch.impulse(-3.2)
-	_chest_pitch.impulse(-4.0)
-	_spine_roll.impulse(bump_side * 2.8)
-	_hips_y.impulse(-0.55)
-	_shovel_z.impulse(-1.4)
-	_shovel_pitch.impulse(-2.8)
+	_spine_pitch.impulse(-3.0)
+	_chest_pitch.impulse(-3.8)
+	_spine_roll.impulse(bump_side * 2.6)
+	_hips_y.impulse(-0.50)
+	_shovel_z.impulse(-1.2)
+	_shovel_pitch.impulse(-2.5)
 
 
-func _snap_feet_to_visual_root(visual_root: Node3D) -> void:
-	var vr_yaw: float = visual_root.global_rotation.y
-	for i in range(_feet.size()):
-		var f: FootState = _feet[i]
-		var idle_z: float = 0.042 if f.side > 0.0 else -0.052
-		var world_p: Vector3 = visual_root.to_global(Vector3(f.side * 0.088, 0.089, idle_z))
-		f.planted_world = world_p
-		f.start_world = world_p
-		f.target_world = world_p
-		f.current_world = world_p
-		f.planted_yaw = vr_yaw
-		f.start_yaw = vr_yaw
-		f.stepping = false
-		f.step_t = 1.0
-	_initialized_world = true
-
-
-static func _quintic(t: float) -> float:
-	var x: float = clampf(t, 0.0, 1.0)
-	return x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
+static func _eval_gait_foot(phase: float, stride_half: float, step_h: float) -> Vector4:
+	## Clean biomechanical stride cycle guaranteed to stay symmetric around hips at ANY speed.
+	## Returns Vector4(stride_offset, y_lift, foot_pitch_rad, heel_lift_stance).
+	var u: float = fposmod(phase / TAU, 1.0)
+	if u < 0.46:
+		# Swing phase (0.0 -> 0.46): snappy knee lift from -stride_half (back) to +stride_half (front)
+		var t: float = u / 0.46
+		var q: float = t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+		var s_off: float = lerpf(-stride_half, stride_half, q)
+		var lift: float = pow(sin(t * PI), 0.78) * step_h
+		# Right-hand rule around +X: +pitch = toe DOWN (plantarflex), -pitch = toe UP (dorsiflex)
+		var pitch: float = lerpf(0.36, -0.26, q) * sin(t * PI * 0.88 + 0.12)
+		return Vector4(s_off, lift, pitch, 0.0)
+	else:
+		# Stance phase (0.46 -> 1.0): planted firmly on snow, linear backward sweep +stride_half -> -stride_half
+		var t: float = (u - 0.46) / 0.54
+		var s_off: float = lerpf(stride_half, -stride_half, t)
+		var pitch: float = 0.0
+		var heel_lift: float = 0.0
+		if t < 0.18:
+			# Heel-strike: toes start UP (-0.26 rad) and roll smoothly flat to 0.0
+			pitch = lerpf(-0.26, 0.0, t / 0.18)
+		elif t > 0.68:
+			# Toe-off: heel rises, toes push DOWN (+0.42 rad)
+			var push_t: float = (t - 0.68) / 0.32
+			pitch = push_t * 0.42
+			heel_lift = push_t * 0.042
+		return Vector4(s_off, 0.0, pitch, heel_lift)
 
 
 func update(
@@ -214,16 +192,45 @@ func update(
 	_effort_blend = lerpf(_effort_blend, clampf(snow_effort, 0.0, 1.0), minf(9.0 * dt, 1.0))
 	var idle_w: float = 1.0 - _move_blend
 
-	if not _initialized_world:
-		_snap_feet_to_visual_root(visual_root)
+	# Track local movement direction in visual_root space so turns/diagonals step cleanly along velocity!
+	if horiz_speed > 0.15:
+		var local_v: Vector3 = visual_root.global_transform.basis.inverse() * flat_vel
+		var lv2 := Vector2(local_v.x, local_v.z)
+		if lv2.length_squared() > 0.001:
+			lv2 = lv2.normalized()
+			# Keep primary stride mostly forward (+Z) with subtle lateral tracking during sharp turns
+			lv2.x = clampf(lv2.x, -0.45, 0.45)
+			lv2.y = maxf(lv2.y, 0.70)
+			_local_move_dir = _local_move_dir.lerp(lv2.normalized(), minf(14.0 * dt, 1.0))
 	else:
-		# Snap cleanly if player teleported across districts
-		var dist_from_feet: float = visual_root.global_position.distance_to(_feet[0].current_world)
-		if dist_from_feet > 2.2:
-			_snap_feet_to_visual_root(visual_root)
+		_local_move_dir = _local_move_dir.lerp(Vector2(0.0, 1.0), minf(10.0 * dt, 1.0))
 
 	# ------------------------------------------------------------------
-	# 1. IDLE PERSONALITY DIRECTOR (organic breathing, weight shift, fidgets)
+	# 1. DISTANCE-INTEGRATED GAIT PHASE & REAL FOOT-STRIKE IMPULSES
+	# ------------------------------------------------------------------
+	if horiz_speed > 0.08:
+		# 1 full 2-step cycle = 1.38m at walk -> 1.72m at full 5.4 m/s run (~3.1 cycles/s = crisp anime jog!)
+		var cycle_dist: float = lerpf(1.38, 1.72, clampf(speed_norm, 0.0, 1.0))
+		var step_dist: float = horiz_speed * dt
+		_gait_phase += (step_dist / cycle_dist) * TAU
+		# Detect exact foot-strike landings (u = 0.46 for Left, u = 0.96 for Right) -> inject physical weight!
+		var cur_half: int = int(floor((_gait_phase / TAU - 0.46) * 2.0))
+		if cur_half != _prev_step_half:
+			_prev_step_half = cur_half
+			var landing_side: float = 1.0 if (cur_half % 2 == 0) else -1.0
+			var impact: float = clampf(0.28 + speed_norm * 0.48 + _effort_blend * 0.22, 0.25, 1.05)
+			_hips_y.impulse(-0.48 * impact)
+			_hips_x.impulse(landing_side * 0.18 * impact)
+			_hips_roll.impulse(landing_side * 0.45 * impact)
+			_chest_pitch.impulse(0.42 * impact)
+			_shovel_y.impulse(-0.14 * impact)
+	else:
+		# Smoothly settle _gait_phase toward a grounded double-support rest angle when stopping
+		var nearest_rest: float = roundf((_gait_phase - PI * 0.72) / PI) * PI + PI * 0.72
+		_gait_phase = lerpf(_gait_phase, nearest_rest, minf(6.0 * dt, 1.0))
+
+	# ------------------------------------------------------------------
+	# 2. IDLE PERSONALITY DIRECTOR (organic breathing, weight shift, fidgets)
 	# ------------------------------------------------------------------
 	var fidget_head_yaw: float = 0.0
 	var fidget_head_pitch: float = 0.0
@@ -241,7 +248,6 @@ func update(
 			_weight_shift_timer = 0.0
 			_weight_shift_side = -_weight_shift_side
 		if _fidget_kind == 0 and _idle_timer >= _next_fidget_at:
-			# Pick next charming idle micro-behavior deterministically but naturally varied
 			var pick: int = int(floor(_time * 1.37)) % 3
 			_fidget_kind = pick + 1
 			_fidget_t = 0.0
@@ -250,16 +256,12 @@ func update(
 		if _fidget_kind > 0:
 			_fidget_t += dt
 			var u: float = clampf(_fidget_t / maxf(_fidget_dur, 0.1), 0.0, 1.0)
-			# Smooth envelope (fast ease-in, natural hold, gentle ease-out)
-			var env: float = sin(u * PI)
-			env = pow(clampf(env, 0.0, 1.0), 0.75) * idle_w
+			var env: float = pow(clampf(sin(u * PI), 0.0, 1.0), 0.75) * idle_w
 			if _fidget_kind == 1:
-				# Curious glance & charming head tilt
 				fidget_head_yaw = _fidget_dir * 0.42 * env
 				fidget_head_roll = -_fidget_dir * 0.15 * env
 				fidget_head_pitch = -0.06 * env
 			elif _fidget_kind == 2:
-				# Playful shovel check-tap (double bob of the handle while glancing at blade)
 				var tap: float = sin(u * TAU * 2.0) * env
 				fidget_shovel_x = _fidget_dir * 0.065 * env
 				fidget_shovel_y = 0.032 * env + 0.022 * tap
@@ -267,7 +269,6 @@ func update(
 				fidget_head_pitch = 0.14 * env
 				fidget_head_yaw = _fidget_dir * 0.14 * env
 			elif _fidget_kind == 3:
-				# Cozy winter deep breath / shoulder shrug-stretch
 				fidget_shrug = 0.14 * env
 				fidget_chest_lift = -0.11 * env
 				fidget_head_pitch = -0.10 * env
@@ -279,155 +280,59 @@ func update(
 		_idle_timer = 0.0
 		_fidget_kind = 0
 
+	_weight_shift_smooth = lerpf(_weight_shift_smooth, _weight_shift_side, minf(2.4 * dt, 1.0))
 	var breath: float = sin(_time * 2.25)
 	var breath_lag: float = sin(_time * 2.25 - 0.50)
 
 	# ------------------------------------------------------------------
-	# 2. WORLD-SPACE FOOT-LOCKING STEP MACHINE (zero foot-sliding!)
+	# 3. EVALUATE SYMMETRIC GROUNDED FOOT TARGETS IN SKELETON SPACE
 	# ------------------------------------------------------------------
-	var vr_yaw: float = visual_root.global_rotation.y
-	var ground_y: float = visual_root.global_position.y
-	var stance_x: float = 0.086 + 0.024 * _move_blend + 0.026 * _effort_blend
-	var predict_t: float = 0.135 + 0.035 * _move_blend
-	var vel_predict: Vector3 = flat_vel * predict_t
-	if vel_predict.length() > 0.34:
-		vel_predict = vel_predict.normalized() * 0.34
+	var stride_half: float = (0.29 + 0.06 * clampf(speed_norm, 0.0, 1.0) + 0.02 * _effort_blend) * _move_blend
+	var step_h: float = (0.115 + 0.050 * clampf(speed_norm, 0.0, 1.0) + 0.055 * _effort_blend) * _move_blend
+	var stance_x: float = 0.088 + 0.022 * _move_blend + 0.022 * _effort_blend
 
-	var ideal_world: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-	for i in range(2):
-		var f: FootState = _feet[i]
-		# Relaxed asymmetric contrapposto stance when idle; centered dynamic stride when moving
-		var idle_z: float = (0.048 * _weight_shift_side) if f.side > 0.0 else (-0.048 * _weight_shift_side)
-		var local_ideal := Vector3(f.side * stance_x, 0.089, lerpf(idle_z, 0.015, _move_blend))
-		var base_world: Vector3 = visual_root.to_global(local_ideal)
-		base_world.y = ground_y + 0.089
-		ideal_world[i] = base_world + vel_predict
+	var gl: Vector4 = _eval_gait_foot(_gait_phase, stride_half, step_h)
+	var gr: Vector4 = _eval_gait_foot(_gait_phase + PI, stride_half, step_h)
 
-	# Check whether either foot should trigger a new world-space step
-	var f0: FootState = _feet[0]
-	var f1: FootState = _feet[1]
-	for i in range(2):
-		var f: FootState = _feet[i]
-		var other: FootState = _feet[1 - i]
-		if f.stepping:
-			continue
-		# Allow next step only when the other foot is planted (or >82% done during fast sprint)
-		var other_ready: bool = (not other.stepping) or (speed_norm > 0.75 and other.step_t > 0.82)
-		if not other_ready:
-			continue
-		var err_xz := Vector2(f.planted_world.x - ideal_world[i].x, f.planted_world.z - ideal_world[i].z).length()
-		var err_yaw: float = absf(wrapf(vr_yaw - f.planted_yaw, -PI, PI))
-		var trigger_dist: float = lerpf(0.085, 0.175, _move_blend)
-		# Prefer alternating legs when both are close to threshold
-		if i == _last_step_foot and err_xz < trigger_dist * 1.35 and err_yaw < 0.65:
-			continue
-		if err_xz > trigger_dist or err_yaw > 0.56:
-			f.stepping = true
-			f.step_t = 0.0
-			f.start_world = f.planted_world
-			f.start_yaw = f.planted_yaw
-			f.target_world = ideal_world[i]
-			f.last_step_len = err_xz
-			f.step_duration = clampf(lerpf(0.24, 0.165, _move_blend) + _effort_blend * 0.04, 0.15, 0.28)
-			f.step_lift = clampf(0.095 + err_xz * 0.28 + _effort_blend * 0.075, 0.09, 0.22)
-			_last_step_foot = i
-			_step_impulse_side = f.side
-			# Push-off upward impulse as the foot launches into swing
-			_hips_y.impulse(0.18 * _move_blend)
-			break
+	var idle_z_l: float = 0.036
+	var idle_z_r: float = -0.036
 
-	# Advance stepping feet & detect real foot-strike landings!
-	var foot_local_pos: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-	var foot_pitch: Array[float] = [0.0, 0.0]
-	var foot_yaw_local: Array[float] = [0.0, 0.0]
-	var stride_signal: float = 0.0  # -1..+1 continuous hip/shoulder counter-swing derived from real foot Z!
+	var foot_l_pos := Vector3(
+		stance_x + gl.x * _local_move_dir.x,
+		0.089 + (gl.y + gl.w) * _move_blend,
+		lerpf(idle_z_l, gl.x * _local_move_dir.y, _move_blend)
+	)
+	var foot_r_pos := Vector3(
+		-stance_x + gr.x * _local_move_dir.x,
+		0.089 + (gr.y + gr.w) * _move_blend,
+		lerpf(idle_z_r, gr.x * _local_move_dir.y, _move_blend)
+	)
 
-	for i in range(2):
-		var f: FootState = _feet[i]
-		if f.stepping:
-			f.step_t += dt / maxf(f.step_duration, 0.05)
-			# Continuously track predictive landing spot during first 65% of swing so turns feel razor-responsive
-			if f.step_t < 0.65:
-				f.target_world = f.target_world.lerp(ideal_world[i], minf(14.0 * dt, 1.0))
-			if f.step_t >= 1.0:
-				# REAL FOOT-STRIKE LANDING! Inject weight into hips, torso & backpack!
-				f.step_t = 1.0
-				f.stepping = false
-				f.planted_world = f.target_world
-				f.planted_world.y = ground_y + 0.089
-				f.current_world = f.planted_world
-				f.planted_yaw = vr_yaw
-				var impact: float = clampf(0.30 + speed_norm * 0.50 + _effort_blend * 0.25, 0.25, 1.1)
-				_hips_y.impulse(-0.52 * impact)
-				_hips_x.impulse(f.side * 0.20 * impact)
-				_hips_roll.impulse(f.side * 0.55 * impact)
-				_chest_pitch.impulse(0.55 * impact)
-				_shovel_y.impulse(-0.18 * impact)
-			else:
-				var q: float = _quintic(f.step_t)
-				var pos: Vector3 = f.start_world.lerp(f.target_world, q)
-				# Early-peaking asymmetric lift arc (crisp knee-driven step!)
-				var lift: float = sin(pow(f.step_t, 0.78) * PI) * f.step_lift
-				pos.y = ground_y + 0.089 + lift
-				f.current_world = pos
-				# Toe-off -> mid-swing relax -> heel-strike anticipation
-				if f.step_t < 0.28:
-					foot_pitch[i] = lerpf(-0.34, -0.14, f.step_t / 0.28)
-				else:
-					foot_pitch[i] = lerpf(-0.14, 0.26, (f.step_t - 0.28) / 0.72)
-				var cur_yaw: float = lerp_angle(f.start_yaw, vr_yaw, q)
-				foot_yaw_local[i] = wrapf(cur_yaw - vr_yaw, -PI, PI)
-		else:
-			f.planted_world.y = ground_y + 0.089
-			f.current_world = f.planted_world
-			foot_yaw_local[i] = wrapf(f.planted_yaw - vr_yaw, -PI, PI)
-
-		var loc: Vector3 = visual_root.to_local(f.current_world)
-		# Clamp horizontal offset inside anatomical leg reach so legs NEVER hyper-extend
-		var hip_x: float = f.side * 0.069
-		var rel_xz := Vector2(loc.x - hip_x, loc.z)
-		if rel_xz.length() > 0.44:
-			rel_xz = rel_xz.normalized() * 0.44
-			loc.x = hip_x + rel_xz.x
-			loc.z = rel_xz.y
-		foot_local_pos[i] = loc
-
-		# Grounded stance roll: heel-strike settle when ahead, push-off toe-roll when trailing behind!
-		if not f.stepping:
-			if loc.z > 0.08:
-				foot_pitch[i] = clampf((loc.z - 0.08) * 0.9, 0.0, 0.18)
-			elif loc.z < -0.06:
-				foot_pitch[i] = clampf((loc.z + 0.06) * 1.45, -0.36, 0.0)
-				# Natural heel lift as the back foot rolls onto its toes during push-off!
-				foot_local_pos[i].y += clampf((-loc.z - 0.06) * 0.18, 0.0, 0.045)
-
-	# Derive true biomechanically synced stride signal directly from actual Left vs Right foot separation!
-	stride_signal = clampf((foot_local_pos[0].z - foot_local_pos[1].z) / 0.44, -1.0, 1.0)
-	_shovel_effort_phase += dt * (4.6 + speed_norm * 4.2 + _effort_blend * 2.4)
+	var stride_signal: float = clampf((foot_l_pos.z - foot_r_pos.z) / 0.58, -1.0, 1.0)
+	_shovel_effort_phase += dt * (4.4 + speed_norm * 4.0 + _effort_blend * 2.2)
 
 	# ------------------------------------------------------------------
-	# 3. LIVE SHOVEL / SNOWBLOWER KINEMATICS (driven by 2nd-order springs!)
+	# 4. LIVE SHOVEL KINEMATICS (2nd-order spring physics!)
 	# ------------------------------------------------------------------
 	var shovel_thrust: float = 0.0
 	if shovel_visual != null and shovel_visual.visible:
-		# Rhythmic anticipation -> drive thrust -> follow-through synced to real steps & snow effort!
-		var idle_sway_x: float = sin(_time * 0.95) * 0.025 * idle_w
-		var idle_bob_y: float = breath * 0.016 * idle_w
+		var idle_sway_x: float = sin(_time * 0.95) * 0.024 * idle_w
+		var idle_bob_y: float = breath * 0.015 * idle_w
 		var idle_bob_z: float = cos(_time * 2.25) * 0.014 * idle_w
 
 		var effort_wave: float = sin(_shovel_effort_phase)
-		# Asymmetric scoop curve: snappy forward push, smoother pull-back anticipation
-		var scoop_push: float = (effort_wave + 0.25 * sin(_shovel_effort_phase * 2.0)) * (0.045 * _move_blend + 0.068 * _effort_blend)
-		var step_drive_z: float = stride_signal * 0.048 * _move_blend
-		var step_sweep_x: float = stride_signal * 0.052 * _move_blend + clampf(-turn_rate * 0.022, -0.075, 0.075)
-		var step_dip_y: float = (-absf(stride_signal) * 0.022 - _effort_blend * 0.032) * _move_blend
+		var gait_bounce: float = sin(_gait_phase * 2.0) * _move_blend
+		var scoop_push: float = (effort_wave + 0.25 * sin(_shovel_effort_phase * 2.0)) * (0.032 * _move_blend + 0.068 * _effort_blend)
+		var step_drive_z: float = stride_signal * 0.068 * _move_blend
+		var step_sweep_x: float = stride_signal * 0.065 * _move_blend + clampf(-turn_rate * 0.025, -0.08, 0.08)
+		var step_dip_y: float = (gait_bounce * 0.032 - absf(stride_signal) * 0.018 - _effort_blend * 0.030) * _move_blend
 
 		shovel_thrust = scoop_push + step_drive_z
 		var tgt_sx: float = idle_sway_x + step_sweep_x + fidget_shovel_x
 		var tgt_sy: float = idle_bob_y + step_dip_y + fidget_shovel_y
-		var tgt_sz: float = idle_bob_z + shovel_thrust - wall_bump_wave * 0.075
-		var tgt_sp: float = -_effort_blend * 0.17 - scoop_push * 1.4 - wall_bump_wave * 0.18 + breath * 0.025 * idle_w + fidget_shovel_pitch
-		var tgt_syaw: float = stride_signal * 0.11 * _move_blend + clampf(-turn_rate * 0.04, -0.15, 0.15) + fidget_shovel_x * 1.4
+		var tgt_sz: float = maxf(idle_bob_z + shovel_thrust - wall_bump_wave * 0.070, -0.032)
+		var tgt_sp: float = -_effort_blend * 0.18 - scoop_push * 1.45 - gait_bounce * 0.085 - wall_bump_wave * 0.17 + breath * 0.030 * idle_w + fidget_shovel_pitch
+		var tgt_syaw: float = stride_signal * 0.14 * _move_blend + clampf(-turn_rate * 0.045, -0.16, 0.16) + fidget_shovel_x * 1.4
 
 		shovel_visual.position.x = _shovel_x.step(tgt_sx, 95.0, 13.0, dt)
 		shovel_visual.position.y = shovel_rest_y + _shovel_y.step(tgt_sy, 110.0, 14.0, dt)
@@ -436,16 +341,17 @@ func update(
 		shovel_visual.rotation.y = _shovel_yaw.step(tgt_syaw, 90.0, 12.5, dt)
 
 	# ------------------------------------------------------------------
-	# 4. FULL-BODY SPRING-DAMPER SPINE CHAIN (Hips -> Spine -> Chest -> Head)
+	# 5. FULL-BODY SPRING-DAMPER SPINE CHAIN (Hips -> Spine -> Chest -> Head)
 	# ------------------------------------------------------------------
-	# Hips height drops naturally with stride spread (pelvic triangle!), deep snow crouch, and landing impulses!
-	var foot_spread: float = absf(foot_local_pos[0].z - foot_local_pos[1].z)
-	var crouch_from_spread: float = -foot_spread * 0.11
-	var tgt_hips_y: float = crouch_from_spread - 0.022 * _move_blend - 0.055 * _effort_blend + (-0.018 + breath * 0.009) * idle_w
-	var tgt_hips_x: float = stride_signal * 0.035 * _move_blend + (_weight_shift_side * 0.032) * idle_w
-	var tgt_hips_z: float = 0.032 * _move_blend + 0.038 * _effort_blend
-	var tgt_hips_yaw: float = stride_signal * 0.22 * _move_blend + (_weight_shift_side * 0.075) * idle_w
-	var tgt_hips_roll: float = -stride_signal * 0.095 * _move_blend + (_weight_shift_side * 0.068) * idle_w
+	var foot_spread: float = absf(foot_l_pos.z - foot_r_pos.z)
+	# Tall, springy anime jog: subtle vault upward at passing phase, natural dip at full stride & landing!
+	var gait_vault: float = (0.026 * (1.0 - clampf(foot_spread / 0.65, 0.0, 1.0))) * _move_blend
+	var crouch_from_spread: float = -foot_spread * 0.052
+	var tgt_hips_y: float = crouch_from_spread + gait_vault - 0.008 * _move_blend - 0.042 * _effort_blend + (-0.010 + breath * 0.009) * idle_w
+	var tgt_hips_x: float = stride_signal * 0.038 * _move_blend + (_weight_shift_smooth * 0.036) * idle_w
+	var tgt_hips_z: float = 0.024 * _move_blend + 0.032 * _effort_blend
+	var tgt_hips_yaw: float = stride_signal * 0.26 * _move_blend + (_weight_shift_smooth * 0.078) * idle_w
+	var tgt_hips_roll: float = -stride_signal * 0.095 * _move_blend + (_weight_shift_smooth * 0.065) * idle_w
 
 	var hy_val: float = _hips_y.step(tgt_hips_y, 130.0, 13.5, dt)
 	var hx_val: float = _hips_x.step(tgt_hips_x, 85.0, 11.5, dt)
@@ -453,70 +359,65 @@ func update(
 	var hyaw_val: float = _hips_yaw.step(tgt_hips_yaw, 95.0, 12.0, dt)
 	var hroll_val: float = _hips_roll.step(tgt_hips_roll, 95.0, 12.0, dt)
 
-	# Torso & UpperChest secondary follow-through springs (anticipation on start, settle on stop, bank on turns!)
-	var accel_lean: float = clampf(fwd_accel * 0.016, -0.18, 0.20)
-	var tgt_spine_pitch: float = (0.13 if is_blower else 0.20) * _move_blend + _effort_blend * 0.22 + accel_lean + breath * 0.030 * idle_w + fidget_chest_lift * 0.4
-	var tgt_spine_roll: float = clampf(-turn_rate * 0.058 + stride_signal * 0.075 * _move_blend - (_weight_shift_side * 0.045) * idle_w, -0.30, 0.30)
+	var accel_lean: float = clampf(fwd_accel * 0.015, -0.16, 0.18)
+	var tgt_spine_pitch: float = (0.12 if is_blower else 0.19) * _move_blend + _effort_blend * 0.20 + accel_lean + breath * 0.028 * idle_w + fidget_chest_lift * 0.4
+	var tgt_spine_roll: float = clampf(-turn_rate * 0.055 + stride_signal * 0.070 * _move_blend - (_weight_shift_smooth * 0.048) * idle_w, -0.28, 0.28)
 	var sp_pitch: float = _spine_pitch.step(tgt_spine_pitch, 105.0, 12.0, dt)
 	var sp_roll: float = _spine_roll.step(tgt_spine_roll, 105.0, 12.0, dt)
 
-	# UpperChest lags softly behind Spine carrying the wicker backpack's mass!
-	var tgt_chest_pitch: float = sp_pitch + _effort_blend * 0.08 + fidget_chest_lift * 0.8
-	var tgt_chest_yaw: float = -hyaw_val * 1.18 + (0.09 if not is_blower else 0.0) - clampf(turn_rate * 0.06, -0.22, 0.22) + fidget_head_yaw * 0.18
+	var tgt_chest_pitch: float = sp_pitch + _effort_blend * 0.07 + fidget_chest_lift * 0.8
+	var tgt_chest_yaw: float = -hyaw_val * 1.15 + (0.08 if not is_blower else 0.0) - clampf(turn_rate * 0.055, -0.20, 0.20) + fidget_head_yaw * 0.18
 	var tgt_chest_roll: float = sp_roll * 0.85
 	var ch_pitch: float = _chest_pitch.step(tgt_chest_pitch, 64.0, 9.2, dt)
 	var ch_yaw: float = _chest_yaw.step(tgt_chest_yaw, 68.0, 9.6, dt)
 	var ch_roll: float = _chest_roll.step(tgt_chest_roll, 64.0, 9.2, dt)
 
-	# Head & Neck living stabilization + turn look-ahead + idle curious gaze
-	var tgt_head_yaw: float = clampf(-turn_rate * 0.16, -0.45, 0.45) - ch_yaw * 0.38 + fidget_head_yaw + sin(_time * 0.62) * 0.08 * idle_w
-	var tgt_head_pitch: float = -ch_pitch * 0.62 + breath * 0.025 * idle_w + fidget_head_pitch
-	var tgt_head_roll: float = -sp_roll * 0.55 + fidget_head_roll + sin(_time * 0.88 + 0.5) * 0.04 * idle_w
+	var tgt_head_yaw: float = clampf(-turn_rate * 0.15, -0.42, 0.42) - ch_yaw * 0.36 + fidget_head_yaw + sin(_time * 0.62) * 0.07 * idle_w
+	var tgt_head_pitch: float = -ch_pitch * 0.56 + clampf(-_hips_y.vel * 0.14, -0.10, 0.10) + breath * 0.028 * idle_w + fidget_head_pitch
+	var tgt_head_roll: float = -sp_roll * 0.52 + fidget_head_roll + sin(_time * 0.88 + 0.5) * 0.04 * idle_w
 	var hd_yaw: float = _head_yaw.step(tgt_head_yaw, 58.0, 9.5, dt)
 	var hd_pitch: float = _head_pitch.step(tgt_head_pitch, 62.0, 10.0, dt)
 	var hd_roll: float = _head_roll.step(tgt_head_roll, 54.0, 9.2, dt)
 
-	# Apply Hips & Spine chain to Skeleton3D
 	if _bones.has("Hips"):
 		var h_idx: int = _bones["Hips"]
 		_skeleton.set_bone_pose_position(h_idx, _rest_pos[h_idx] + Vector3(hx_val, hy_val, hz_val))
-		_set_bone_euler_offset("Hips", Vector3(0.05 * _move_blend + 0.06 * _effort_blend, hyaw_val, hroll_val))
+		_set_bone_euler_offset("Hips", Vector3(0.045 * _move_blend + 0.055 * _effort_blend, hyaw_val, hroll_val))
 
 	_set_bone_euler_offset("Spine", Vector3(sp_pitch * 0.35, ch_yaw * 0.36, sp_roll * 0.34))
-	_set_bone_euler_offset("Chest", Vector3(sp_pitch * 0.35 + breath * 0.032 * idle_w, ch_yaw * 0.34, ch_roll * 0.34))
-	_set_bone_euler_offset("UpperChest", Vector3(ch_pitch * 0.30 + breath_lag * 0.022 * idle_w, ch_yaw * 0.30, ch_roll * 0.32))
+	_set_bone_euler_offset("Chest", Vector3(sp_pitch * 0.35 + breath * 0.030 * idle_w, ch_yaw * 0.34, ch_roll * 0.34))
+	_set_bone_euler_offset("UpperChest", Vector3(ch_pitch * 0.30 + breath_lag * 0.020 * idle_w, ch_yaw * 0.30, ch_roll * 0.32))
 
-	# Clavicles (Shoulder_L / Shoulder_R): organic breathing rise, winter shrug & shoveling protraction!
-	var sh_lift: float = breath_lag * 0.048 * idle_w + fidget_shrug + wall_bump_wave * 0.09
-	var sh_pro_l: float = 0.08 * _move_blend + shovel_thrust * 1.35 + stride_signal * 0.11 * _move_blend
-	var sh_pro_r: float = 0.08 * _move_blend + shovel_thrust * 1.35 - stride_signal * 0.11 * _move_blend
+	# Clavicles (Shoulder_L / Shoulder_R)
+	var sh_lift: float = breath_lag * 0.045 * idle_w + fidget_shrug + wall_bump_wave * 0.09
+	var sh_pro_l: float = 0.08 * _move_blend + shovel_thrust * 1.45 + stride_signal * 0.15 * _move_blend
+	var sh_pro_r: float = 0.08 * _move_blend + shovel_thrust * 1.45 - stride_signal * 0.15 * _move_blend
 	_set_bone_skel_euler("Shoulder_L", Vector3(0.0, sh_pro_l, sh_lift))
 	_set_bone_skel_euler("Shoulder_R", Vector3(0.0, -sh_pro_r, -sh_lift))
 
-	# Neck & Head
 	_set_bone_euler_offset("Neck", Vector3(hd_pitch * 0.38, hd_yaw * 0.38, hd_roll * 0.36))
 	_set_bone_euler_offset("Head", Vector3(hd_pitch * 0.62, hd_yaw * 0.62, hd_roll * 0.64))
 
 	# ------------------------------------------------------------------
-	# 5. SOLVE WORLD-LOCKED 2-BONE LEG IK + ANKLE / TOE ARTICULATION
+	# 6. SOLVE 2-BONE LEG IK + ANKLE / TOE ARTICULATION (guaranteed clean!)
 	# ------------------------------------------------------------------
-	var knee_pole_l := Vector3(foot_local_pos[0].x + 0.075 + hyaw_val * 0.28, 0.46, 0.75)
-	var knee_pole_r := Vector3(foot_local_pos[1].x - 0.075 + hyaw_val * 0.28, 0.46, 0.75)
-	_solve_two_bone_ik("UpperLeg_L", "LowerLeg_L", "Foot_L", foot_local_pos[0], knee_pole_l)
-	_solve_two_bone_ik("UpperLeg_R", "LowerLeg_R", "Foot_R", foot_local_pos[1], knee_pole_r)
+	var knee_pole_l := Vector3(foot_l_pos.x + 0.075 + hyaw_val * 0.25, 0.46, 0.75)
+	var knee_pole_r := Vector3(foot_r_pos.x - 0.075 + hyaw_val * 0.25, 0.46, 0.75)
+	_solve_two_bone_ik("UpperLeg_L", "LowerLeg_L", "Foot_L", foot_l_pos, knee_pole_l)
+	_solve_two_bone_ik("UpperLeg_R", "LowerLeg_R", "Foot_R", foot_r_pos, knee_pole_r)
 
-	var idle_turnout_l: float = 0.10 * idle_w
-	var idle_turnout_r: float = -0.14 * idle_w
-	_solve_foot_orientation("Foot_L", "Toe_L", foot_pitch[0], foot_yaw_local[0] + idle_turnout_l, clampf(-foot_pitch[0] * 0.85, -0.18, 0.46))
-	_solve_foot_orientation("Foot_R", "Toe_R", foot_pitch[1], foot_yaw_local[1] + idle_turnout_r, clampf(-foot_pitch[1] * 0.85, -0.18, 0.46))
+	var foot_l_pitch: float = gl.z * _move_blend
+	var foot_r_pitch: float = gr.z * _move_blend
+	_solve_foot_orientation("Foot_L", "Toe_L", foot_l_pitch, 0.10 * idle_w, clampf(-foot_l_pitch * 0.75, -0.40, 0.20))
+	_solve_foot_orientation("Foot_R", "Toe_R", foot_r_pitch, -0.14 * idle_w, clampf(-foot_r_pitch * 0.75, -0.40, 0.20))
 
 	# ------------------------------------------------------------------
-	# 6. SOLVE EXPRESSIVE 2-BONE ARM IK + WRIST ALIGNMENT ON LIVE TOOL
+	# 7. SOLVE EXPRESSIVE 2-BONE ARM IK + WRIST ALIGNMENT ON LIVE TOOL
 	# ------------------------------------------------------------------
-	var elbow_breath: float = breath * 0.045 * idle_w + fidget_shrug * 0.45
-	var elbow_pump: float = stride_signal * 0.10 * _move_blend + _effort_blend * 0.09
-	var pole_l := Vector3(0.48 + elbow_breath + _effort_blend * 0.08, 0.84 + elbow_pump, -0.04)
-	var pole_r := Vector3(-0.50 - elbow_breath - _effort_blend * 0.08, 0.90 - elbow_pump, -0.12)
+	var elbow_breath: float = breath * 0.042 * idle_w + fidget_shrug * 0.42
+	var elbow_pump: float = stride_signal * 0.095 * _move_blend + _effort_blend * 0.085
+	var pole_l := Vector3(0.56 + elbow_breath + _effort_blend * 0.08, 0.86 + elbow_pump, 0.02)
+	var pole_r := Vector3(-0.56 - elbow_breath - _effort_blend * 0.08, 0.92 - elbow_pump, -0.08)
 
 	if is_blower and blower_visual != null:
 		var bl_tf: Transform3D = blower_visual.transform
