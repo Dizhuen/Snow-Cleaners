@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
-  "asset": "helper_worker",
-  "timestamp_utc": "2026-12-26T15:28:09Z",
+  "asset": "asset",
+  "timestamp_utc": "2026-12-27T20:18:16Z",
   "overall_status": "PASS",
   "summary": {
     "pass": 16,
@@ -12,15 +12,15 @@
   "metrics": {
     "geometry": {
       "object_count": 6,
-      "vertices": 3254,
-      "edges": 6638,
-      "faces": 3456,
-      "triangles": 6364,
+      "vertices": 4230,
+      "edges": 8268,
+      "faces": 4550,
+      "triangles": 7436,
       "face_types": {
-        "quads": 2908,
-        "tris": 548,
+        "quads": 2886,
+        "tris": 1664,
         "ngons": 0,
-        "quad_ratio": 0.8414
+        "quad_ratio": 0.6343
       }
     },
     "integrity": {
@@ -39,26 +39,26 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.3543,
-        -0.356,
+        -0.3621,
+        -0.376,
         0.0
       ],
       "world_bbox_max_m": [
-        0.3543,
-        0.2435,
-        0.501
+        0.3621,
+        0.3237,
+        0.48
       ],
       "dimensions_m": [
-        0.7085,
-        0.5995,
-        0.501
+        0.7242,
+        0.6997,
+        0.4799
       ],
       "bottom_center_m": [
         0.0,
-        -0.0563,
+        -0.0262,
         0.0
       ],
-      "ground_z_error_m": 0.0
+      "ground_z_error_m": 5e-05
     },
     "uvs": {
       "objects_missing_uv": [],
@@ -66,16 +66,22 @@
       "zero_area_uv_faces": 0
     },
     "materials": {
-      "slot_count": 8,
+      "slot_count": 14,
       "names": [
-        "Bot_AmberBeacon",
-        "Bot_CyanEye",
-        "Bot_DarkVisor",
-        "Bot_RubberTrack",
-        "Bot_Snow",
-        "Bot_SteelPlow",
-        "Bot_TealBody",
-        "Bot_VisorBezel"
+        "Mat_Beacon_Amber",
+        "Mat_Brush_Bristle",
+        "Mat_Dark_Bronze",
+        "Mat_Fontaine_Gold",
+        "Mat_Fontaine_Ivory",
+        "Mat_Fontaine_Navy",
+        "Mat_Gunmetal",
+        "Mat_Mint_Deep",
+        "Mat_Mint_Shell",
+        "Mat_Recess_Dark",
+        "Mat_Steel_Plow",
+        "Mat_Track_Rubber",
+        "Mat_Visor_Glass",
+        "Mat_Visor_Iris"
       ],
       "empty_material_slots": [],
       "unassigned_mesh_objects": [],
@@ -99,8 +105,8 @@
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 6364,
-      "threshold": "<= 7500"
+      "value": 7436,
+      "threshold": "<= 25000"
     },
     {
       "id": "non_manifold_edges",
@@ -159,7 +165,7 @@
     {
       "id": "ground_z_error_m",
       "status": "PASS",
-      "value": 0.0,
+      "value": 5e-05,
       "threshold": "<= 0.005 m"
     },
     {
