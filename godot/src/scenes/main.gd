@@ -60,6 +60,10 @@ var _autosave_accum: float = 0.0
 var _save_dirty: bool = false
 var _last_backpack_warn_state: bool = false
 var _last_upgrades_can_buy: int = -1 # -1 = uninitialized, 0 = false, 1 = true (prevents per-frame StyleBox rebuilds!)
+var _displayed_district_id: int = 0
+var _pending_district_id: int = 0
+var _district_switch_timer: float = 0.0
+var _full_backpack_toast_cd: float = 0.0
 
 # HUD references
 var _joystick: TouchJoystick = null
@@ -164,12 +168,26 @@ func _optimize_world_and_mask_snow() -> void:
 	if winter_world == null:
 		return
 	_building_occluders.clear()
-	_process_world_node_recursive(winter_world)
+	var bld_groups: Dictionary = {}
+	_process_world_node_recursive(winter_world, "", bld_groups)
+	for g_key in bld_groups.keys():
+		_building_occluders.append(bld_groups[g_key])
 	if _snow_renderer != null:
 		_snow_renderer.sync_dirty()
 
 
-func _process_world_node_recursive(node: Node) -> void:
+func _process_world_node_recursive(node: Node, active_building_key: String, bld_groups: Dictionary) -> void:
+	var node_low: String = node.name.to_lower()
+	var node_is_building: bool = (
+		"townhouse" in node_low or "house" in node_low or "shop" in node_low
+		or "townhall" in node_low or "clocktower" in node_low or "chalet" in node_low
+		or "depot" in node_low or "saltdome" in node_low or "gondola" in node_low
+		or "skilodge" in node_low or "observatory" in node_low or "lighthouse" in node_low
+		or "ranger_cabin" in node_low
+	)
+	var cur_bld_key: String = active_building_key
+	if cur_bld_key.is_empty() and node_is_building:
+		cur_bld_key = str(node.get_instance_id())
 	if node is MeshInstance3D:
 		var mi: MeshInstance3D = node as MeshInstance3D
 		var nlow: String = mi.name.to_lower()
@@ -226,18 +244,26 @@ func _process_world_node_recursive(node: Node) -> void:
 					world_aabb.position.z + pad,
 					world_aabb.end.z - pad
 				)
-				if is_building:
-					_building_occluders.append({
-						"aabb": world_aabb.grow(0.25),
-						"mesh": mi,
-						"fade": 0.0,
-						"occluded": false,
-						"fade_mats": [],
-						"overrides_applied": false,
-					})
+		var belongs_to_building: bool = is_building or not cur_bld_key.is_empty()
+		if belongs_to_building:
+			var b_key: String = cur_bld_key if not cur_bld_key.is_empty() else str(mi.get_instance_id())
+			var mi_aabb: AABB = mi.global_transform * mi.get_aabb()
+			if not bld_groups.has(b_key):
+				bld_groups[b_key] = {
+					"aabb": mi_aabb.grow(0.25),
+					"meshes": [mi],
+					"fade": 0.0,
+					"occluded": false,
+					"fade_mats_per_mesh": {},
+					"overrides_applied": false,
+				}
+			else:
+				var grp: Dictionary = bld_groups[b_key] as Dictionary
+				grp["aabb"] = (grp["aabb"] as AABB).merge(mi_aabb.grow(0.25))
+				(grp["meshes"] as Array).append(mi)
 
 	for child in node.get_children():
-		_process_world_node_recursive(child)
+		_process_world_node_recursive(child, cur_bld_key, bld_groups)
 
 
 func _update_building_occlusion(delta: float) -> void:
@@ -287,40 +313,52 @@ func _update_building_occlusion(delta: float) -> void:
 
 
 func _apply_building_fade(entry: Dictionary, fade_amount: float) -> void:
-	var mi: MeshInstance3D = entry["mesh"] as MeshInstance3D
-	if mi == null or mi.mesh == null:
+	var meshes: Array = entry.get("meshes", []) as Array
+	if meshes.is_empty():
 		return
-	var surf_cnt: int = mi.mesh.get_surface_count()
 	if fade_amount <= 0.001:
 		if bool(entry["overrides_applied"]):
-			for s in range(surf_cnt):
-				mi.set_surface_override_material(s, null)
+			for m_v in meshes:
+				var mi: MeshInstance3D = m_v as MeshInstance3D
+				if mi != null and mi.mesh != null:
+					for s in range(mi.mesh.get_surface_count()):
+						mi.set_surface_override_material(s, null)
 			entry["overrides_applied"] = false
 		return
 
-	var fade_mats: Array = entry["fade_mats"] as Array
-	if fade_mats.is_empty():
-		for s in range(surf_cnt):
-			var src: Material = mi.mesh.surface_get_material(s)
-			var fm: StandardMaterial3D = null
-			if src is StandardMaterial3D:
-				fm = (src as StandardMaterial3D).duplicate() as StandardMaterial3D
-			else:
-				fm = StandardMaterial3D.new()
-			fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			fm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-			fm.cull_mode = BaseMaterial3D.CULL_BACK
-			fade_mats.append(fm)
-		entry["fade_mats"] = fade_mats
-
+	var mats_map: Dictionary = entry["fade_mats_per_mesh"] as Dictionary
 	var alpha_val: float = clampf(1.0 - fade_amount, 0.18, 1.0)
 	var need_apply: bool = not bool(entry["overrides_applied"])
-	for s in range(mini(surf_cnt, fade_mats.size())):
-		var fm: StandardMaterial3D = fade_mats[s] as StandardMaterial3D
-		if fm != null:
-			fm.albedo_color.a = alpha_val
-			if need_apply:
-				mi.set_surface_override_material(s, fm)
+
+	for m_v in meshes:
+		var mi: MeshInstance3D = m_v as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var mid: int = mi.get_instance_id()
+		var surf_cnt: int = mi.mesh.get_surface_count()
+		var fade_mats: Array = mats_map.get(mid, []) as Array
+		if fade_mats.is_empty():
+			for s in range(surf_cnt):
+				var src: Material = mi.mesh.surface_get_material(s)
+				var fm: StandardMaterial3D = null
+				if src is StandardMaterial3D:
+					fm = (src as StandardMaterial3D).duplicate() as StandardMaterial3D
+				else:
+					fm = StandardMaterial3D.new()
+				fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				fm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+				fm.cull_mode = BaseMaterial3D.CULL_BACK
+				fm.set_meta("base_emission", fm.emission_energy_multiplier)
+				fade_mats.append(fm)
+			mats_map[mid] = fade_mats
+		for s in range(mini(surf_cnt, fade_mats.size())):
+			var fm: StandardMaterial3D = fade_mats[s] as StandardMaterial3D
+			if fm != null:
+				fm.albedo_color.a = alpha_val
+				if fm.emission_enabled:
+					fm.emission_energy_multiplier = float(fm.get_meta("base_emission", 1.0)) * alpha_val * alpha_val
+				if need_apply:
+					mi.set_surface_override_material(s, fm)
 	entry["overrides_applied"] = true
 
 
@@ -504,6 +542,48 @@ func _setup_hud() -> void:
 	if _upgrades_btn != null and _upgrade_panel != null:
 		_upgrades_btn.pressed.connect(_on_upgrades_btn_pressed)
 
+	_sync_lookdev_button_label()
+	_apply_safe_area_margins()
+	if get_viewport() != null and not get_viewport().size_changed.is_connected(_apply_safe_area_margins):
+		get_viewport().size_changed.connect(_apply_safe_area_margins)
+
+
+func _apply_safe_area_margins() -> void:
+	if hud == null or _is_headless():
+		return
+	var root: Control = hud.get_node_or_null("RootControl") as Control
+	if root == null:
+		return
+	var safe: Rect2i = DisplayServer.get_display_safe_area()
+	var win_size: Vector2i = DisplayServer.window_get_size()
+	var vp_size: Vector2 = get_viewport().get_visible_rect().size if get_viewport() != null else Vector2(1280.0, 720.0)
+	if win_size.x <= 0 or win_size.y <= 0 or safe.size.x <= 0 or safe.size.y <= 0:
+		return
+	var sx: float = vp_size.x / float(win_size.x)
+	var sy: float = vp_size.y / float(win_size.y)
+	var inset_left: float = maxf(float(safe.position.x) * sx, 0.0)
+	var inset_top: float = maxf(float(safe.position.y) * sy, 0.0)
+	var inset_right: float = maxf(float(win_size.x - safe.end.x) * sx, 0.0)
+	var top_row: Control = root.get_node_or_null("TopRow") as Control
+	if top_row != null:
+		top_row.offset_left = 16.0 + inset_left
+		top_row.offset_right = -(16.0 + inset_right)
+		top_row.offset_top = 14.0 + inset_top
+	if _toast_panel != null:
+		_toast_panel.offset_top = 82.0 + inset_top
+		_toast_panel.offset_bottom = 130.0 + inset_top
+
+
+func _sync_onboarding_modal_visibility() -> void:
+	if _onboarding == null:
+		return
+	var any_modal: bool = (
+		(_upgrade_panel != null and _upgrade_panel.visible)
+		or (_settings_modal != null and _settings_modal.visible)
+		or (_completion_overlay != null and _completion_overlay.visible)
+	)
+	_onboarding.set_modal_suppressed(any_modal)
+
 
 func _on_upgrades_btn_pressed() -> void:
 	if _upgrade_panel == null:
@@ -518,6 +598,7 @@ func _on_upgrades_btn_pressed() -> void:
 		else:
 			_sound_bank.play_ui_close()
 	_upgrade_panel.toggle_panel()
+	_sync_onboarding_modal_visibility()
 
 
 func _on_lookdev_btn_pressed() -> void:
@@ -534,11 +615,13 @@ func _on_settings_btn_pressed() -> void:
 	var snd_on: bool = _sound_bank.sound_enabled if _sound_bank != null else true
 	var hap_on: bool = _sound_bank.haptics_enabled if _sound_bank != null else true
 	_settings_modal.open_modal(snd_on, hap_on)
+	_sync_onboarding_modal_visibility()
 
 
 func _on_modal_closed() -> void:
 	if _sound_bank != null:
 		_sound_bank.play_ui_close()
+	_sync_onboarding_modal_visibility()
 
 
 func _on_sound_toggled(enabled: bool) -> void:
@@ -641,16 +724,25 @@ func _physics_process(delta: float) -> void:
 			player
 		)
 		player.set_snow_resistance_scale(float(work.get("move_speed_scale", 1.0)))
+		_full_backpack_toast_cd = maxf(_full_backpack_toast_cd - delta, 0.0)
+		if bool(work.get("backpack_full", false)):
+			var horiz_sq_bp: float = player.velocity.x * player.velocity.x + player.velocity.z * player.velocity.z
+			if _full_backpack_toast_cd <= 0.0 and horiz_sq_bp > 0.35 and _snow_grid.sample_snow_height(player.global_position) > 0.03:
+				_full_backpack_toast_cd = 5.5
+				_show_toast("🎒 Рюкзак полон! Несите снег к печке", Color(1.0, 0.68, 0.28, 1.0), 2.4)
 		if bool(work.get("did_work", false)):
 			_save_dirty = true
 			var is_blower: bool = (tc.active_tool == ToolController.ToolType.BLOWER)
 			is_blowing_now = is_blower
+			var broke_crust: bool = int(work.get("crust_broken", 0)) > 0
 			if _sound_bank != null:
-				var broke_crust: bool = int(work.get("crust_broken", 0)) > 0
 				if not is_blower or broke_crust:
 					_sound_bank.play_snow_scoop(broke_crust)
 			if _onboarding != null and not _onboarding.is_completed():
-				_onboarding.advance_to(1)
+				if broke_crust and _onboarding.current_step >= 3:
+					_onboarding.advance_to(4)
+				else:
+					_onboarding.advance_to(1)
 			if _trail_pool != null:
 				var yaw: float = atan2(player.facing_direction.x, player.facing_direction.z)
 				_trail_pool.try_stamp(player.global_position, yaw, is_blower)
@@ -860,7 +952,24 @@ func _sync_touch_tool_ui() -> void:
 
 func _refresh_hud(refresh_upgrades: bool) -> void:
 	if _snow_grid != null:
-		var d_id: int = WorldTerrain.get_district_id(player.global_position.x, player.global_position.z) if player != null else 0
+		var raw_d_id: int = WorldTerrain.get_district_id(player.global_position.x, player.global_position.z) if player != null else 0
+		if refresh_upgrades:
+			_displayed_district_id = raw_d_id
+			_pending_district_id = raw_d_id
+			_district_switch_timer = 0.0
+		elif raw_d_id != _displayed_district_id:
+			if raw_d_id != _pending_district_id:
+				_pending_district_id = raw_d_id
+				_district_switch_timer = 0.0
+			else:
+				_district_switch_timer += 0.15
+				if _district_switch_timer >= 0.65:
+					_displayed_district_id = raw_d_id
+					_district_switch_timer = 0.0
+		else:
+			_pending_district_id = _displayed_district_id
+			_district_switch_timer = 0.0
+		var d_id: int = _displayed_district_id
 		var d_name: String = WorldTerrain.get_district_name_by_id(d_id)
 		var d_pct: float = clampf(_snow_grid.get_district_clear_ratio(d_id) * 100.0, 0.0, 100.0)
 		var total_pct: float = clampf(_snow_grid.get_clear_ratio() * 100.0, 0.0, 100.0)
@@ -1115,16 +1224,20 @@ func _on_replay_pressed() -> void:
 		save_progress()
 
 
+func _sync_lookdev_button_label() -> void:
+	if _lookdev_btn == null or lookdev == null:
+		return
+	_lookdev_btn.text = "☾ Сумерки" if lookdev.current_preset == WinterLookdev.LightingPreset.DUSK else "☀ День"
+
+
 func set_lighting_preset(preset: WinterLookdev.LightingPreset) -> void:
 	if lookdev != null:
-		lookdev.apply_preset(preset)
-		if _lookdev_btn != null:
-			_lookdev_btn.text = "☀ День" if preset == WinterLookdev.LightingPreset.DUSK else "☾ Сумерки"
+		lookdev.apply_preset(preset, true)
+		_sync_lookdev_button_label()
 
 
 func toggle_day_dusk() -> void:
 	if lookdev != null:
 		lookdev.toggle_day_dusk()
-		if _lookdev_btn != null:
-			_lookdev_btn.text = "☀ День" if lookdev.current_preset == WinterLookdev.LightingPreset.DUSK else "☾ Сумерки"
+		_sync_lookdev_button_label()
 		_save_dirty = true

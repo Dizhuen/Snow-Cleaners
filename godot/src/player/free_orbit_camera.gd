@@ -5,11 +5,11 @@ extends Node
 ## - 2-finger pinch + drag: smooth zoom in/out + orbit
 ## - Desktop: Right/Middle mouse drag (yaw + pitch), mouse wheel (zoom), Q/E (yaw), R/F (zoom)
 
-@export var min_distance: float = 8.5
+@export var min_distance: float = 11.5
 @export var max_distance: float = 38.0
 @export var default_distance: float = 20.0
 
-@export var min_pitch_deg: float = 24.0
+@export var min_pitch_deg: float = 32.0
 @export var max_pitch_deg: float = 74.0
 @export var default_pitch_deg: float = 52.0
 
@@ -221,7 +221,21 @@ func _apply_camera_transform() -> void:
 	var horiz: float = cos(pitch_rad) * distance
 	var vert: float = sin(pitch_rad) * distance
 	var offset := Vector3(sin(yaw) * horiz, vert, cos(yaw) * horiz)
-	_rig_node.global_position = _smoothed_focus + offset
+	var desired_pos: Vector3 = _smoothed_focus + offset
+	# Spring-arm collision pullback: prevent camera from clipping inside roofs, walls, or trees
+	if _target_node != null and _target_node.get_world_3d() != null:
+		var space: PhysicsDirectSpaceState3D = _target_node.get_world_3d().direct_space_state
+		if space != null:
+			var query := PhysicsRayQueryParameters3D.create(_smoothed_focus, desired_pos, 1)
+			if _target_node is CollisionObject3D:
+				query.exclude = [(_target_node as CollisionObject3D).get_rid()]
+			var hit: Dictionary = space.intersect_ray(query)
+			if not hit.is_empty():
+				var hit_pos: Vector3 = hit.get("position", desired_pos) as Vector3
+				var to_cam: Vector3 = (desired_pos - _smoothed_focus).normalized()
+				var safe_dist: float = maxf(_smoothed_focus.distance_to(hit_pos) - 0.60, 4.5)
+				desired_pos = _smoothed_focus + to_cam * safe_dist
+	_rig_node.global_position = desired_pos
 	_camera.look_at(_smoothed_focus, Vector3.UP)
 
 

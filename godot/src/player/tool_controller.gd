@@ -27,7 +27,10 @@ var auto_tool_select: bool = true
 var speed_multiplier: float = 1.0
 
 var _pending_tool: int = ToolType.SHOVEL
+const POST_SWITCH_COOLDOWN_SEC: float = 0.90
+
 var _switch_timer: float = 0.0
+var _post_switch_cooldown: float = 0.0
 var _particle_cooldown: float = 0.0
 var _clump_cooldown: float = 0.0
 
@@ -221,6 +224,10 @@ func tick_work(
 	var work_center: Vector3 = player_pos + flat_facing * get_active_tool_forward_offset()
 	var half_extents: Vector2 = get_active_tool_half_extents()
 	var free_space: float = get_backpack_free_space()
+	if free_space <= 0.01:
+		empty_result["backpack_full"] = true
+		empty_result["work_center"] = work_center
+		return empty_result
 	# Instant snow collection on blade/auger contact (capped strictly by remaining backpack space)
 	var crust_damage: float = (10.0 * config.get_crust_damage_mult(crust_breaker_level)) if is_shovel else 0.0
 	var loose_budget: float = free_space
@@ -274,6 +281,9 @@ func tick_work(
 
 
 func _update_auto_tool(delta: float, grid: SnowGridData, player_pos: Vector3, flat_facing: Vector3) -> void:
+	if _post_switch_cooldown > 0.0:
+		_post_switch_cooldown = maxf(_post_switch_cooldown - delta, 0.0)
+		return
 	if not is_blower_unlocked():
 		if active_tool != ToolType.SHOVEL:
 			active_tool = ToolType.SHOVEL
@@ -311,6 +321,7 @@ func _update_auto_tool(delta: float, grid: SnowGridData, player_pos: Vector3, fl
 	if _switch_timer >= config.tool_switch_hysteresis_sec:
 		active_tool = desired
 		_switch_timer = 0.0
+		_post_switch_cooldown = POST_SWITCH_COOLDOWN_SEC
 		_emit_tool()
 
 

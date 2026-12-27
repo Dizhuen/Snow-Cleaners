@@ -132,13 +132,13 @@ func tick(delta: float, is_moving: bool, is_blowing: bool, is_unloading: bool, o
 		return
 
 	if is_moving and on_snow and _step_cd <= 0.0 and not _snow_steps.is_empty():
-		_step_cd = _rng.randf_range(0.32, 0.42)
+		_step_cd = _rng.randf_range(0.34, 0.44)
 		var idx: int = _pick_varied_index(_snow_steps.size(), _last_step_idx)
 		_last_step_idx = idx
-		_play_one_shot(_snow_steps[idx], &"SFX", -13.5, _rng.randf_range(0.92, 1.10))
+		_play_one_shot(_snow_steps[idx], &"SFX", -14.0, _rng.randf_range(0.90, 1.12))
 
-	_update_continuous_loop(_blower_player, _blower_loop, is_blowing, -11.5, delta)
-	_update_continuous_loop(_hearth_player, _hearth_loop, is_unloading, -8.0, delta)
+	_update_continuous_loop(_blower_player, _blower_loop, is_blowing, -12.0, delta)
+	_update_continuous_loop(_hearth_player, _hearth_loop, is_unloading, -8.5, delta)
 
 
 func _update_continuous_loop(
@@ -154,34 +154,34 @@ func _update_continuous_loop(
 		if not player.playing:
 			player.volume_db = -36.0
 			player.play()
-		player.volume_db = lerpf(player.volume_db, target_db, minf(delta * 8.0, 1.0))
+		player.volume_db = lerpf(player.volume_db, target_db, minf(delta * 8.5, 1.0))
 	elif player.playing:
-		player.volume_db = lerpf(player.volume_db, -42.0, minf(delta * 7.0, 1.0))
+		player.volume_db = lerpf(player.volume_db, -42.0, minf(delta * 10.0, 1.0))
 		if player.volume_db <= -38.0:
 			player.stop()
 
 
 func play_snow_scoop(is_crust_broken: bool) -> void:
 	if is_crust_broken and _crust_cd <= 0.0:
-		_crust_cd = 0.18
+		_crust_cd = _rng.randf_range(0.34, 0.42)
 		if not _crust_cracks.is_empty():
 			var c_idx: int = _rng.randi_range(0, _crust_cracks.size() - 1)
-			_play_one_shot(_crust_cracks[c_idx], &"SFX", -7.5, _rng.randf_range(0.92, 1.14))
+			_play_one_shot(_crust_cracks[c_idx], &"SFX", -9.5, _rng.randf_range(0.88, 1.16))
 		if _shovel_hit != null:
-			_play_one_shot(_shovel_hit, &"SFX", -12.5, _rng.randf_range(0.95, 1.12))
+			_play_one_shot(_shovel_hit, &"SFX", -15.0, _rng.randf_range(0.92, 1.14))
 	elif _scoop_cd <= 0.0 and not _snow_scoops.is_empty():
-		_scoop_cd = _rng.randf_range(0.22, 0.28)
+		_scoop_cd = _rng.randf_range(0.32, 0.42)
 		var idx: int = _pick_varied_index(_snow_scoops.size(), _last_scoop_idx)
 		_last_scoop_idx = idx
-		_play_one_shot(_snow_scoops[idx], &"SFX", -7.0, _rng.randf_range(0.88, 1.14))
+		_play_one_shot(_snow_scoops[idx], &"SFX", -8.5, _rng.randf_range(0.86, 1.16))
 
 
 func play_coin_clink() -> void:
 	if _coin_cd > 0.0 or _coins.is_empty():
 		return
-	_coin_cd = 0.20
+	_coin_cd = _rng.randf_range(0.34, 0.42)
 	var idx: int = _rng.randi_range(0, _coins.size() - 1)
-	_play_one_shot(_coins[idx], &"SFX", -8.5, _rng.randf_range(0.96, 1.12))
+	_play_one_shot(_coins[idx], &"SFX", -10.5, _rng.randf_range(0.92, 1.16))
 
 
 func play_ui_click() -> void:

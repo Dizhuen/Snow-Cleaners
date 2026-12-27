@@ -1,6 +1,7 @@
 class_name OnboardingHint
 extends PanelContainer
 ## Redesigned Nordic Frosted-Glass floating four-step onboarding pill.
+## Automatically dismisses final step after 10s or crust break, and hides while modals are open.
 
 const STEP_TEXTS: PackedStringArray = [
 	"Ведите джойстик — снег убирается сам",
@@ -8,9 +9,12 @@ const STEP_TEXTS: PackedStringArray = [
 	"Подойдите к закрытой печке и нажмите на неё",
 	"Голубой наст — для лопаты. Прокачайте снаряжение!",
 ]
+const FINAL_STEP_AUTOHIDE_SEC: float = 10.0
 
 var current_step: int = 0
 var _label: Label = null
+var _modal_suppressed: bool = false
+var _final_step_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -28,9 +32,17 @@ func _ready() -> void:
 	reset_onboarding()
 
 
+func _process(delta: float) -> void:
+	if current_step == STEP_TEXTS.size() - 1 and not _modal_suppressed:
+		_final_step_timer += delta
+		if _final_step_timer >= FINAL_STEP_AUTOHIDE_SEC:
+			advance_to(STEP_TEXTS.size())
+
+
 func reset_onboarding() -> void:
 	current_step = 0
-	visible = true
+	_final_step_timer = 0.0
+	_update_visibility()
 	_refresh_text()
 
 
@@ -38,15 +50,23 @@ func advance_to(step_idx: int) -> void:
 	if step_idx <= current_step:
 		return
 	current_step = step_idx
-	if current_step >= STEP_TEXTS.size():
-		visible = false
-	else:
-		visible = true
-		_refresh_text()
+	if current_step == STEP_TEXTS.size() - 1:
+		_final_step_timer = 0.0
+	_update_visibility()
+	_refresh_text()
+
+
+func set_modal_suppressed(suppressed: bool) -> void:
+	_modal_suppressed = suppressed
+	_update_visibility()
 
 
 func is_completed() -> bool:
 	return current_step >= STEP_TEXTS.size()
+
+
+func _update_visibility() -> void:
+	visible = (current_step < STEP_TEXTS.size()) and not _modal_suppressed
 
 
 func _refresh_text() -> void:

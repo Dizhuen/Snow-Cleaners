@@ -19,7 +19,7 @@ const SEEK_RETRY_INTERVAL: float = 0.35
 const VACUUM_TICK_INTERVAL: float = 0.08
 const TURN_RATE_RAD: float = 4.6
 const LANE_RESCAN_INTERVAL: float = 0.24
-const PEER_SEPARATION_DIST: float = 1.9
+const PEER_SEPARATION_DIST: float = 2.8
 
 var grid: SnowGridData = null
 var stations: Array[UnloadStation] = []
@@ -568,6 +568,7 @@ func _build_visuals() -> void:
 		var model: Node3D = ROBOT_MODEL_SCENE.instantiate() as Node3D
 		if model != null:
 			model.name = "HelperModel"
+			model.scale = Vector3(1.38, 1.38, 1.38)
 			add_child(model)
 			_robot_body = model.find_child("Robot_Body", true, false) as Node3D
 			_brush_l = model.find_child("Brush_L", true, false) as Node3D

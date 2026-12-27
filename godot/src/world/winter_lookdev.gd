@@ -1,12 +1,14 @@
 class_name WinterLookdev
 extends Node
 ## Mobile-calibrated Day / Dusk Lookdev & Depth Fog controller for Snow Cleaners (Godot 4.8 GL Compatibility).
-## Matches Phase 4 Blender EEVEE Lookdev presets with zero dynamic OmniLight3D overhead.
+## Smoothly interpolates between calibrated Day (zero snow whiteout) and cozy Blue-Hour Dusk.
 
 enum LightingPreset {
 	DAY,
 	DUSK,
 }
+
+const TRANSITION_DURATION_SEC: float = 1.4
 
 @export var initial_preset: LightingPreset = LightingPreset.DAY
 @export var world_environment_path: NodePath = ^"../WorldEnvironment"
@@ -15,12 +17,14 @@ enum LightingPreset {
 var current_preset: LightingPreset = LightingPreset.DAY
 var _world_env: WorldEnvironment = null
 var _sun: DirectionalLight3D = null
+var _blend_t: float = 0.0 # 0.0 = DAY, 1.0 = DUSK
+var _target_blend: float = 0.0
 
 
 func _ready() -> void:
 	_world_env = get_node_or_null(world_environment_path) as WorldEnvironment
 	_sun = get_node_or_null(sun_light_path) as DirectionalLight3D
-	apply_preset(initial_preset)
+	apply_preset(initial_preset, true)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -29,13 +33,28 @@ func _unhandled_input(event: InputEvent) -> void:
 			toggle_day_dusk()
 
 
+func _process(delta: float) -> void:
+	if absf(_blend_t - _target_blend) <= 0.0005:
+		return
+	var step: float = delta / maxf(TRANSITION_DURATION_SEC, 0.05)
+	_blend_t = move_toward(_blend_t, _target_blend, step)
+	_apply_blended_state(_blend_t)
+
+
 func toggle_day_dusk() -> void:
 	var next_preset := LightingPreset.DUSK if current_preset == LightingPreset.DAY else LightingPreset.DAY
-	apply_preset(next_preset)
+	apply_preset(next_preset, false)
 
 
-func apply_preset(preset: LightingPreset) -> void:
+func apply_preset(preset: LightingPreset, instant: bool = false) -> void:
 	current_preset = preset
+	_target_blend = 1.0 if preset == LightingPreset.DUSK else 0.0
+	if instant or not is_inside_tree():
+		_blend_t = _target_blend
+		_apply_blended_state(_blend_t)
+
+
+func _apply_blended_state(t: float) -> void:
 	if _world_env == null or _world_env.environment == null:
 		return
 	var env: Environment = _world_env.environment
@@ -43,49 +62,30 @@ func apply_preset(preset: LightingPreset) -> void:
 	if env.sky and env.sky.sky_material is ProceduralSkyMaterial:
 		sky_mat = env.sky.sky_material as ProceduralSkyMaterial
 
+	var s: float = smoothstep(0.0, 1.0, clampf(t, 0.0, 1.0))
+
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_depth_curve = 1.35
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 
-	if preset == LightingPreset.DAY:
-		# Crisp Winter Day: warm sun + cool sky-blue shadows (#8EAEE0), light aerial haze
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color("#90BAF0")
-		env.ambient_light_energy = 0.62
-		env.fog_light_color = Color("#C4DCF5")
-		env.fog_density = 0.55
-		env.fog_depth_begin = 26.0
-		env.fog_depth_end = 165.0
-		env.tonemap_exposure = 1.0
+	# Calibrated Winter Day (t=0, crisp daylight without snow whiteout) -> Cozy Blue-Hour Dusk (t=1)
+	env.ambient_light_color = Color("#7FA8DE").lerp(Color("#243963"), s)
+	env.ambient_light_energy = lerpf(0.42, 0.36, s)
+	env.fog_light_color = Color("#B5D1F0").lerp(Color("#283C66"), s)
+	env.fog_density = lerpf(0.46, 0.66, s)
+	env.fog_depth_begin = lerpf(28.0, 22.0, s)
+	env.fog_depth_end = lerpf(168.0, 145.0, s)
+	env.tonemap_exposure = lerpf(0.88, 0.96, s)
 
-		if sky_mat:
-			sky_mat.sky_top_color = Color("#7AAAE8")
-			sky_mat.sky_horizon_color = Color("#C4DCF5")
-			sky_mat.ground_bottom_color = Color("#8EAEE0")
-			sky_mat.ground_horizon_color = Color("#C4DCF5")
+	if sky_mat != null:
+		sky_mat.sky_top_color = Color("#6B9EE0").lerp(Color("#182647"), s)
+		sky_mat.sky_horizon_color = Color("#B5D1F0").lerp(Color("#283C66"), s)
+		sky_mat.ground_bottom_color = Color("#7FA0D4").lerp(Color("#1E2E52"), s)
+		sky_mat.ground_horizon_color = Color("#B5D1F0").lerp(Color("#283C66"), s)
 
-		if _sun:
-			_sun.light_color = Color("#FFF4E0")
-			_sun.light_energy = 1.35
-			_sun.rotation_degrees = Vector3(-44.0, -40.0, 0.0)
-	else:
-		# Cozy Blue-Hour Dusk: deep indigo shadows + warm emissive windows/hearth/lamps pop
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color("#2B4170")
-		env.ambient_light_energy = 0.50
-		env.fog_light_color = Color("#314773")
-		env.fog_density = 0.72
-		env.fog_depth_begin = 22.0
-		env.fog_depth_end = 145.0
-		env.tonemap_exposure = 1.12
-
-		if sky_mat:
-			sky_mat.sky_top_color = Color("#1B2A4D")
-			sky_mat.sky_horizon_color = Color("#314773")
-			sky_mat.ground_bottom_color = Color("#233359")
-			sky_mat.ground_horizon_color = Color("#314773")
-
-		if _sun:
-			_sun.light_color = Color("#7DA4E6")
-			_sun.light_energy = 0.55
-			_sun.rotation_degrees = Vector3(-56.0, -52.0, 0.0)
+	if _sun != null:
+		_sun.light_color = Color("#FFF0D8").lerp(Color("#769FE0"), s)
+		_sun.light_energy = lerpf(0.92, 0.46, s)
+		_sun.rotation_degrees = Vector3(-44.0, -40.0, 0.0).lerp(Vector3(-56.0, -52.0, 0.0), s)

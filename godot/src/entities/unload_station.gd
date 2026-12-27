@@ -365,10 +365,11 @@ func _build_visuals() -> void:
 	_label_3d = Label3D.new()
 	_label_3d.name = "StationLabel"
 	_label_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_label_3d.fixed_size = true
 	_label_3d.no_depth_test = true
-	_label_3d.font_size = 44
-	_label_3d.outline_size = 10
-	_label_3d.pixel_size = 0.0085
+	_label_3d.font_size = 28
+	_label_3d.outline_size = 7
+	_label_3d.pixel_size = 0.00145
 	_label_3d.position = Vector3(0.0, 2.72, 0.0)
 	add_child(_label_3d)
 

@@ -56,7 +56,7 @@ const BRANCH_HELPER_UPGRADE: StringName = &"helper_upgrade"
 
 @export_group("Turbo Unload & Full Bonus (Lvl 1..8)")
 @export var unload_speed_costs: PackedInt32Array = PackedInt32Array([0, 70, 185, 460, 1100, 2600, 6000, 13500])
-@export var unload_rate_values: PackedFloat32Array = PackedFloat32Array([28.0, 42.0, 60.0, 82.0, 108.0, 136.0, 168.0, 210.0])
+@export var unload_rate_values: PackedFloat32Array = PackedFloat32Array([45.0, 75.0, 120.0, 185.0, 275.0, 390.0, 540.0, 720.0])
 @export var unload_full_bonus_values: PackedFloat32Array = PackedFloat32Array([1.10, 1.15, 1.20, 1.25, 1.30, 1.35, 1.42, 1.50])
 
 @export_group("Unload Stations (Lvl 1..8)")
@@ -64,7 +64,7 @@ const BRANCH_HELPER_UPGRADE: StringName = &"helper_upgrade"
 @export var station_radius_bonus: PackedFloat32Array = PackedFloat32Array([0.0, 0.8, 1.6, 2.5, 3.6, 4.8, 6.1, 7.5])
 @export var station_base_unload_radius: float = 2.6
 @export var station_interact_radius: float = 6.2
-@export var station_unload_rate: float = 28.0
+@export var station_unload_rate: float = 45.0
 
 @export_group("Helpers (Up to 6 Robots, Lvl 1..8)")
 @export var helper_hire_costs: PackedInt32Array = PackedInt32Array([250, 750, 1900, 4500, 10500, 24000])
