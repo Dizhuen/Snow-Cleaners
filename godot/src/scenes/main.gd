@@ -815,10 +815,12 @@ func _spawn_helper() -> void:
 	var sx: float = clampf(anchor.x + cos(angle) * 2.2, WORLD_MIN_XZ.x + 2.0, WORLD_MAX_XZ.x - 2.0)
 	var sz: float = clampf(anchor.z + sin(angle) * 2.2, WORLD_MIN_XZ.y + 2.0, WORLD_MAX_XZ.y - 2.0)
 	helper.global_position = Vector3(sx, WorldTerrain.get_height(sx, sz), sz)
+	helper.rotation.y = angle
 	helper.follow_world_terrain = true
 	helper.set_world_bounds(WORLD_MIN_XZ, WORLD_MAX_XZ, 1.0)
 	var h_lv: int = maxi(int(_levels.get(UpgradeConfig.BRANCH_HELPER_UPGRADE, 1)), 1)
 	helper.setup(_snow_grid, _stations, BALANCE_CONFIG_RES, _particle_pool, h_lv, _clump_pool)
+	helper.peer_helpers = _helpers
 	helper.speed_multiplier = prestige_multiplier
 	helper.snow_delivered.connect(_on_helper_snow_delivered)
 	_helpers.append(helper)
