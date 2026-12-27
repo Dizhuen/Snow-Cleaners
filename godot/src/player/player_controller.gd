@@ -1,34 +1,15 @@
 class_name PlayerController
 extends CharacterBody3D
 ## 2.5D top-down XZ character controller with fixed 54-deg FOV-28 camera, 1:1 tool-width scaling,
-## roly-poly (spring-damper) body physics, world-space procedural foot-stepping string-legs,
-## and analytical 2-bone arm IK locked to active tool handles (zero Skeleton3D overhead).
+## real Skeleton3D humanoid bone posing + 2-bone analytical arm IK (zero procedural cylinder limbs),
+## blade-only shovel scaling, and Genshin-style cel/toon + rim-light shading for Godot 4.8 GL Compatibility.
 
 const BASE_SHOVEL_MESH_WIDTH: float = 0.85
 const BASE_SHOVEL_MESH_DEPTH: float = 0.6065
 const BASE_BLOWER_MESH_WIDTH: float = 1.25
 const BASE_BLOWER_MESH_DEPTH: float = 0.7178
 
-# Socket offsets in Pelvis / Torso local space (matching player_cleaner.glb)
-const HIP_OFFSET_L := Vector3(-0.125, -0.03, 0.0)
-const HIP_OFFSET_R := Vector3(0.125, -0.03, 0.0)
-const SHOULDER_OFFSET_L := Vector3(-0.23, 0.35, 0.0)
-const SHOULDER_OFFSET_R := Vector3(0.23, 0.35, 0.0)
-
-# Procedural 2-bone limb lengths
-const LEG_UPPER_LEN: float = 0.31
-const LEG_LOWER_LEN: float = 0.31
-const ARM_UPPER_LEN: float = 0.38
-const ARM_LOWER_LEN: float = 0.38
-
-# Foot-stepper parameters
-const FOOT_STANCE_X: float = 0.135
-const FOOT_GROUND_Y: float = 0.032
-const STEP_TRIGGER_MOVING: float = 0.23
-const STEP_TRIGGER_IDLE: float = 0.32
-const STEP_LEAD_TIME: float = 0.14
-const STEP_MAX_LEAD: float = 0.30
-const STEP_DURATION_BASE: float = 0.155
+const ANIME_TOON_SHADER: Shader = preload("res://src/player/anime_toon.gdshader")
 
 @export var move_speed: float = 5.4
 @export var acceleration: float = 28.0
@@ -49,31 +30,14 @@ var _snow_speed_scale: float = 1.0
 var _target_snow_speed_scale: float = 1.0
 var _backpack_fill_ratio: float = 0.0
 
-# Articulated rigid-part body nodes (zero Skeleton3D skinning overhead)
-var _pelvis: Node3D = null
-var _torso: Node3D = null
-var _head: Node3D = null
-var _arm_l: Node3D = null
-var _arm_r: Node3D = null
-var _leg_l: Node3D = null
-var _leg_r: Node3D = null
-var _backpack_node: Node3D = null
-var _rest_pos: Dictionary = {}
+# Real Skeleton3D humanoid rig from player_cleaner.glb
+var _skeleton: Skeleton3D = null
+var _bones: Dictionary = {}  # bone_name -> bone_idx
+var _rest_rot: Dictionary = {}  # bone_idx -> Quaternion
+var _rest_pos: Dictionary = {}  # bone_idx -> Vector3
 
-# Procedural 2-segment string-legs & IK arms (world-space top_level meshes)
-var _ik_rig_root: Node3D = null
-var _thigh_l: MeshInstance3D = null
-var _shin_l: MeshInstance3D = null
-var _boot_l: MeshInstance3D = null
-var _thigh_r: MeshInstance3D = null
-var _shin_r: MeshInstance3D = null
-var _boot_r: MeshInstance3D = null
-var _upper_arm_l: MeshInstance3D = null
-var _fore_arm_l: MeshInstance3D = null
-var _mitten_l: MeshInstance3D = null
-var _upper_arm_r: MeshInstance3D = null
-var _fore_arm_r: MeshInstance3D = null
-var _mitten_r: MeshInstance3D = null
+# Shovel handle node (compensated against scale.x so only the steel scoop widens!)
+var _shovel_handle_node: Node3D = null
 
 # Rigid snow-blower mechanical nodes
 var _blower_chassis: Node3D = null
@@ -83,36 +47,20 @@ var _blower_wheel_l: Node3D = null
 var _blower_wheel_r: Node3D = null
 var _blower_chassis_rest_y: float = 0.0
 
-# Roly-poly (2nd-order spring-damper) dynamic state
+# Dynamic spring-damper animation state
 var _anim_time: float = 0.0
+var _walk_phase: float = 0.0
 var _prev_velocity: Vector3 = Vector3.ZERO
 var _turn_rate: float = 0.0
 var _wall_bump_timer: float = 0.0
 var _wall_bump_side: float = 0.0
 var _shovel_rest_y: float = 0.02
 
-var _pelvis_tilt := Vector2.ZERO       # x = pitch, y = roll
-var _pelvis_tilt_vel := Vector2.ZERO
-var _pelvis_bob: float = 0.0
-var _pelvis_bob_vel: float = 0.0
-var _torso_tilt := Vector2.ZERO
-var _torso_tilt_vel := Vector2.ZERO
-var _head_tilt := Vector2.ZERO
-var _head_tilt_vel := Vector2.ZERO
-var _pack_pitch: float = 0.0
-var _pack_pitch_vel: float = 0.0
-
-# World-space procedural foot-stepping state
-var _feet_initialized: bool = false
-var _foot_pos_l := Vector3.ZERO
-var _foot_pos_r := Vector3.ZERO
-var _step_start_l := Vector3.ZERO
-var _step_target_l := Vector3.ZERO
-var _step_progress_l: float = 1.0
-var _step_start_r := Vector3.ZERO
-var _step_target_r := Vector3.ZERO
-var _step_progress_r: float = 1.0
-var _last_stepped_left: bool = false
+var _spine_pitch: float = 0.0
+var _spine_pitch_vel: float = 0.0
+var _spine_roll: float = 0.0
+var _spine_roll_vel: float = 0.0
+var _head_yaw: float = 0.0
 
 @onready var tool_controller: ToolController = $ToolController
 @onready var visual_root: Node3D = $VisualRoot
@@ -135,15 +83,15 @@ func _ready() -> void:
 	orbit_camera.setup(self, camera_rig, camera_3d)
 	if shovel_visual != null:
 		_shovel_rest_y = shovel_visual.position.y
-	# Pre-enable emission on backpack fill material to avoid runtime GLES3 shader-variant stall at 98% fill
 	if backpack_fill_mesh != null:
+		backpack_fill_mesh.visible = false
 		var bp_mat: StandardMaterial3D = backpack_fill_mesh.material_override as StandardMaterial3D
 		if bp_mat != null:
 			bp_mat.emission_enabled = true
 			bp_mat.emission = Color(1.0, 0.88, 0.35, 1.0)
 			bp_mat.emission_energy_multiplier = 0.0
-	_bind_articulated_parts()
-	_build_procedural_ik_limbs()
+	_bind_skeleton_and_parts()
+	_apply_anime_toon_shader()
 	reset_procedural_pose()
 	if tool_controller != null:
 		tool_controller.active_tool_changed.connect(_on_active_tool_changed)
@@ -152,6 +100,7 @@ func _ready() -> void:
 		_on_active_tool_changed(tool_controller.active_tool)
 		_on_backpack_changed(tool_controller.backpack_snow, tool_controller.get_backpack_capacity())
 		_update_tool_visual_scale()
+	_update_skeleton_animation(0.016, 0.0)
 
 
 func _notification(what: int) -> void:
@@ -162,25 +111,19 @@ func _notification(what: int) -> void:
 
 func reset_procedural_pose() -> void:
 	_prev_velocity = Vector3.ZERO
-	_pelvis_tilt = Vector2.ZERO
-	_pelvis_tilt_vel = Vector2.ZERO
-	_pelvis_bob = 0.0
-	_pelvis_bob_vel = 0.0
-	_torso_tilt = Vector2.ZERO
-	_torso_tilt_vel = Vector2.ZERO
-	_head_tilt = Vector2.ZERO
-	_head_tilt_vel = Vector2.ZERO
-	_pack_pitch = 0.0
-	_pack_pitch_vel = 0.0
+	_spine_pitch = 0.0
+	_spine_pitch_vel = 0.0
+	_spine_roll = 0.0
+	_spine_roll_vel = 0.0
+	_head_yaw = 0.0
 	_wall_bump_timer = 0.0
-	_snap_feet_to_rest()
+	_walk_phase = 0.0
 
 
 func get_articulated_part_names() -> PackedStringArray:
 	var out := PackedStringArray()
-	for node: Node3D in [_pelvis, _torso, _head, _arm_l, _arm_r, _leg_l, _leg_r, _backpack_node]:
-		if node != null:
-			out.append(node.name)
+	for bname: String in _bones.keys():
+		out.append(bname)
 	return out
 
 
@@ -243,9 +186,9 @@ func get_tool_forward_direction() -> Vector3:
 
 
 func get_backpack_world_position() -> Vector3:
-	if backpack_fill_mesh != null:
-		return backpack_fill_mesh.global_position
-	return global_position + Vector3(0.0, 0.95, 0.0)
+	if visual_root != null:
+		return visual_root.to_global(Vector3(0.0, 1.15, -0.25))
+	return global_position + Vector3(0.0, 1.15, 0.0)
 
 
 func _physics_process(delta: float) -> void:
@@ -268,7 +211,6 @@ func _physics_process(delta: float) -> void:
 	var prev_pos: Vector3 = global_position
 	move_and_slide()
 
-	# Detect 3D obstacle wall collision or arena boundary bump while pushing
 	var hit_wall: bool = false
 	if get_slide_collision_count() > 0 and input_dir.length_squared() > 0.05:
 		for i in range(get_slide_collision_count()):
@@ -290,11 +232,8 @@ func _physics_process(delta: float) -> void:
 
 	if hit_wall and _wall_bump_timer <= 0.08:
 		_wall_bump_timer = 0.30
-		# Direct roly-poly spring velocity impulse on wall impact
-		_pelvis_tilt_vel.x -= 2.9
-		_pelvis_tilt_vel.y += _wall_bump_side * 2.6
-		_head_tilt_vel.x -= 3.9
-		_pelvis_bob_vel -= 0.85
+		_spine_pitch_vel -= 2.4
+		_spine_roll_vel += _wall_bump_side * 2.2
 
 	var prev_yaw: float = visual_root.rotation.y if visual_root != null else 0.0
 	if input_dir.length_squared() > 0.01:
@@ -311,32 +250,34 @@ func _physics_process(delta: float) -> void:
 		orbit_camera.step_camera(delta)
 
 	var moved_dist: float = Vector2(global_position.x - prev_pos.x, global_position.z - prev_pos.z).length()
-	_update_procedural_animations(delta, moved_dist)
+	_update_skeleton_animation(delta, moved_dist)
 	_prev_velocity = velocity
 
 
-func _bind_articulated_parts() -> void:
+func _bind_skeleton_and_parts() -> void:
 	if cleaner_model != null:
-		_pelvis = cleaner_model.find_child("Pelvis", true, false) as Node3D
-		_torso = cleaner_model.find_child("Torso", true, false) as Node3D
-		_head = cleaner_model.find_child("Head", true, false) as Node3D
-		_arm_l = cleaner_model.find_child("Arm_L", true, false) as Node3D
-		_arm_r = cleaner_model.find_child("Arm_R", true, false) as Node3D
-		_leg_l = cleaner_model.find_child("Leg_L", true, false) as Node3D
-		_leg_r = cleaner_model.find_child("Leg_R", true, false) as Node3D
-		_backpack_node = cleaner_model.find_child("Backpack", true, false) as Node3D
-		for node: Node3D in [_pelvis, _torso, _head, _arm_l, _arm_r, _leg_l, _leg_r, _backpack_node]:
-			if node != null:
-				_rest_pos[node.name] = node.position
-		# Hide rigid 1-piece limb meshes while keeping node references intact for tests & sockets
-		if _leg_l != null:
-			_leg_l.visible = false
-		if _leg_r != null:
-			_leg_r.visible = false
-		if _arm_l != null:
-			_arm_l.visible = false
-		if _arm_r != null:
-			_arm_r.visible = false
+		_skeleton = cleaner_model.find_child("Skeleton3D", true, false) as Skeleton3D
+		if _skeleton == null:
+			for child in cleaner_model.find_children("*", "Skeleton3D", true, false):
+				_skeleton = child as Skeleton3D
+				break
+		if _skeleton != null:
+			for bname: String in [
+				"Hips", "Spine", "Chest", "UpperChest", "Neck", "Head",
+				"Shoulder_L", "UpperArm_L", "LowerArm_L", "Hand_L",
+				"Shoulder_R", "UpperArm_R", "LowerArm_R", "Hand_R",
+				"UpperLeg_L", "LowerLeg_L", "Foot_L",
+				"UpperLeg_R", "LowerLeg_R", "Foot_R"
+			]:
+				var idx: int = _skeleton.find_bone(bname)
+				if idx >= 0:
+					_bones[bname] = idx
+					var rest_t: Transform3D = _skeleton.get_bone_rest(idx)
+					_rest_rot[idx] = rest_t.basis.get_rotation_quaternion()
+					_rest_pos[idx] = rest_t.origin
+
+	if shovel_blade_mesh != null:
+		_shovel_handle_node = shovel_blade_mesh.find_child("Shovel_Handle", true, false) as Node3D
 
 	if blower_body_mesh != null:
 		_blower_chassis = blower_body_mesh.find_child("Blower_Chassis", true, false) as Node3D
@@ -348,150 +289,51 @@ func _bind_articulated_parts() -> void:
 			_blower_chassis_rest_y = _blower_chassis.position.y
 
 
-func _build_procedural_ik_limbs() -> void:
-	if _ik_rig_root != null:
+func _apply_anime_toon_shader() -> void:
+	if cleaner_model == null or ANIME_TOON_SHADER == null:
 		return
-	_ik_rig_root = Node3D.new()
-	_ik_rig_root.name = "ProceduralIKLimbs"
-	add_child(_ik_rig_root)
-
-	var leg_mat := StandardMaterial3D.new()
-	leg_mat.albedo_color = Color(0.212, 0.231, 0.259, 1.0)
-	leg_mat.roughness = 0.82
-
-	var boot_mat := StandardMaterial3D.new()
-	boot_mat.albedo_color = Color(0.486, 0.329, 0.220, 1.0)
-	boot_mat.roughness = 0.78
-
-	var fur_cuff_mat := StandardMaterial3D.new()
-	fur_cuff_mat.albedo_color = Color(0.847, 0.765, 0.647, 1.0)
-	fur_cuff_mat.roughness = 0.86
-
-	var sleeve_mat := StandardMaterial3D.new()
-	sleeve_mat.albedo_color = Color(0.961, 0.714, 0.137, 1.0)
-	sleeve_mat.roughness = 0.76
-
-	var mitten_mat := StandardMaterial3D.new()
-	mitten_mat.albedo_color = Color(0.839, 0.271, 0.227, 1.0)
-	mitten_mat.roughness = 0.84
-
-	# Thin flexible "string-leg" unit cylinders (height = 1.0 along Y, scaled dynamically)
-	var thigh_mesh := CylinderMesh.new()
-	thigh_mesh.top_radius = 0.030
-	thigh_mesh.bottom_radius = 0.024
-	thigh_mesh.height = 1.0
-	thigh_mesh.radial_segments = 8
-	thigh_mesh.rings = 1
-
-	var shin_mesh := CylinderMesh.new()
-	shin_mesh.top_radius = 0.024
-	shin_mesh.bottom_radius = 0.020
-	shin_mesh.height = 1.0
-	shin_mesh.radial_segments = 8
-	shin_mesh.rings = 1
-
-	var boot_capsule_mesh := CapsuleMesh.new()
-	boot_capsule_mesh.radius = 0.048
-	boot_capsule_mesh.height = 0.19
-	boot_capsule_mesh.radial_segments = 8
-	boot_capsule_mesh.rings = 4
-
-	var boot_cuff_mesh := TorusMesh.new()
-	boot_cuff_mesh.inner_radius = 0.022
-	boot_cuff_mesh.outer_radius = 0.056
-	boot_cuff_mesh.rings = 10
-	boot_cuff_mesh.ring_segments = 8
-
-	var upper_arm_mesh := CylinderMesh.new()
-	upper_arm_mesh.top_radius = 0.044
-	upper_arm_mesh.bottom_radius = 0.036
-	upper_arm_mesh.height = 1.0
-	upper_arm_mesh.radial_segments = 8
-	upper_arm_mesh.rings = 1
-
-	var fore_arm_mesh := CylinderMesh.new()
-	fore_arm_mesh.top_radius = 0.036
-	fore_arm_mesh.bottom_radius = 0.030
-	fore_arm_mesh.height = 1.0
-	fore_arm_mesh.radial_segments = 8
-	fore_arm_mesh.rings = 1
-
-	var mitten_mesh := SphereMesh.new()
-	mitten_mesh.radius = 0.052
-	mitten_mesh.height = 0.104
-	mitten_mesh.radial_segments = 8
-	mitten_mesh.rings = 4
-
-	_thigh_l = _create_ik_mesh("IK_Thigh_L", thigh_mesh, leg_mat)
-	_shin_l = _create_ik_mesh("IK_Shin_L", shin_mesh, leg_mat)
-	_boot_l = _create_ik_boot("IK_Boot_L", boot_capsule_mesh, boot_mat, boot_cuff_mesh, fur_cuff_mat)
-	_thigh_r = _create_ik_mesh("IK_Thigh_R", thigh_mesh, leg_mat)
-	_shin_r = _create_ik_mesh("IK_Shin_R", shin_mesh, leg_mat)
-	_boot_r = _create_ik_boot("IK_Boot_R", boot_capsule_mesh, boot_mat, boot_cuff_mesh, fur_cuff_mat)
-
-	_upper_arm_l = _create_ik_mesh("IK_UpperArm_L", upper_arm_mesh, sleeve_mat)
-	_fore_arm_l = _create_ik_mesh("IK_ForeArm_L", fore_arm_mesh, sleeve_mat)
-	_mitten_l = _create_ik_mesh("IK_Mitten_L", mitten_mesh, mitten_mat)
-	_upper_arm_r = _create_ik_mesh("IK_UpperArm_R", upper_arm_mesh, sleeve_mat)
-	_fore_arm_r = _create_ik_mesh("IK_ForeArm_R", fore_arm_mesh, sleeve_mat)
-	_mitten_r = _create_ik_mesh("IK_Mitten_R", mitten_mesh, mitten_mat)
-
-
-func _create_ik_mesh(node_name: String, mesh_res: Mesh, mat: Material) -> MeshInstance3D:
-	var m := MeshInstance3D.new()
-	m.name = node_name
-	m.mesh = mesh_res
-	m.material_override = mat
-	m.top_level = true
-	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	_ik_rig_root.add_child(m)
-	return m
-
-
-func _create_ik_boot(
-	node_name: String,
-	boot_mesh: Mesh,
-	boot_mat: Material,
-	cuff_mesh: Mesh,
-	cuff_mat: Material
-) -> MeshInstance3D:
-	var root := MeshInstance3D.new()
-	root.name = node_name
-	root.top_level = true
-	root.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_ik_rig_root.add_child(root)
-
-	var body := MeshInstance3D.new()
-	body.name = "BootBody"
-	body.mesh = boot_mesh
-	body.material_override = boot_mat
-	body.position = Vector3(0.0, 0.012, 0.032)
-	body.rotation = Vector3(PI * 0.5, 0.0, 0.0)
-	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	root.add_child(body)
-
-	var cuff := MeshInstance3D.new()
-	cuff.name = "FurCuff"
-	cuff.mesh = cuff_mesh
-	cuff.material_override = cuff_mat
-	cuff.position = Vector3(0.0, 0.048, -0.025)
-	cuff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	root.add_child(cuff)
-	return root
-
-
-func _snap_feet_to_rest() -> void:
-	var vis_basis: Basis = visual_root.global_transform.basis if visual_root != null else Basis.IDENTITY
-	var base_p: Vector3 = global_position
-	_foot_pos_l = base_p + vis_basis * Vector3(-FOOT_STANCE_X, FOOT_GROUND_Y, 0.0)
-	_foot_pos_r = base_p + vis_basis * Vector3(FOOT_STANCE_X, FOOT_GROUND_Y, 0.0)
-	_step_start_l = _foot_pos_l
-	_step_target_l = _foot_pos_l
-	_step_progress_l = 1.0
-	_step_start_r = _foot_pos_r
-	_step_target_r = _foot_pos_r
-	_step_progress_r = 1.0
-	_feet_initialized = true
+	var meshes: Array[Node] = cleaner_model.find_children("*", "MeshInstance3D", true, false)
+	for node in meshes:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var surf_count: int = mi.mesh.get_surface_count()
+		for s in range(surf_count):
+			var orig_mat: Material = mi.get_active_material(s)
+			var std: StandardMaterial3D = orig_mat as StandardMaterial3D
+			if std == null:
+				continue
+			var smat := ShaderMaterial.new()
+			smat.shader = ANIME_TOON_SHADER
+			smat.set_shader_parameter("albedo_color", std.albedo_color)
+			if std.albedo_texture != null:
+				smat.set_shader_parameter("albedo_tex", std.albedo_texture)
+				smat.set_shader_parameter("use_albedo_tex", true)
+			var is_alpha: bool = (
+				std.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				or std.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA
+			)
+			smat.set_shader_parameter("use_alpha_scissor", is_alpha)
+			# Luminous Genshin 2-tone cel shading (warm peach skin shadow on Face, crisp lavender-rose shadow on clothes)
+			if mi.name == "Face":
+				if not is_alpha:
+					smat.set_shader_parameter("albedo_color", std.albedo_color * Color(0.95, 0.87, 0.83, 1.0))
+				smat.set_shader_parameter("shadow_tint", Color(0.92, 0.72, 0.70))
+				smat.set_shader_parameter("cel_threshold", 0.06)
+				smat.set_shader_parameter("cel_smoothness", 0.035)
+				smat.set_shader_parameter("shadow_floor", 0.64)
+				smat.set_shader_parameter("light_gain", 0.32)
+				smat.set_shader_parameter("shadow_map_soften", 0.88)
+				smat.set_shader_parameter("rim_strength", 0.12)
+			else:
+				smat.set_shader_parameter("shadow_tint", Color(0.84, 0.70, 0.82))
+				smat.set_shader_parameter("cel_threshold", 0.08)
+				smat.set_shader_parameter("cel_smoothness", 0.015)
+				smat.set_shader_parameter("shadow_floor", 0.62)
+				smat.set_shader_parameter("light_gain", 0.36)
+				smat.set_shader_parameter("shadow_map_soften", 0.65)
+				smat.set_shader_parameter("rim_strength", 0.26)
+			mi.set_surface_override_material(s, smat)
 
 
 static func _spring_step(val: float, vel: float, target: float, stiffness: float, damping: float, dt: float) -> Vector2:
@@ -501,36 +343,68 @@ static func _spring_step(val: float, vel: float, target: float, stiffness: float
 	return Vector2(val, vel)
 
 
-static func _solve_2bone_ik(root: Vector3, target: Vector3, pole_dir: Vector3, l1: float, l2: float) -> Vector3:
-	var to_t: Vector3 = target - root
-	var raw_len: float = to_t.length()
-	var dist: float = clampf(raw_len, absf(l1 - l2) + 0.005, l1 + l2 - 0.004)
-	var dir: Vector3 = (to_t / raw_len) if raw_len > 0.0001 else Vector3.DOWN
-	var proj_pole: Vector3 = pole_dir - dir * pole_dir.dot(dir)
-	var bend_dir: Vector3 = proj_pole.normalized() if proj_pole.length_squared() > 0.0001 else Vector3.FORWARD
+func _set_bone_euler_offset(bname: String, euler_rad: Vector3) -> void:
+	if _skeleton == null or not _bones.has(bname):
+		return
+	var idx: int = _bones[bname]
+	var base_q: Quaternion = _rest_rot[idx]
+	_skeleton.set_bone_pose_rotation(idx, base_q * Quaternion.from_euler(euler_rad))
+
+
+func _solve_arm_ik(upper_name: String, lower_name: String, hand_name: String, target_skel: Vector3, pole_skel: Vector3) -> void:
+	if _skeleton == null or not _bones.has(upper_name) or not _bones.has(lower_name) or not _bones.has(hand_name):
+		return
+	var u_idx: int = _bones[upper_name]
+	var l_idx: int = _bones[lower_name]
+	var h_idx: int = _bones[hand_name]
+	_skeleton.set_bone_pose_rotation(u_idx, _rest_rot[u_idx])
+	_skeleton.set_bone_pose_rotation(l_idx, _rest_rot[l_idx])
+
+	var p_sh: Vector3 = _skeleton.get_bone_global_pose(u_idx).origin
+	var p_el: Vector3 = _skeleton.get_bone_global_pose(l_idx).origin
+	var p_ha: Vector3 = _skeleton.get_bone_global_pose(h_idx).origin
+	var l1: float = p_sh.distance_to(p_el)
+	var l2: float = p_el.distance_to(p_ha)
+	if l1 < 0.01 or l2 < 0.01:
+		return
+
+	var to_t: Vector3 = target_skel - p_sh
+	var raw_dist: float = to_t.length()
+	if raw_dist < 0.001:
+		return
+	var dir_t: Vector3 = to_t / raw_dist
+	var dist: float = clampf(raw_dist, absf(l1 - l2) + 0.02, (l1 + l2) - 0.012)
 	var cos_a: float = clampf((l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist), -1.0, 1.0)
-	var sin_a: float = sqrt(maxf(1.0 - cos_a * cos_a, 0.0))
-	return root + (dir * cos_a + bend_dir * sin_a) * l1
+	var sin_a: float = sqrt(maxf(0.0, 1.0 - cos_a * cos_a))
+
+	var pole_vec: Vector3 = (pole_skel - p_sh) - dir_t * (pole_skel - p_sh).dot(dir_t)
+	if pole_vec.length_squared() < 0.0001:
+		pole_vec = Vector3.DOWN
+	else:
+		pole_vec = pole_vec.normalized()
+	var target_el: Vector3 = p_sh + dir_t * (l1 * cos_a) + pole_vec * (l1 * sin_a)
+
+	# Aim UpperArm -> target_el
+	var cur_u_dir: Vector3 = (p_el - p_sh).normalized()
+	var des_u_dir: Vector3 = (target_el - p_sh).normalized()
+	var q_u_delta := Quaternion(cur_u_dir, des_u_dir)
+	var u_parent: int = _skeleton.get_bone_parent(u_idx)
+	var u_parent_q: Quaternion = _skeleton.get_bone_global_pose(u_parent).basis.get_rotation_quaternion() if u_parent >= 0 else Quaternion.IDENTITY
+	var u_cur_gq: Quaternion = _skeleton.get_bone_global_pose(u_idx).basis.get_rotation_quaternion()
+	_skeleton.set_bone_pose_rotation(u_idx, (u_parent_q.inverse() * (q_u_delta * u_cur_gq)).normalized())
+
+	# Aim LowerArm -> target_skel
+	var p_el2: Vector3 = _skeleton.get_bone_global_pose(l_idx).origin
+	var p_ha2: Vector3 = _skeleton.get_bone_global_pose(h_idx).origin
+	var cur_l_dir: Vector3 = (p_ha2 - p_el2).normalized()
+	var des_l_dir: Vector3 = (target_skel - p_el2).normalized()
+	var q_l_delta := Quaternion(cur_l_dir, des_l_dir)
+	var l_parent_q: Quaternion = _skeleton.get_bone_global_pose(u_idx).basis.get_rotation_quaternion()
+	var l_cur_gq: Quaternion = _skeleton.get_bone_global_pose(l_idx).basis.get_rotation_quaternion()
+	_skeleton.set_bone_pose_rotation(l_idx, (l_parent_q.inverse() * (q_l_delta * l_cur_gq)).normalized())
 
 
-static func _place_limb_segment(seg: MeshInstance3D, p_start: Vector3, p_end: Vector3) -> void:
-	if seg == null:
-		return
-	var diff: Vector3 = p_end - p_start
-	var dist: float = diff.length()
-	if dist < 0.001:
-		seg.visible = false
-		return
-	seg.visible = true
-	var up_y: Vector3 = diff / dist
-	var ref: Vector3 = Vector3.FORWARD if absf(up_y.z) < 0.92 else Vector3.RIGHT
-	var x_axis: Vector3 = up_y.cross(ref).normalized()
-	var z_axis: Vector3 = x_axis.cross(up_y).normalized()
-	var basis := Basis(x_axis, up_y * dist, z_axis)
-	seg.global_transform = Transform3D(basis, (p_start + p_end) * 0.5)
-
-
-func _update_procedural_animations(delta: float, moved_dist: float) -> void:
+func _update_skeleton_animation(delta: float, moved_dist: float) -> void:
 	var dt: float = clampf(delta, 0.001, 0.033)
 	_anim_time += delta
 	if _wall_bump_timer > 0.0:
@@ -547,89 +421,62 @@ func _update_procedural_animations(delta: float, moved_dist: float) -> void:
 	var bump_ratio: float = (_wall_bump_timer / 0.30) if _wall_bump_timer > 0.0 else 0.0
 	var bump_wave: float = sin(bump_ratio * PI)
 
-	var vis_basis: Basis = visual_root.global_transform.basis if visual_root != null else Basis.IDENTITY
-	var world_accel: Vector3 = (flat_vel - Vector3(_prev_velocity.x, 0.0, _prev_velocity.z)) / dt
-	var local_accel: Vector3 = vis_basis.inverse() * world_accel
-	local_accel.x = clampf(local_accel.x, -22.0, 22.0)
-	local_accel.z = clampf(local_accel.z, -22.0, 22.0)
+	if speed_norm > 0.05:
+		_walk_phase += delta * (7.5 + speed_norm * 4.5)
+	var walk_sin: float = sin(_walk_phase) * speed_norm
+	var walk_cos: float = cos(_walk_phase) * speed_norm
 
-	# 1. Step world-space procedural feet first so body bob & hip twist react to actual steps
-	_update_procedural_feet(dt, flat_vel, speed_norm, snow_effort, vis_basis)
-	var step_lift: float = maxf(
-		sin(_step_progress_l * PI) if _step_progress_l < 1.0 else 0.0,
-		sin(_step_progress_r * PI) if _step_progress_r < 1.0 else 0.0
-	)
-	var step_side: float = 0.0
-	if _step_progress_l < 1.0:
-		step_side = sin(_step_progress_l * PI)
-	elif _step_progress_r < 1.0:
-		step_side = -sin(_step_progress_r * PI)
+	# 1. Spine / Chest / Head spring-damper lean & lively idle breathing
+	var target_pitch: float = (0.08 if is_blower else 0.14) * speed_norm + snow_effort * 0.12 + sin(_anim_time * 2.4) * 0.02
+	var target_roll: float = clampf(-_turn_rate * 0.03 + walk_sin * 0.04, -0.20, 0.20)
+	var sp_p: Vector2 = _spring_step(_spine_pitch, _spine_pitch_vel, target_pitch, 120.0, 13.0, dt)
+	var sp_r: Vector2 = _spring_step(_spine_roll, _spine_roll_vel, target_roll, 120.0, 13.0, dt)
+	_spine_pitch = sp_p.x
+	_spine_pitch_vel = sp_p.y
+	_spine_roll = sp_r.x
+	_spine_roll_vel = sp_r.y
+	_head_yaw = lerpf(_head_yaw, clampf(-_turn_rate * 0.10, -0.32, 0.32) + sin(_anim_time * 1.4) * 0.08 * (1.0 - speed_norm), minf(10.0 * dt, 1.0))
 
-	# 2. Pelvis: roly-poly (неваляшка) 2nd-order spring-damper tilt & bounce
-	var target_pelvis_pitch: float = clampf(-local_accel.z * 0.015 + (0.065 if is_blower else 0.10) * snow_effort, -0.24, 0.24)
-	var target_pelvis_roll: float = clampf(-local_accel.x * 0.019 - _turn_rate * 0.024 + step_side * 0.056, -0.25, 0.25)
-	var sp_px: Vector2 = _spring_step(_pelvis_tilt.x, _pelvis_tilt_vel.x, target_pelvis_pitch, 128.0, 12.2, dt)
-	var sp_pz: Vector2 = _spring_step(_pelvis_tilt.y, _pelvis_tilt_vel.y, target_pelvis_roll, 128.0, 12.2, dt)
-	_pelvis_tilt = Vector2(sp_px.x, sp_pz.x)
-	_pelvis_tilt_vel = Vector2(sp_px.y, sp_pz.y)
+	if _skeleton != null:
+		if _bones.has("Hips"):
+			var h_idx: int = _bones["Hips"]
+			var h_pos: Vector3 = _rest_pos[h_idx]
+			var bob_y: float = absf(walk_sin) * 0.028 + sin(_anim_time * 2.4) * 0.005 * (1.0 - speed_norm)
+			_skeleton.set_bone_pose_position(h_idx, h_pos + Vector3(0.0, bob_y, 0.0))
 
-	var target_bob: float = step_lift * (0.036 + snow_effort * 0.015) + sin(_anim_time * 2.5) * 0.007 * (1.0 - speed_norm)
-	var sp_bob: Vector2 = _spring_step(_pelvis_bob, _pelvis_bob_vel, target_bob, 185.0, 15.0, dt)
-	_pelvis_bob = sp_bob.x
-	_pelvis_bob_vel = sp_bob.y
+		_set_bone_euler_offset("Spine", Vector3(_spine_pitch * 0.5, walk_sin * 0.06, _spine_roll * 0.5))
+		_set_bone_euler_offset("Chest", Vector3(_spine_pitch * 0.5, -walk_sin * 0.05, _spine_roll * 0.5))
+		_set_bone_euler_offset("Head", Vector3(-_spine_pitch * 0.45, _head_yaw, -_spine_roll * 0.4))
 
-	if _pelvis != null:
-		var rest_p: Vector3 = _rest_pos.get(_pelvis.name, _pelvis.position)
-		_pelvis.position = rest_p + Vector3(-_pelvis_tilt.y * 0.055, _pelvis_bob, -bump_wave * 0.042)
-		_pelvis.rotation.x = _pelvis_tilt.x
-		_pelvis.rotation.z = _pelvis_tilt.y
-		_pelvis.rotation.y = lerpf(_pelvis.rotation.y, step_side * 0.11, minf(14.0 * dt, 1.0))
-		var squash_y: float = clampf(1.0 + _pelvis_bob * 0.85 - bump_wave * 0.085, 0.89, 1.10)
-		var squash_xz: float = 1.0 / sqrt(squash_y)
-		_pelvis.scale = Vector3(squash_xz, squash_y, squash_xz)
+		# 2. Real Skeleton3D Leg Walk Cycle (zero fake stick-legs!)
+		var hip_swing: float = 0.48 * walk_sin
+		var knee_l: float = maxf(0.0, -walk_cos) * 0.55
+		var knee_r: float = maxf(0.0, walk_cos) * 0.55
+		_set_bone_euler_offset("UpperLeg_L", Vector3(hip_swing, 0.0, 0.0))
+		_set_bone_euler_offset("LowerLeg_L", Vector3(-knee_l, 0.0, 0.0))
+		_set_bone_euler_offset("UpperLeg_R", Vector3(-hip_swing, 0.0, 0.0))
+		_set_bone_euler_offset("LowerLeg_R", Vector3(-knee_r, 0.0, 0.0))
 
-	# 3. Torso: secondary roly-poly spring lag on top of pelvis
-	var target_torso_pitch: float = (0.075 if is_blower else 0.125) * speed_norm + snow_effort * 0.145 + _pelvis_tilt.x * 0.28 + sin(_anim_time * 2.5) * 0.018 * (1.0 - speed_norm)
-	var target_torso_roll: float = _pelvis_tilt.y * 0.36 + bump_wave * _wall_bump_side * 0.12
-	var sp_tx: Vector2 = _spring_step(_torso_tilt.x, _torso_tilt_vel.x, target_torso_pitch, 148.0, 13.0, dt)
-	var sp_tz: Vector2 = _spring_step(_torso_tilt.y, _torso_tilt_vel.y, target_torso_roll, 148.0, 13.0, dt)
-	_torso_tilt = Vector2(sp_tx.x, sp_tz.x)
-	_torso_tilt_vel = Vector2(sp_tx.y, sp_tz.y)
+		# 3. Real Skeleton3D 2-Bone Analytical IK gripping the active shovel or snowblower handles!
+		var pole_l := Vector3(0.52, 0.92, -0.14)
+		var pole_r := Vector3(-0.52, 0.92, -0.14)
+		if is_blower:
+			var bl_z: float = blower_visual.position.z - 0.38 if blower_visual != null else 0.34
+			_solve_arm_ik("UpperArm_L", "LowerArm_L", "Hand_L", Vector3(0.18, 0.92, bl_z), pole_l)
+			_solve_arm_ik("UpperArm_R", "LowerArm_R", "Hand_R", Vector3(-0.18, 0.92, bl_z), pole_r)
+		else:
+			# Natural asymmetric two-handed snow-shovel grip (right hand on top D-grip, left hand lower on wooden shaft!)
+			var sh_y: float = (shovel_visual.position.y if shovel_visual != null else 0.02) + 0.855
+			var sh_z: float = (shovel_visual.position.z if shovel_visual != null else 0.70) - 0.420
+			var scoop_z: float = sin(_walk_phase) * 0.025 * speed_norm + snow_effort * 0.02
+			_solve_arm_ik("UpperArm_R", "LowerArm_R", "Hand_R", Vector3(-0.022, sh_y + 0.01, sh_z + scoop_z), pole_r)
+			_solve_arm_ik("UpperArm_L", "LowerArm_L", "Hand_L", Vector3(0.018, sh_y - 0.145, sh_z + 0.095 + scoop_z), Vector3(0.45, 0.82, 0.05))
 
-	if _torso != null:
-		_torso.rotation.x = _torso_tilt.x
-		_torso.rotation.z = _torso_tilt.y
-		_torso.rotation.y = lerpf(_torso.rotation.y, -step_side * (0.05 if is_blower else 0.11), minf(14.0 * dt, 1.0))
-
-	# 4. Head: bouncy bobblehead spring lag + turn anticipation
-	var target_head_pitch: float = snow_effort * 0.13 - _pelvis_tilt.x * 0.18 + _pelvis_bob * 0.85
-	var target_head_roll: float = -_pelvis_tilt.y * 0.40 + bump_wave * _wall_bump_side * 0.16
-	var sp_hx: Vector2 = _spring_step(_head_tilt.x, _head_tilt_vel.x, target_head_pitch, 108.0, 9.6, dt)
-	var sp_hz: Vector2 = _spring_step(_head_tilt.y, _head_tilt_vel.y, target_head_roll, 108.0, 9.6, dt)
-	_head_tilt = Vector2(sp_hx.x, sp_hz.x)
-	_head_tilt_vel = Vector2(sp_hx.y, sp_hz.y)
-
-	if _head != null:
-		var head_yaw: float = clampf(-_turn_rate * 0.10, -0.38, 0.38) + sin(_anim_time * 1.35) * 0.14 * (1.0 - speed_norm)
-		_head.rotation.x = _head_tilt.x
-		_head.rotation.z = _head_tilt.y
-		_head.rotation.y = lerpf(_head.rotation.y, head_yaw, minf(12.0 * dt, 1.0))
-
-	# 5. Backpack: heavy pendular spring scaled by snow fullness
-	if _backpack_node != null:
-		var pack_stiff: float = lerpf(130.0, 58.0, _backpack_fill_ratio)
-		var pack_damp: float = lerpf(12.0, 6.2, _backpack_fill_ratio)
-		var pack_target: float = 0.08 * _backpack_fill_ratio + snow_effort * 0.06 - local_accel.z * 0.012
-		var sp_bp: Vector2 = _spring_step(_pack_pitch, _pack_pitch_vel, pack_target, pack_stiff, pack_damp, dt)
-		_pack_pitch = sp_bp.x
-		_pack_pitch_vel = sp_bp.y
-		_backpack_node.rotation.x = clampf(_pack_pitch, -0.25, 0.35)
-
-	# 6. Tool visuals (shovel scoop & snow-blower mechanics) updated BEFORE Arm IK for 0-frame lag
+	# 4. Tool visuals (shovel scoop & snowblower mechanics)
 	var smooth_k: float = minf(16.0 * dt, 1.0)
 	if shovel_visual != null and shovel_visual.visible:
-		var scoop_y: float = _shovel_rest_y + step_lift * (0.028 + snow_effort * 0.028) * speed_norm
-		var scoop_pitch: float = -snow_effort * 0.11 - bump_wave * 0.16
+		var scoop_y: float = _shovel_rest_y + absf(walk_sin) * (0.024 + snow_effort * 0.024)
+		var scoop_pitch: float = -snow_effort * 0.10 - bump_wave * 0.14
 		shovel_visual.position.y = lerpf(shovel_visual.position.y, scoop_y, smooth_k)
 		shovel_visual.rotation.x = lerpf(shovel_visual.rotation.x, scoop_pitch, smooth_k)
 
@@ -650,138 +497,6 @@ func _update_procedural_animations(delta: float, moved_dist: float) -> void:
 			_blower_chassis.position.y = _blower_chassis_rest_y + absf(rumble)
 			_blower_chassis.rotation.z = sin(_anim_time * 36.0) * 0.015 * running
 
-	# 7. Solve analytical 2-bone IK for string-legs (Hip -> Planted World Foot) and arms (Shoulder -> Tool Grip)
-	_solve_leg_ik_visuals(vis_basis)
-	_solve_arm_ik_visuals(is_blower)
-
-
-func _update_procedural_feet(dt: float, flat_vel: Vector3, speed_norm: float, snow_effort: float, vis_basis: Basis) -> void:
-	if not _feet_initialized:
-		_snap_feet_to_rest()
-		return
-
-	# Snap if player teleported (e.g., level restart)
-	if global_position.distance_squared_to(_foot_pos_l) > 2.25 or global_position.distance_squared_to(_foot_pos_r) > 2.25:
-		_snap_feet_to_rest()
-		return
-
-	var lead: Vector3 = flat_vel * STEP_LEAD_TIME
-	if lead.length() > STEP_MAX_LEAD:
-		lead = lead.normalized() * STEP_MAX_LEAD
-
-	var rest_l: Vector3 = global_position + vis_basis * Vector3(-FOOT_STANCE_X, FOOT_GROUND_Y, 0.0)
-	var rest_r: Vector3 = global_position + vis_basis * Vector3(FOOT_STANCE_X, FOOT_GROUND_Y, 0.0)
-	var ideal_l: Vector3 = rest_l + lead
-	var ideal_r: Vector3 = rest_r + lead
-
-	var trigger_dist: float = STEP_TRIGGER_MOVING if speed_norm > 0.08 else STEP_TRIGGER_IDLE
-	var step_dur: float = clampf(STEP_DURATION_BASE / maxf(0.85 + speed_norm * 0.55, 0.8), 0.095, 0.19)
-	var step_h: float = 0.115 + snow_effort * 0.055
-
-	var l_stepping: bool = _step_progress_l < 1.0
-	var r_stepping: bool = _step_progress_r < 1.0
-
-	var foot_base_y: float = global_position.y + FOOT_GROUND_Y
-	if not l_stepping and not r_stepping:
-		var dist_l: float = Vector2(_foot_pos_l.x - ideal_l.x, _foot_pos_l.z - ideal_l.z).length()
-		var dist_r: float = Vector2(_foot_pos_r.x - ideal_r.x, _foot_pos_r.z - ideal_r.z).length()
-		if dist_l > trigger_dist and (dist_l >= dist_r or not _last_stepped_left):
-			_step_start_l = Vector3(_foot_pos_l.x, foot_base_y, _foot_pos_l.z)
-			_step_target_l = ideal_l
-			_step_progress_l = 0.0
-			_last_stepped_left = true
-			l_stepping = true
-		elif dist_r > trigger_dist:
-			_step_start_r = Vector3(_foot_pos_r.x, foot_base_y, _foot_pos_r.z)
-			_step_target_r = ideal_r
-			_step_progress_r = 0.0
-			_last_stepped_left = false
-			r_stepping = true
-
-	if l_stepping:
-		_step_progress_l = minf(_step_progress_l + dt / step_dur, 1.0)
-		var s: float = _step_progress_l * _step_progress_l * (3.0 - 2.0 * _step_progress_l)
-		_foot_pos_l = _step_start_l.lerp(_step_target_l, s)
-		_foot_pos_l.y = foot_base_y + sin(_step_progress_l * PI) * step_h
-	else:
-		_foot_pos_l.y = foot_base_y
-
-	if r_stepping:
-		_step_progress_r = minf(_step_progress_r + dt / step_dur, 1.0)
-		var s: float = _step_progress_r * _step_progress_r * (3.0 - 2.0 * _step_progress_r)
-		_foot_pos_r = _step_start_r.lerp(_step_target_r, s)
-		_foot_pos_r.y = foot_base_y + sin(_step_progress_r * PI) * step_h
-	else:
-		_foot_pos_r.y = foot_base_y
-
-
-func _solve_leg_ik_visuals(vis_basis: Basis) -> void:
-	if _pelvis == null or _thigh_l == null:
-		return
-	var hip_l: Vector3 = _pelvis.to_global(HIP_OFFSET_L)
-	var hip_r: Vector3 = _pelvis.to_global(HIP_OFFSET_R)
-	var pole_l: Vector3 = (vis_basis * Vector3(-0.24, 0.05, 1.0)).normalized()
-	var pole_r: Vector3 = (vis_basis * Vector3(0.24, 0.05, 1.0)).normalized()
-
-	var knee_l: Vector3 = _solve_2bone_ik(hip_l, _foot_pos_l, pole_l, LEG_UPPER_LEN, LEG_LOWER_LEN)
-	var knee_r: Vector3 = _solve_2bone_ik(hip_r, _foot_pos_r, pole_r, LEG_UPPER_LEN, LEG_LOWER_LEN)
-
-	_place_limb_segment(_thigh_l, hip_l, knee_l)
-	_place_limb_segment(_shin_l, knee_l, _foot_pos_l)
-	_place_limb_segment(_thigh_r, hip_r, knee_r)
-	_place_limb_segment(_shin_r, knee_r, _foot_pos_r)
-
-	var boot_yaw: float = visual_root.rotation.y if visual_root != null else 0.0
-	var pitch_l: float = -sin(_step_progress_l * PI) * 0.24 if _step_progress_l < 1.0 else 0.0
-	var pitch_r: float = -sin(_step_progress_r * PI) * 0.24 if _step_progress_r < 1.0 else 0.0
-	if _boot_l != null:
-		_boot_l.global_position = _foot_pos_l + Vector3(0.0, 0.0, 0.0)
-		_boot_l.global_rotation = Vector3(pitch_l, boot_yaw, 0.0)
-	if _boot_r != null:
-		_boot_r.global_position = _foot_pos_r + Vector3(0.0, 0.0, 0.0)
-		_boot_r.global_rotation = Vector3(pitch_r, boot_yaw, 0.0)
-
-
-func _solve_arm_ik_visuals(is_blower: bool) -> void:
-	if _torso == null or _upper_arm_l == null:
-		return
-	var sh_l: Vector3 = _torso.to_global(SHOULDER_OFFSET_L)
-	var sh_r: Vector3 = _torso.to_global(SHOULDER_OFFSET_R)
-
-	var grip_l: Vector3
-	var grip_r: Vector3
-	if is_blower and blower_visual != null:
-		var sx: float = blower_body_mesh.scale.x if blower_body_mesh != null else 1.0
-		var sz: float = blower_body_mesh.scale.z if blower_body_mesh != null else 0.9195
-		var half_bar_x: float = clampf(0.24 * lerpf(1.0, sx, 0.22), 0.24, 0.34)
-		grip_l = blower_visual.to_global(Vector3(-half_bar_x, 0.905, -0.375 * sz))
-		grip_r = blower_visual.to_global(Vector3(half_bar_x, 0.905, -0.375 * sz))
-	elif shovel_visual != null:
-		var sz: float = shovel_blade_mesh.scale.z if shovel_blade_mesh != null else 0.8574
-		# Staggered ergonomic shovel grip: left hand on D-handle top, right hand lower on shaft (immune to scale.x!)
-		grip_l = shovel_visual.to_global(Vector3(-0.04, 0.548, (-0.272 + 0.0055) * sz))
-		grip_r = shovel_visual.to_global(Vector3(0.035, 0.415, (-0.155 + 0.0055) * sz))
-	else:
-		grip_l = sh_l + Vector3(0.0, -0.45, 0.15)
-		grip_r = sh_r + Vector3(0.0, -0.45, 0.15)
-
-	var torso_basis: Basis = _torso.global_transform.basis
-	var pole_l: Vector3 = (torso_basis * Vector3(-0.68, -0.52, -0.45)).normalized()
-	var pole_r: Vector3 = (torso_basis * Vector3(0.68, -0.52, -0.45)).normalized()
-
-	var elbow_l: Vector3 = _solve_2bone_ik(sh_l, grip_l, pole_l, ARM_UPPER_LEN, ARM_LOWER_LEN)
-	var elbow_r: Vector3 = _solve_2bone_ik(sh_r, grip_r, pole_r, ARM_UPPER_LEN, ARM_LOWER_LEN)
-
-	_place_limb_segment(_upper_arm_l, sh_l, elbow_l)
-	_place_limb_segment(_fore_arm_l, elbow_l, grip_l)
-	_place_limb_segment(_upper_arm_r, sh_r, elbow_r)
-	_place_limb_segment(_fore_arm_r, elbow_r, grip_r)
-
-	if _mitten_l != null:
-		_mitten_l.global_position = grip_l
-	if _mitten_r != null:
-		_mitten_r.global_position = grip_r
-
 
 func _on_active_tool_changed(tool_id: int) -> void:
 	if shovel_visual != null:
@@ -800,7 +515,11 @@ func _update_tool_visual_scale() -> void:
 	if shovel_blade_mesh != null:
 		var sw: float = cfg.get_shovel_width(tool_controller.shovel_level)
 		var sd: float = maxf(cfg.shovel_depth, 0.1)
-		shovel_blade_mesh.scale = Vector3(sw / BASE_SHOVEL_MESH_WIDTH, 1.0, sd / BASE_SHOVEL_MESH_DEPTH)
+		var sx: float = sw / BASE_SHOVEL_MESH_WIDTH
+		shovel_blade_mesh.scale = Vector3(sx, 1.0, sd / BASE_SHOVEL_MESH_DEPTH)
+		# Blade-only width scaling: keep wooden shaft & D-handle at crisp 1.0 width (never a stretched steering wheel!)
+		if _shovel_handle_node != null:
+			_shovel_handle_node.scale.x = 1.0 / maxf(sx, 0.01)
 	if blower_visual != null:
 		blower_visual.position.z = cfg.blower_forward_offset
 	if blower_body_mesh != null:
@@ -815,12 +534,4 @@ func _on_backpack_changed(current: float, max_cap: float) -> void:
 	_backpack_fill_ratio = ratio
 	if backpack_fill_mesh == null:
 		return
-	backpack_fill_mesh.visible = ratio > 0.02
-	var s_xz: float = lerpf(0.62, 1.12, ratio)
-	var s_y: float = lerpf(0.25, 1.18, ratio)
-	backpack_fill_mesh.scale = Vector3(s_xz, s_y, s_xz)
-	var mat: StandardMaterial3D = backpack_fill_mesh.material_override as StandardMaterial3D
-	if mat != null:
-		var is_full: bool = ratio >= 0.98
-		mat.emission_energy_multiplier = 0.38 if is_full else 0.0
-
+	backpack_fill_mesh.visible = false

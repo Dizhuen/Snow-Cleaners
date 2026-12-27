@@ -2,30 +2,30 @@
   "schema_version": "1.0.0",
   "blender_version": "5.3.1",
   "asset": "asset",
-  "timestamp_utc": "2026-12-27T02:21:39Z",
-  "overall_status": "PASS",
+  "timestamp_utc": "2026-12-27T03:02:55Z",
+  "overall_status": "WARN",
   "summary": {
-    "pass": 16,
-    "warn": 0,
+    "pass": 15,
+    "warn": 1,
     "fail": 0
   },
   "metrics": {
     "geometry": {
-      "object_count": 8,
-      "vertices": 5688,
-      "edges": 11770,
-      "faces": 6354,
-      "triangles": 10832,
+      "object_count": 19,
+      "vertices": 8947,
+      "edges": 20314,
+      "faces": 11669,
+      "triangles": 13547,
       "face_types": {
-        "quads": 4478,
-        "tris": 1876,
+        "quads": 1878,
+        "tris": 9791,
         "ngons": 0,
-        "quad_ratio": 0.7048
+        "quad_ratio": 0.1609
       }
     },
     "integrity": {
       "non_manifold_edges": 0,
-      "boundary_edges": 0,
+      "boundary_edges": 3743,
       "loose_vertices": 0,
       "loose_edges": 0,
       "interior_faces": 0,
@@ -39,23 +39,23 @@
     },
     "spatial": {
       "world_bbox_min_m": [
-        -0.3622,
-        -0.198,
+        -0.5262,
+        -0.1651,
         0.0
       ],
       "world_bbox_max_m": [
-        0.3622,
-        0.3631,
-        1.6251
+        0.5262,
+        0.368,
+        1.62
       ],
       "dimensions_m": [
-        0.7245,
-        0.561,
-        1.6251
+        1.0523,
+        0.5331,
+        1.62
       ],
       "bottom_center_m": [
-        0.0,
-        0.0825,
+        -0.0,
+        0.1014,
         0.0
       ],
       "ground_z_error_m": 0.0
@@ -63,23 +63,37 @@
     "uvs": {
       "objects_missing_uv": [],
       "out_of_bounds_uv_faces": 0,
-      "zero_area_uv_faces": 908
+      "zero_area_uv_faces": 879
     },
     "materials": {
-      "slot_count": 13,
+      "slot_count": 27,
       "names": [
-        "Hero_AnimeFace",
-        "Hero_BootLeather",
+        "Hero_AnimeFaceSkin",
+        "Hero_BackpackLeather",
+        "Hero_BasketSnow",
+        "Hero_BeltLeather",
+        "Hero_BootSole",
         "Hero_BrassHardware",
+        "Hero_BrassHardware.001",
+        "Hero_Brow",
+        "Hero_BrownBoots",
         "Hero_CharcoalPants",
-        "Hero_ChestnutHair",
-        "Hero_CleanSkin",
+        "Hero_ChestnutHair_0",
+        "Hero_ChestnutHair_1",
+        "Hero_ChestnutHair_2",
+        "Hero_ChestnutHair_3",
         "Hero_CreamFur",
-        "Hero_DarkStrap",
-        "Hero_MustardJacket",
+        "Hero_CreamFur.001",
+        "Hero_EyeHighlight",
+        "Hero_EyeIris",
+        "Hero_EyeWhite",
+        "Hero_Eyeline",
+        "Hero_JacketTrim",
+        "Hero_Mouth",
+        "Hero_MustardPuffer",
+        "Hero_NeckSkin",
         "Hero_RedKnit",
-        "Hero_RubberSole",
-        "Hero_Snowball",
+        "Hero_WinterGloves",
         "Hero_WovenWicker"
       ],
       "empty_material_slots": [],
@@ -87,9 +101,9 @@
       "missing_image_textures": []
     },
     "rigging": {
-      "is_rigged": false,
-      "armature_count": 0,
-      "bone_count": 0,
+      "is_rigged": true,
+      "armature_count": 1,
+      "bone_count": 22,
       "unweighted_vertices": 0,
       "orphan_armature_modifiers": []
     }
@@ -98,14 +112,14 @@
     {
       "id": "mesh_objects_present",
       "status": "PASS",
-      "value": 8,
+      "value": 19,
       "threshold": "> 0"
     },
     {
       "id": "triangles",
       "status": "PASS",
-      "value": 10832,
-      "threshold": "<= 11000"
+      "value": 13547,
+      "threshold": "<= 25000"
     },
     {
       "id": "non_manifold_edges",
@@ -115,8 +129,8 @@
     },
     {
       "id": "boundary_edges",
-      "status": "PASS",
-      "value": 0,
+      "status": "WARN",
+      "value": 3743,
       "threshold": "== 0 (closed)"
     },
     {
