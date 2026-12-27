@@ -251,6 +251,7 @@ func _process_world_node_recursive(node: Node, active_building_key: String, bld_
 			if not bld_groups.has(b_key):
 				bld_groups[b_key] = {
 					"aabb": mi_aabb.grow(0.25),
+					"mesh": mi,
 					"meshes": [mi],
 					"fade": 0.0,
 					"occluded": false,
