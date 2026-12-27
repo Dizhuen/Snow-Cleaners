@@ -1,9 +1,8 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://src/ui/virtual_joystick.gd" id="1_vj"]
 [ext_resource type="Script" path="res://src/ui/touch_controls.gd" id="2_tc"]
 [ext_resource type="Script" path="res://src/ui/upgrade_panel.gd" id="3_up"]
-[ext_resource type="Script" path="res://src/ui/onboarding_hint.gd" id="4_ob"]
 
 [node name="GameHUD" type="CanvasLayer"]
 
@@ -85,15 +84,6 @@ layout_mode = 2
 max_value = 100.0
 show_percentage = false
 
-[node name="StationsPill" type="PanelContainer" parent="RootControl/TopRow"]
-layout_mode = 2
-mouse_filter = 2
-
-[node name="StationsLabel" type="Label" parent="RootControl/TopRow/StationsPill"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 16
-text = "🔥 1/10"
-
 [node name="Spacer" type="Control" parent="RootControl/TopRow"]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -114,29 +104,11 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 16
 text = "Апгрейды"
 
-[node name="LookdevButton" type="Button" parent="RootControl/TopRow"]
-custom_minimum_size = Vector2(108, 48)
-layout_mode = 2
-theme_override_font_sizes/font_size = 15
-text = "☾ Сумерки"
-
 [node name="SettingsButton" type="Button" parent="RootControl/TopRow"]
 custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "⚙"
-
-[node name="OnboardingHint" type="PanelContainer" parent="RootControl"]
-layout_mode = 1
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -270.0
-offset_top = 78.0
-offset_right = 270.0
-offset_bottom = 118.0
-grow_horizontal = 2
-script = ExtResource("4_ob")
 
 [node name="UpgradePanel" type="PanelContainer" parent="RootControl"]
 visible = false

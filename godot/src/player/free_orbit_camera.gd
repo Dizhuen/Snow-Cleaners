@@ -48,12 +48,6 @@ var _touch_moved: Dictionary = {} # int touch_idx -> bool
 var _prev_pinch_dist: float = 0.0
 var _mouse_orbiting: bool = false
 
-# Cinematic opening swoop-in
-var _intro_active: bool = false
-var _intro_t: float = 0.0
-var _intro_dur: float = 1.65
-
-
 func setup(target_node: Node3D, rig_node: Node3D, camera_node: Camera3D) -> void:
 	_target_node = target_node
 	_rig_node = rig_node
@@ -76,23 +70,7 @@ func setup(target_node: Node3D, rig_node: Node3D, camera_node: Camera3D) -> void
 		_apply_camera_transform()
 
 
-func play_intro_swoop(duration_sec: float = 1.65) -> void:
-	_intro_active = true
-	_intro_t = 0.0
-	_intro_dur = maxf(duration_sec, 0.25)
-	yaw = _target_yaw + 0.36
-	pitch_deg = clampf(_target_pitch_deg - 15.0, min_pitch_deg, max_pitch_deg)
-	distance = clampf(_target_distance + 10.5, min_distance, max_distance)
-	_apply_camera_transform()
-
-
-func cancel_intro_swoop() -> void:
-	_intro_active = false
-
-
-
 func add_orbit(delta_yaw_rad: float, delta_pitch_deg: float = 0.0) -> void:
-	_intro_active = false
 	_target_yaw = wrapf(_target_yaw + delta_yaw_rad, -PI, PI)
 	_target_pitch_deg = clampf(_target_pitch_deg + delta_pitch_deg, min_pitch_deg, max_pitch_deg)
 
@@ -222,15 +200,8 @@ func step_camera(delta: float) -> void:
 	if absf(zoom_key) > 0.01:
 		add_zoom(zoom_key * 14.0 * delta)
 
-	var eff_orbit_smooth: float = 2.6 if _intro_active else orbit_smooth
-	var eff_zoom_smooth: float = 2.4 if _intro_active else zoom_smooth
-	if _intro_active:
-		_intro_t += delta
-		if _intro_t >= _intro_dur:
-			_intro_active = false
-
-	var orbit_t: float = 1.0 - exp(-eff_orbit_smooth * delta)
-	var zoom_t: float = 1.0 - exp(-eff_zoom_smooth * delta)
+	var orbit_t: float = 1.0 - exp(-orbit_smooth * delta)
+	var zoom_t: float = 1.0 - exp(-zoom_smooth * delta)
 	var follow_t: float = 1.0 - exp(-follow_smooth * delta)
 
 	yaw = lerp_angle(yaw, _target_yaw, orbit_t)

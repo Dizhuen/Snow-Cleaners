@@ -2,9 +2,9 @@ extends Node3D
 ## Complete playable 2.5D Open-World gameplay loop for Snow Cleaners (Godot 4.8 Mobile):
 ## - Full 224x224 m WinterWorld (.glb) with mobile culling, shadow budget, & Day/Dusk Lookdev
 ## - Lazy-streamed 896x896 (224x224 m) deformable SnowGridData + lean 5-tap terrain-following SnowBlanketRenderer
-## - 10 unlockable UnloadStation stoves with 3D beacons + up to 6 autonomous HelperWorker robots
+## - 10 unlockable UnloadStation stoves + up to 6 autonomous HelperWorker robots
 ## - FreeOrbitCamera (360-deg free orbit, pitch tilt, pinch/wheel zoom) + exact building-only LOS fade
-## - 10-branch open-world progression + Nordic Frosted-Glass HUD + Minimap + Zero-lag WAV/OGG Audio + SCV2 Auto-Save & Reset
+## - 7-branch open-world progression + Nordic Frosted-Glass HUD + Minimap + Zero-lag WAV/OGG Audio + SCV2 Auto-Save & Reset
 
 const SNOW_CONFIG_RES: SnowConfig = preload("res://src/snow/snow_config.tres")
 const BALANCE_CONFIG_RES: UpgradeConfig = preload("res://src/data/balance_default.tres")
@@ -35,8 +35,6 @@ var _snow_grid: SnowGridData = null
 var _snow_renderer: SnowBlanketRenderer = null
 var _particle_pool: SnowParticlePool = null
 var _clump_pool: SnowClumpPool = null
-var _trail_pool: SnowTrailPool = null
-var _last_five: LastFiveHighlighter = null
 var _sound_bank: GameSoundBank = null
 var _atmosphere_fx: WinterAtmosphereFX = null
 
@@ -64,14 +62,12 @@ var _last_upgrades_can_buy: int = -1 # -1 = uninitialized, 0 = false, 1 = true (
 var _displayed_district_id: int = 0
 var _pending_district_id: int = 0
 var _district_switch_timer: float = 0.0
-var _full_backpack_toast_cd: float = 0.0
 
 # HUD references
 var _joystick: TouchJoystick = null
 var _touch_controls: TouchControls = null
 var _upgrade_panel: UpgradePanel = null
 var _settings_modal: SettingsModal = null
-var _onboarding: OnboardingHint = null
 var _minimap: WorldMinimap = null
 var _toast_panel: PanelContainer = null
 var _toast_label: Label = null
@@ -80,10 +76,8 @@ var _location_label: Label = null
 var _progress_bar: ProgressBar = null
 var _backpack_label: Label = null
 var _backpack_bar: ProgressBar = null
-var _stations_label: Label = null
 var _coins_label: Label = null
 var _upgrades_btn: Button = null
-var _lookdev_btn: Button = null
 var _settings_btn: Button = null
 var _completion_overlay: PanelContainer = null
 var _replay_btn: Button = null
@@ -99,11 +93,8 @@ func _ready() -> void:
 	_setup_player()
 	_setup_atmosphere_fx()
 	_setup_hud()
-	if not _is_headless() and player != null and player.orbit_camera != null:
-		player.orbit_camera.play_intro_swoop(1.65)
 	if not _is_headless():
-		if load_progress():
-			_show_toast("Прогресс загружен!", UiTheme.COL_CYAN)
+		load_progress()
 	_refresh_hud(true)
 
 
@@ -169,15 +160,6 @@ func _setup_snow_and_vfx() -> void:
 	_clump_pool = SnowClumpPool.new()
 	_clump_pool.name = "SnowClumpPool"
 	add_child(_clump_pool)
-
-	_trail_pool = SnowTrailPool.new()
-	_trail_pool.name = "SnowTrailPool"
-	add_child(_trail_pool)
-
-	_last_five = LastFiveHighlighter.new()
-	_last_five.name = "LastFiveHighlighter"
-	add_child(_last_five)
-	_last_five.setup(_snow_grid)
 
 
 func _optimize_world_and_mask_snow() -> void:
@@ -449,7 +431,6 @@ func _setup_hud() -> void:
 	_joystick = root.get_node_or_null("VirtualJoystick") as TouchJoystick
 	_touch_controls = root.get_node_or_null("TouchControls") as TouchControls
 	_upgrade_panel = root.get_node_or_null("UpgradePanel") as UpgradePanel
-	_onboarding = root.get_node_or_null("OnboardingHint") as OnboardingHint
 	_completion_overlay = root.get_node_or_null("CompletionOverlay") as PanelContainer
 
 	var top_row: HBoxContainer = root.get_node_or_null("TopRow") as HBoxContainer
@@ -472,13 +453,6 @@ func _setup_hud() -> void:
 				_backpack_label.add_theme_color_override("font_color", UiTheme.COL_TEXT_PRIMARY)
 			UiTheme.style_progress_bar(_backpack_bar, UiTheme.COL_MINT, 4)
 
-		var st_pill: PanelContainer = top_row.get_node_or_null("StationsPill") as PanelContainer
-		if st_pill != null:
-			st_pill.add_theme_stylebox_override("panel", UiTheme.make_glass_panel(14, UiTheme.COL_GLASS_BORDER, UiTheme.COL_GLASS_BG, 12.0, 10.0, 1))
-			_stations_label = st_pill.get_node_or_null("StationsLabel") as Label
-			if _stations_label != null:
-				_stations_label.add_theme_color_override("font_color", UiTheme.COL_TEXT_PRIMARY)
-
 		var coins_pill: PanelContainer = top_row.get_node_or_null("CoinsPill") as PanelContainer
 		if coins_pill != null:
 			coins_pill.add_theme_stylebox_override("panel", UiTheme.make_glass_panel(14, Color(0.98, 0.78, 0.28, 0.70), Color(0.14, 0.11, 0.04, 0.88), 14.0, 9.0, 2))
@@ -488,11 +462,6 @@ func _setup_hud() -> void:
 
 		_upgrades_btn = top_row.get_node_or_null("UpgradesButton") as Button
 		UiTheme.style_button(_upgrades_btn, "glass", 14, 16)
-
-		_lookdev_btn = top_row.get_node_or_null("LookdevButton") as Button
-		UiTheme.style_button(_lookdev_btn, "glass", 14, 15)
-		if _lookdev_btn != null:
-			_lookdev_btn.pressed.connect(_on_lookdev_btn_pressed)
 
 		_settings_btn = top_row.get_node_or_null("SettingsButton") as Button
 		UiTheme.style_button(_settings_btn, "glass", 14, 20)
@@ -527,6 +496,7 @@ func _setup_hud() -> void:
 	_settings_modal.name = "SettingsModal"
 	_settings_modal.sound_toggled.connect(_on_sound_toggled)
 	_settings_modal.haptics_toggled.connect(_on_haptics_toggled)
+	_settings_modal.dusk_toggled.connect(_on_dusk_toggled)
 	_settings_modal.reset_progress_confirmed.connect(reset_progress)
 	_settings_modal.closed.connect(_on_modal_closed)
 	root.add_child(_settings_modal)
@@ -547,7 +517,6 @@ func _setup_hud() -> void:
 
 	if _touch_controls != null and player != null and player.tool_controller != null:
 		_touch_controls.tool_switched.connect(_on_touch_tool_switched)
-		_touch_controls.auto_work_toggled.connect(_on_auto_work_toggled)
 		_sync_touch_tool_ui()
 
 	if _upgrade_panel != null:
@@ -559,7 +528,6 @@ func _setup_hud() -> void:
 	if _upgrades_btn != null and _upgrade_panel != null:
 		_upgrades_btn.pressed.connect(_on_upgrades_btn_pressed)
 
-	_sync_lookdev_button_label()
 	_apply_safe_area_margins()
 	if get_viewport() != null and not get_viewport().size_changed.is_connected(_apply_safe_area_margins):
 		get_viewport().size_changed.connect(_apply_safe_area_margins)
@@ -591,17 +559,6 @@ func _apply_safe_area_margins() -> void:
 		_toast_panel.offset_bottom = 130.0 + inset_top
 
 
-func _sync_onboarding_modal_visibility() -> void:
-	if _onboarding == null:
-		return
-	var any_modal: bool = (
-		(_upgrade_panel != null and _upgrade_panel.visible)
-		or (_settings_modal != null and _settings_modal.visible)
-		or (_completion_overlay != null and _completion_overlay.visible)
-	)
-	_onboarding.set_modal_suppressed(any_modal)
-
-
 func _on_upgrades_btn_pressed() -> void:
 	if _upgrade_panel == null:
 		return
@@ -615,13 +572,6 @@ func _on_upgrades_btn_pressed() -> void:
 		else:
 			_sound_bank.play_ui_close()
 	_upgrade_panel.toggle_panel()
-	_sync_onboarding_modal_visibility()
-
-
-func _on_lookdev_btn_pressed() -> void:
-	if _sound_bank != null:
-		_sound_bank.play_ui_click()
-	toggle_day_dusk()
 
 
 func _on_settings_btn_pressed() -> void:
@@ -631,14 +581,13 @@ func _on_settings_btn_pressed() -> void:
 		_sound_bank.play_ui_open()
 	var snd_on: bool = _sound_bank.sound_enabled if _sound_bank != null else true
 	var hap_on: bool = _sound_bank.haptics_enabled if _sound_bank != null else true
-	_settings_modal.open_modal(snd_on, hap_on)
-	_sync_onboarding_modal_visibility()
+	var dusk_on: bool = lookdev != null and lookdev.current_preset == WinterLookdev.LightingPreset.DUSK
+	_settings_modal.open_modal(snd_on, hap_on, dusk_on)
 
 
 func _on_modal_closed() -> void:
 	if _sound_bank != null:
 		_sound_bank.play_ui_close()
-	_sync_onboarding_modal_visibility()
 
 
 func _on_sound_toggled(enabled: bool) -> void:
@@ -654,11 +603,11 @@ func _on_haptics_toggled(enabled: bool) -> void:
 		_sound_bank.play_ui_click()
 
 
-func _on_auto_work_toggled(enabled: bool) -> void:
+func _on_dusk_toggled(is_dusk: bool) -> void:
 	if _sound_bank != null:
 		_sound_bank.play_ui_click()
-	if player != null and player.tool_controller != null:
-		player.tool_controller.set_auto_work(enabled)
+	set_lighting_preset(WinterLookdev.LightingPreset.DUSK if is_dusk else WinterLookdev.LightingPreset.DAY)
+	_save_dirty = true
 
 
 func _show_toast(msg: String, color: Color = UiTheme.COL_GOLD, duration: float = 3.2) -> void:
@@ -747,12 +696,6 @@ func _physics_process(delta: float) -> void:
 			player
 		)
 		player.set_snow_resistance_scale(float(work.get("move_speed_scale", 1.0)))
-		_full_backpack_toast_cd = maxf(_full_backpack_toast_cd - delta, 0.0)
-		if bool(work.get("backpack_full", false)):
-			var horiz_sq_bp: float = player.velocity.x * player.velocity.x + player.velocity.z * player.velocity.z
-			if _full_backpack_toast_cd <= 0.0 and horiz_sq_bp > 0.35 and _snow_grid.sample_snow_height(player.global_position) > 0.03:
-				_full_backpack_toast_cd = 5.5
-				_show_toast("🎒 Рюкзак полон! Несите снег к печке", Color(1.0, 0.68, 0.28, 1.0), 2.4)
 		if bool(work.get("did_work", false)):
 			_save_dirty = true
 			var is_blower: bool = (tc.active_tool == ToolController.ToolType.BLOWER)
@@ -761,14 +704,6 @@ func _physics_process(delta: float) -> void:
 			if _sound_bank != null:
 				if not is_blower or broke_crust:
 					_sound_bank.play_snow_scoop(broke_crust)
-			if _onboarding != null and not _onboarding.is_completed():
-				if broke_crust and _onboarding.current_step >= 3:
-					_onboarding.advance_to(4)
-				else:
-					_onboarding.advance_to(1)
-			if _trail_pool != null:
-				var yaw: float = atan2(player.facing_direction.x, player.facing_direction.z)
-				_trail_pool.try_stamp(player.global_position, yaw, is_blower)
 
 	_update_building_occlusion(delta)
 
@@ -778,9 +713,6 @@ func _physics_process(delta: float) -> void:
 		var horiz_speed_sq: float = player.velocity.x * player.velocity.x + player.velocity.z * player.velocity.z
 		var player_on_snow: bool = _snow_grid.sample_snow_height(player.global_position) > 0.03
 		_sound_bank.tick(delta, horiz_speed_sq > 0.35, is_blowing_now, is_unloading_now, player_on_snow)
-
-	if _last_five != null:
-		_last_five.refresh()
 
 	if _minimap != null:
 		var bp_ratio: float = 0.0
@@ -848,10 +780,9 @@ func _tick_stations(delta: float) -> bool:
 	_unload_clump_cd = maxf(_unload_clump_cd - delta, 0.0)
 	var any_unloading: bool = false
 
-	var unload_lv: int = int(_levels.get(UpgradeConfig.BRANCH_UNLOAD_SPEED, 1))
 	var val_lv: int = int(_levels.get(UpgradeConfig.BRANCH_SNOW_VALUE, 1))
-	var active_unload_rate: float = BALANCE_CONFIG_RES.get_unload_rate(unload_lv)
-	var full_bonus: float = BALANCE_CONFIG_RES.get_unload_full_bonus(unload_lv)
+	var active_unload_rate: float = BALANCE_CONFIG_RES.station_unload_rate
+	var full_bonus: float = BALANCE_CONFIG_RES.unload_full_bonus
 	var val_mult: float = BALANCE_CONFIG_RES.get_snow_value_mult(val_lv)
 
 	for st in _stations:
@@ -869,8 +800,6 @@ func _tick_stations(delta: float) -> bool:
 				_save_dirty = true
 				if _sound_bank != null:
 					_sound_bank.play_coin_clink()
-				if _onboarding != null and not _onboarding.is_completed():
-					_onboarding.advance_to(2)
 				if _clump_pool != null and _unload_clump_cd <= 0.0:
 					_unload_clump_cd = 0.09
 					_clump_pool.spawn_unload_clump(
@@ -893,8 +822,6 @@ func _on_upgrade_purchased(branch_id: StringName, new_level: int) -> void:
 
 	if _sound_bank != null:
 		_sound_bank.play_upgrade_buy()
-	if _onboarding != null and not _onboarding.is_completed():
-		_onboarding.advance_to(3)
 	_save_dirty = true
 	_sync_touch_tool_ui()
 	_refresh_hud(true)
@@ -908,10 +835,6 @@ func _apply_upgrade_level(branch_id: StringName, new_level: int, spawn_new_helpe
 
 	if branch_id == UpgradeConfig.BRANCH_MOVE_SPEED:
 		_sync_player_move_speed()
-	elif branch_id == UpgradeConfig.BRANCH_STATION_RADIUS:
-		var bonus: float = BALANCE_CONFIG_RES.get_station_radius_bonus(new_level)
-		for st in _stations:
-			st.set_radius_bonus(bonus)
 	elif branch_id == UpgradeConfig.BRANCH_HELPER_HIRE and spawn_new_helper:
 		_spawn_helper()
 	elif branch_id == UpgradeConfig.BRANCH_HELPER_UPGRADE:
@@ -1017,13 +940,6 @@ func _refresh_hud(refresh_upgrades: bool) -> void:
 			if is_warn != _last_backpack_warn_state:
 				_last_backpack_warn_state = is_warn
 				UiTheme.style_progress_bar(_backpack_bar, Color(1.0, 0.54, 0.20, 1.0) if is_warn else UiTheme.COL_MINT, 4)
-
-	if _stations_label != null:
-		var unlocked_cnt: int = 0
-		for st in _stations:
-			if st.is_unlocked:
-				unlocked_cnt += 1
-		_stations_label.text = "🔥 %d/%d" % [unlocked_cnt, _stations.size()]
 
 	if _coins_label != null:
 		_coins_label.text = "● %s" % NumberFormatter.format_compact(float(coins), 1)
@@ -1204,8 +1120,6 @@ func reset_progress(slot: String = SAVE_SLOT_ID) -> void:
 			if player != null:
 				_snow_renderer.update_streaming_focus(player.global_position, SNOW_STREAM_ACTIVE_RADIUS, SNOW_STREAM_LOD_RADIUS)
 
-	if _onboarding != null:
-		_onboarding.reset_onboarding()
 	if _completion_overlay != null:
 		_completion_overlay.visible = false
 	if _upgrade_panel != null:
@@ -1247,21 +1161,13 @@ func _on_replay_pressed() -> void:
 		save_progress()
 
 
-func _sync_lookdev_button_label() -> void:
-	if _lookdev_btn == null or lookdev == null:
-		return
-	_lookdev_btn.text = "☾ Сумерки" if lookdev.current_preset == WinterLookdev.LightingPreset.DUSK else "☀ День"
-
-
 func set_lighting_preset(preset: WinterLookdev.LightingPreset) -> void:
 	if lookdev != null:
 		lookdev.apply_preset(preset, true)
-		_sync_lookdev_button_label()
 
 
 func toggle_day_dusk() -> void:
 	if lookdev != null:
 		lookdev.toggle_day_dusk()
-		_sync_lookdev_button_label()
 		_save_dirty = true
 

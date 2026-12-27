@@ -30,9 +30,6 @@ var _pick_body: StaticBody3D = null
 
 var _embers_mat: StandardMaterial3D = null
 var _ring_mat: StandardMaterial3D = null
-var _beacon_beam: MeshInstance3D = null
-var _beacon_orb: MeshInstance3D = null
-var _beacon_mat: StandardMaterial3D = null
 
 var _anim_time: float = 0.0
 var _unlock_pop_timer: float = 0.0
@@ -182,9 +179,6 @@ func update_visuals(delta: float, player_pos: Vector3, player_coins: int, unload
 		else:
 			_visual_root.position.x = 0.0
 		_visual_root.scale = scale_vec
-	if _beacon_orb != null and _beacon_orb.visible:
-		_beacon_orb.position.y = 5.4 + sin(_anim_time * 3.2) * 0.35
-		_beacon_orb.rotation.y += delta * 1.8
 
 	# Procedural chimney cap steam-pressure rattle when melting snow
 	if _chimney_cap != null:
@@ -261,8 +255,7 @@ func _apply_state_visuals(player_coins: int) -> void:
 		if _zone_ring != null:
 			_zone_ring.visible = true
 		if _label_3d != null:
-			_label_3d.text = "ПЕЧЬ-ПЛАВИЛКА" if not is_player_unloading else "ТОПИМ СНЕГ..."
-			_label_3d.modulate = Color(1.0, 0.88, 0.68, 0.92) if not is_player_unloading else Color(1.0, 0.74, 0.36, 1.0)
+			_label_3d.visible = false
 	else:
 		if _zone_ring != null:
 			_zone_ring.visible = is_player_in_interact_range
@@ -276,16 +269,11 @@ func _apply_state_visuals(player_coins: int) -> void:
 				_ring_mat.emission = Color(0.90, 0.56, 0.18, 1.0)
 				_ring_mat.emission_energy_multiplier = 0.30
 		if _label_3d != null:
-			var cost_str: String = NumberFormatter.format_compact(float(unlock_cost), 1)
+			_label_3d.visible = is_player_in_interact_range
 			if is_player_in_interact_range:
+				var cost_str: String = NumberFormatter.format_compact(float(unlock_cost), 1)
 				_label_3d.text = "Затопить: %s 🪙" % cost_str
 				_label_3d.modulate = Color(0.45, 1.0, 0.56, 1.0) if can_afford else Color(1.0, 0.76, 0.38, 0.96)
-			else:
-				_label_3d.text = "🔒 %s" % cost_str
-				_label_3d.modulate = Color(0.85, 0.88, 0.94, 0.65)
-
-
-	_update_beacon_visual(can_afford)
 
 
 func _update_ring_scale() -> void:
@@ -366,7 +354,8 @@ func _build_visuals() -> void:
 	_label_3d.name = "StationLabel"
 	_label_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_label_3d.fixed_size = true
-	_label_3d.no_depth_test = true
+	_label_3d.no_depth_test = false
+	_label_3d.visible = false
 	_label_3d.font_size = 28
 	_label_3d.outline_size = 7
 	_label_3d.pixel_size = 0.00145
@@ -387,53 +376,3 @@ func _build_visuals() -> void:
 	col_shape.position = Vector3(0.0, 1.3, 0.0)
 	_pick_body.add_child(col_shape)
 	add_child(_pick_body)
-	_build_beacon()
-
-
-func _build_beacon() -> void:
-	_beacon_mat = StandardMaterial3D.new()
-	_beacon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_beacon_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_beacon_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	_beacon_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_beacon_mat.albedo_color = Color(0.45, 0.85, 1.0, 0.24)
-
-	_beacon_beam = MeshInstance3D.new()
-	_beacon_beam.name = "BeaconBeam"
-	var beam_mesh := CylinderMesh.new()
-	beam_mesh.top_radius = 0.08
-	beam_mesh.bottom_radius = 0.24
-	beam_mesh.height = 4.6
-	beam_mesh.radial_segments = 8
-	_beacon_beam.mesh = beam_mesh
-	_beacon_beam.position = Vector3(0.0, 3.0, 0.0)
-	_beacon_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_beacon_beam.visibility_range_end = 115.0
-	_beacon_beam.material_override = _beacon_mat
-	add_child(_beacon_beam)
-
-	_beacon_orb = MeshInstance3D.new()
-	_beacon_orb.name = "BeaconOrb"
-	var orb_mesh := PrismMesh.new()
-	orb_mesh.size = Vector3(0.65, 0.85, 0.65)
-	_beacon_orb.mesh = orb_mesh
-	_beacon_orb.position = Vector3(0.0, 5.4, 0.0)
-	_beacon_orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_beacon_orb.visibility_range_end = 115.0
-	_beacon_orb.material_override = _beacon_mat
-	add_child(_beacon_orb)
-
-
-func _update_beacon_visual(can_afford: bool) -> void:
-	if _beacon_beam == null or _beacon_orb == null or _beacon_mat == null:
-		return
-	if is_unlocked:
-		_beacon_beam.visible = false
-		_beacon_orb.visible = false
-	else:
-		_beacon_beam.visible = true
-		_beacon_orb.visible = true
-		if can_afford:
-			_beacon_mat.albedo_color = Color(1.0, 0.84, 0.24, 0.56)
-		else:
-			_beacon_mat.albedo_color = Color(0.45, 0.84, 1.0, 0.24)

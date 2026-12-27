@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://src/player/player_controller.gd" id="1_pc"]
 [ext_resource type="Script" path="res://src/player/tool_controller.gd" id="2_tc"]
@@ -10,16 +10,6 @@
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.36
 height = 1.3
-
-[sub_resource type="StandardMaterial3D" id="Mat_snow_fill"]
-albedo_color = Color(0.96, 0.98, 1, 1)
-roughness = 0.78
-
-[sub_resource type="SphereMesh" id="Mesh_snow_fill"]
-radius = 0.24
-height = 0.40
-radial_segments = 10
-rings = 6
 
 [node name="Player" type="CharacterBody3D"]
 collision_layer = 2
@@ -37,11 +27,6 @@ config = ExtResource("3_cfg")
 [node name="VisualRoot" type="Node3D" parent="."]
 
 [node name="CleanerModel" parent="VisualRoot" instance=ExtResource("4_cleaner")]
-
-[node name="BackpackFill" type="MeshInstance3D" parent="VisualRoot"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.24, -0.26)
-material_override = SubResource("Mat_snow_fill")
-mesh = SubResource("Mesh_snow_fill")
 
 [node name="ShovelVisual" type="Node3D" parent="VisualRoot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, 0.68)

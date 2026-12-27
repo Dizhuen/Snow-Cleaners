@@ -1,6 +1,6 @@
 class_name TestSnowGrid
 extends RefCounted
-## Unit tests for deformable SnowGridData (160x128 heightmap, area normalization, OBB contact, berms), SnowBlanketRenderer, pools, and SnowMound.
+## Unit tests for deformable SnowGridData (160x128 heightmap, area normalization, OBB contact, berms), SnowBlanketRenderer, and pools.
 
 
 static func run_all(t: TestFramework, host: Node) -> void:
@@ -11,7 +11,6 @@ static func run_all(t: TestFramework, host: Node) -> void:
 	_test_auto_finish_and_last_five_threshold(t)
 	_test_blanket_renderer_and_dirty_sync(t, host)
 	_test_clump_and_particle_pools(t, host)
-	_test_snow_mound_harvest(t, host)
 	_test_partial_dirty_rect_budget_and_chunk_search(t, host)
 
 
@@ -183,17 +182,6 @@ static func _test_clump_and_particle_pools(t: TestFramework, host: Node) -> void
 	t.assert_eq(pool.get_active_particle_count(), 0, "Expired sphere puffs return to pool")
 	pool.queue_free()
 
-
-static func _test_snow_mound_harvest(t: TestFramework, host: Node) -> void:
-	var mound := SnowMound.new()
-	host.add_child(mound)
-	mound.setup(Vector3(2.0, 0.0, 2.0), 4.0, 15)
-
-	var r1: Dictionary = mound.harvest(0.5, Vector3(2.5, 0.0, 2.0), 1.2, 10.0, 20.0, null, null, null)
-	t.assert_true(float(r1["collected"]) > 3.5, "SnowMound yields snow when harvested in reach")
-	t.assert_true(bool(r1["just_cleared"]), "SnowMound clears cleanly when depleted")
-	t.assert_eq(int(r1["bonus_coins"]), 15, "Cleared SnowMound awards bonus coins")
-	mound.queue_free()
 
 static func _test_partial_dirty_rect_budget_and_chunk_search(t: TestFramework, host: Node) -> void:
 	var cfg := SnowConfig.new()

@@ -1,6 +1,6 @@
 class_name UpgradePanel
 extends PanelContainer
-## Redesigned 3-tab Nordic Frosted-Glass upgrade modal for the 10-branch 224x224m open-world progression.
+## Streamlined 3-tab Nordic Frosted-Glass upgrade modal for the 7-branch 224x224m open-world progression.
 
 signal upgrade_purchased(branch_id: StringName, new_level: int)
 signal closed()
@@ -9,22 +9,19 @@ const TAB_TOOLS: int = 0
 const TAB_CHARACTER: int = 1
 const TAB_AUTOMATION: int = 2
 
-const TAB_NAMES: PackedStringArray = ["Инструменты", "Персонаж", "Печки и Роботы"]
+const TAB_NAMES: PackedStringArray = ["Инструменты", "Персонаж", "Роботы"]
 
 const TAB_BRANCHES: Array = [
 	[
 		UpgradeConfig.BRANCH_SHOVEL,
 		UpgradeConfig.BRANCH_BLOWER,
-		UpgradeConfig.BRANCH_CRUST_BREAKER,
 	],
 	[
 		UpgradeConfig.BRANCH_BACKPACK,
 		UpgradeConfig.BRANCH_MOVE_SPEED,
 		UpgradeConfig.BRANCH_SNOW_VALUE,
-		UpgradeConfig.BRANCH_UNLOAD_SPEED,
 	],
 	[
-		UpgradeConfig.BRANCH_STATION_RADIUS,
 		UpgradeConfig.BRANCH_HELPER_HIRE,
 		UpgradeConfig.BRANCH_HELPER_UPGRADE,
 	],
@@ -33,12 +30,9 @@ const TAB_BRANCHES: Array = [
 const ALL_BRANCHES: Array[StringName] = [
 	UpgradeConfig.BRANCH_SHOVEL,
 	UpgradeConfig.BRANCH_BLOWER,
-	UpgradeConfig.BRANCH_CRUST_BREAKER,
 	UpgradeConfig.BRANCH_BACKPACK,
 	UpgradeConfig.BRANCH_MOVE_SPEED,
 	UpgradeConfig.BRANCH_SNOW_VALUE,
-	UpgradeConfig.BRANCH_UNLOAD_SPEED,
-	UpgradeConfig.BRANCH_STATION_RADIUS,
 	UpgradeConfig.BRANCH_HELPER_HIRE,
 	UpgradeConfig.BRANCH_HELPER_UPGRADE,
 ]
@@ -46,12 +40,9 @@ const ALL_BRANCHES: Array[StringName] = [
 const BRANCH_TITLES: Dictionary = {
 	&"shovel": "Лопата",
 	&"blower": "Снегоуборщик",
-	&"crust_breaker": "Ледоруб и тяга",
 	&"backpack": "Рюкзак",
 	&"move_speed": "Зимние ботинки",
 	&"snow_value": "Цена снега",
-	&"unload_speed": "Турбо-выгрузка",
-	&"station_radius": "Зона печек",
 	&"helper_hire": "Робот-помощник",
 	&"helper_upgrade": "Навык роботов",
 }
@@ -59,12 +50,9 @@ const BRANCH_TITLES: Dictionary = {
 const BRANCH_ICONS: Dictionary = {
 	&"shovel": "⛏",
 	&"blower": "❄",
-	&"crust_breaker": "⚡",
 	&"backpack": "🎒",
 	&"move_speed": "👢",
 	&"snow_value": "💰",
-	&"unload_speed": "🌀",
-	&"station_radius": "🔥",
 	&"helper_hire": "🤖",
 	&"helper_upgrade": "⚙",
 }
@@ -198,7 +186,7 @@ func _build_ui() -> void:
 		tab_row.add_child(tb)
 		_tab_buttons.append(tb)
 
-	# Build all 10 cards (shown/hidden by active tab)
+	# Build all 7 cards (shown/hidden by active tab)
 	for tab_idx in range(TAB_BRANCHES.size()):
 		for branch_id in TAB_BRANCHES[tab_idx]:
 			var card := PanelContainer.new()
@@ -297,26 +285,12 @@ func _format_branch_stat(branch_id: StringName, cur_lvl: int, max_lvl: int) -> S
 			if cur_lvl == 0:
 				return "Автосбор рыхлого снега (%.2f м)" % _config.get_blower_width(1)
 			return "Ширина: %.2f м%s" % [_config.get_blower_width(cur_lvl), "" if is_max else " → %.2f м" % _config.get_blower_width(nxt)]
-		UpgradeConfig.BRANCH_CRUST_BREAKER:
-			var dr_c: int = int(round(_config.get_snow_drag_reduction(cur_lvl) * 100.0))
-			var dr_n: int = int(round(_config.get_snow_drag_reduction(nxt) * 100.0))
-			return "Наст ×%.1f · Анти-вязкость %d%%%s" % [_config.get_crust_damage_mult(cur_lvl), dr_c, "" if is_max else " → %d%%" % dr_n]
 		UpgradeConfig.BRANCH_BACKPACK:
 			return "Вместимость: %d%s" % [int(round(_config.get_backpack_capacity(cur_lvl))), "" if is_max else " → %d" % int(round(_config.get_backpack_capacity(nxt)))]
 		UpgradeConfig.BRANCH_MOVE_SPEED:
 			return "Скорость: %.1f м/с%s" % [_config.get_player_move_speed(cur_lvl), "" if is_max else " → %.1f м/с" % _config.get_player_move_speed(nxt)]
 		UpgradeConfig.BRANCH_SNOW_VALUE:
 			return "Доход со снега: ×%.2f%s" % [_config.get_snow_value_mult(cur_lvl), "" if is_max else " → ×%.2f" % _config.get_snow_value_mult(nxt)]
-		UpgradeConfig.BRANCH_UNLOAD_SPEED:
-			return "Сдача: %d/с · Бонус +%d%%%s" % [
-				int(round(_config.get_unload_rate(cur_lvl))),
-				int(round((_config.get_unload_full_bonus(cur_lvl) - 1.0) * 100.0)),
-				"" if is_max else " → %d/с" % int(round(_config.get_unload_rate(nxt))),
-			]
-		UpgradeConfig.BRANCH_STATION_RADIUS:
-			var r_c: float = _config.station_base_unload_radius + _config.get_station_radius_bonus(cur_lvl)
-			var r_n: float = _config.station_base_unload_radius + _config.get_station_radius_bonus(nxt)
-			return "Радиус печек: %.1f м%s" % [r_c, "" if is_max else " → %.1f м" % r_n]
 		UpgradeConfig.BRANCH_HELPER_HIRE:
 			return "Автономные роботы на карте: %d/%d" % [cur_lvl, max_lvl]
 		UpgradeConfig.BRANCH_HELPER_UPGRADE:

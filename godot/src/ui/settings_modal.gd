@@ -4,16 +4,19 @@ extends Control
 
 signal sound_toggled(enabled: bool)
 signal haptics_toggled(enabled: bool)
+signal dusk_toggled(is_dusk: bool)
 signal reset_progress_confirmed()
 signal closed()
 
 var _sound_enabled: bool = true
 var _haptics_enabled: bool = true
+var _dusk_enabled: bool = false
 
 var _main_card: PanelContainer = null
 var _confirm_card: PanelContainer = null
 var _sound_btn: Button = null
 var _haptics_btn: Button = null
+var _lookdev_btn: Button = null
 
 
 func _ready() -> void:
@@ -23,9 +26,10 @@ func _ready() -> void:
 	_build_ui()
 
 
-func open_modal(sound_on: bool, haptics_on: bool) -> void:
+func open_modal(sound_on: bool, haptics_on: bool, dusk_on: bool = false) -> void:
 	_sound_enabled = sound_on
 	_haptics_enabled = haptics_on
+	_dusk_enabled = dusk_on
 	_sync_toggle_buttons()
 	if _main_card != null:
 		_main_card.visible = true
@@ -90,6 +94,11 @@ func _build_ui() -> void:
 	_haptics_btn.custom_minimum_size = Vector2(0.0, 48.0)
 	_haptics_btn.pressed.connect(_on_haptics_pressed)
 	vbox.add_child(_haptics_btn)
+
+	_lookdev_btn = Button.new()
+	_lookdev_btn.custom_minimum_size = Vector2(0.0, 48.0)
+	_lookdev_btn.pressed.connect(_on_lookdev_pressed)
+	vbox.add_child(_lookdev_btn)
 
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0.0, 6.0)
@@ -163,6 +172,9 @@ func _sync_toggle_buttons() -> void:
 	if _haptics_btn != null:
 		_haptics_btn.text = "📳 Вибрация: ВКЛ" if _haptics_enabled else "📳 Вибрация: ВЫКЛ"
 		UiTheme.style_button(_haptics_btn, "mint" if _haptics_enabled else "glass", 14, 17)
+	if _lookdev_btn != null:
+		_lookdev_btn.text = "☾ Освещение: Сумерки" if _dusk_enabled else "☀ Освещение: День"
+		UiTheme.style_button(_lookdev_btn, "glass", 14, 17)
 
 
 func _on_sound_pressed() -> void:
@@ -175,6 +187,12 @@ func _on_haptics_pressed() -> void:
 	_haptics_enabled = not _haptics_enabled
 	_sync_toggle_buttons()
 	haptics_toggled.emit(_haptics_enabled)
+
+
+func _on_lookdev_pressed() -> void:
+	_dusk_enabled = not _dusk_enabled
+	_sync_toggle_buttons()
+	dusk_toggled.emit(_dusk_enabled)
 
 
 func _on_reset_requested() -> void:

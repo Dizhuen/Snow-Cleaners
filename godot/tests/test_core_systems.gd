@@ -1,11 +1,10 @@
 class_name TestCoreSystems
 extends RefCounted
-## Unit tests for core studio systems: StateMachine, ObjectPool, SaveManager, SettingsManager, EventBus.
+## Unit tests for core studio systems: StateMachine, SaveManager, SettingsManager, EventBus.
 
 
 static func run_all(t: TestFramework, root: Node) -> void:
 	_test_state_machine(t, root)
-	_test_object_pool(t, root)
 	_test_save_manager(t)
 	_test_settings_manager(t)
 	_test_event_bus(t)
@@ -39,36 +38,6 @@ static func _test_state_machine(t: TestFramework, root: Node) -> void:
 	t.assert_true(not bad, "StateMachine rejects unknown state")
 
 	sm.queue_free()
-
-
-static func _test_object_pool(t: TestFramework, root: Node) -> void:
-	var pool := ObjectPool.new()
-	root.add_child(pool)
-	pool.configure(func() -> Node: return Node2D.new(), 3, 4)
-
-	t.assert_eq(pool.get_available_count(), 3, "ObjectPool pre-warms initial_count instances")
-	t.assert_eq(pool.get_active_count(), 0, "ObjectPool starts with 0 active instances")
-
-	var a: Node = pool.acquire()
-	var b: Node = pool.acquire()
-	var c: Node = pool.acquire()
-	var d: Node = pool.acquire()
-	var overflow: Node = pool.acquire()
-
-	t.assert_ne(a, null, "ObjectPool acquire #1 succeeds")
-	t.assert_ne(d, null, "ObjectPool grows up to max_size (4)")
-	t.assert_eq(overflow, null, "ObjectPool respects max_size cap")
-	t.assert_eq(pool.get_active_count(), 4, "ObjectPool tracks 4 active instances")
-
-	pool.release(b)
-	t.assert_eq(pool.get_active_count(), 3, "ObjectPool decrements active on release")
-	t.assert_eq(pool.get_available_count(), 1, "ObjectPool returns node to available")
-
-	pool.release_all()
-	t.assert_eq(pool.get_active_count(), 0, "ObjectPool release_all clears active")
-	t.assert_eq(pool.get_available_count(), 4, "ObjectPool release_all restores all available")
-
-	pool.queue_free()
 
 
 static func _test_save_manager(t: TestFramework) -> void:

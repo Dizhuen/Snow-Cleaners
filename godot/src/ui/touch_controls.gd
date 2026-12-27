@@ -1,14 +1,11 @@
 class_name TouchControls
 extends Control
-## Redesigned right-hand Android landscape action controls (Nordic Frosted-Glass pills).
+## Minimal right-hand Android landscape tool switcher (visible only after Snowblower is unlocked).
 
 signal tool_switched(tool_id: int)
-signal auto_work_toggled(enabled: bool)
 
 var _tool_btn: Button = null
-var _auto_btn: Button = null
 
-var _auto_enabled: bool = true
 var _blower_unlocked: bool = false
 var _active_tool: int = ToolController.ToolType.SHOVEL
 
@@ -29,16 +26,10 @@ func _build_buttons() -> void:
 	vbox.offset_bottom = -20.0
 	add_child(vbox)
 
-	_auto_btn = Button.new()
-	_auto_btn.text = "● Авто: ВКЛ"
-	_auto_btn.custom_minimum_size = Vector2(176.0, 54.0)
-	UiTheme.style_button(_auto_btn, "mint", 16, 17)
-	_auto_btn.pressed.connect(_on_auto_pressed)
-	vbox.add_child(_auto_btn)
-
 	_tool_btn = Button.new()
 	_tool_btn.text = "⛏ Лопата"
 	_tool_btn.custom_minimum_size = Vector2(176.0, 56.0)
+	_tool_btn.visible = false
 	UiTheme.style_button(_tool_btn, "cyan", 16, 17)
 	_tool_btn.pressed.connect(_on_tool_pressed)
 	vbox.add_child(_tool_btn)
@@ -49,25 +40,15 @@ func update_tool_state(active_tool: int, blower_unlocked: bool, _auto_select: bo
 	_blower_unlocked = blower_unlocked
 	if _tool_btn == null:
 		return
+	_tool_btn.visible = blower_unlocked
 	if not blower_unlocked:
-		_tool_btn.text = "⛏ Лопата"
-		_tool_btn.disabled = true
+		return
+	if active_tool == ToolController.ToolType.BLOWER:
+		_tool_btn.text = "❄ Уборщик"
+		UiTheme.style_button(_tool_btn, "cyan", 16, 17)
 	else:
-		_tool_btn.disabled = false
-		if active_tool == ToolController.ToolType.BLOWER:
-			_tool_btn.text = "❄ Уборщик"
-			UiTheme.style_button(_tool_btn, "cyan", 16, 17)
-		else:
-			_tool_btn.text = "⛏ Лопата"
-			UiTheme.style_button(_tool_btn, "glass", 16, 17)
-
-
-func _on_auto_pressed() -> void:
-	_auto_enabled = not _auto_enabled
-	if _auto_btn != null:
-		_auto_btn.text = "● Авто: ВКЛ" if _auto_enabled else "○ Авто: ВЫКЛ"
-		UiTheme.style_button(_auto_btn, "mint" if _auto_enabled else "glass", 16, 17)
-	auto_work_toggled.emit(_auto_enabled)
+		_tool_btn.text = "⛏ Лопата"
+		UiTheme.style_button(_tool_btn, "glass", 16, 17)
 
 
 func _on_tool_pressed() -> void:

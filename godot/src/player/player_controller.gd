@@ -53,7 +53,6 @@ var _shovel_rest_z: float = 0.70
 @onready var tool_controller: ToolController = $ToolController
 @onready var visual_root: Node3D = $VisualRoot
 @onready var cleaner_model: Node3D = $VisualRoot/CleanerModel
-@onready var backpack_fill_mesh: MeshInstance3D = $VisualRoot/BackpackFill
 @onready var shovel_visual: Node3D = $VisualRoot/ShovelVisual
 @onready var shovel_blade_mesh: Node3D = $VisualRoot/ShovelVisual/ShovelBlade
 @onready var blower_visual: Node3D = $VisualRoot/BlowerVisual
@@ -72,13 +71,6 @@ func _ready() -> void:
 	if shovel_visual != null:
 		_shovel_rest_y = shovel_visual.position.y
 		_shovel_rest_z = shovel_visual.position.z
-	if backpack_fill_mesh != null:
-		backpack_fill_mesh.visible = false
-		var bp_mat: StandardMaterial3D = backpack_fill_mesh.material_override as StandardMaterial3D
-		if bp_mat != null:
-			bp_mat.emission_enabled = true
-			bp_mat.emission = Color(1.0, 0.88, 0.35, 1.0)
-			bp_mat.emission_energy_multiplier = 0.0
 	_bind_skeleton_and_parts()
 	_apply_anime_toon_shader()
 	reset_procedural_pose()
@@ -397,8 +389,4 @@ func _update_tool_visual_scale() -> void:
 
 
 func _on_backpack_changed(current: float, max_cap: float) -> void:
-	var ratio: float = clampf(current / maxf(max_cap, 1.0), 0.0, 1.0)
-	_backpack_fill_ratio = ratio
-	if backpack_fill_mesh == null:
-		return
-	backpack_fill_mesh.visible = false
+	_backpack_fill_ratio = clampf(current / maxf(max_cap, 1.0), 0.0, 1.0)

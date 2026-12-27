@@ -2,11 +2,9 @@ class_name WinterAtmosphereFX
 extends Node3D
 ## Mobile-calibrated atmospheric winter VFX controller (GL Compatibility, 60 FPS):
 ## 1. 3D Falling Snowfall around the player (1 MultiMeshInstance3D draw call, 220 flakes)
-## 2. Aurora Borealis sky ribbon in Dusk mode (1 shader mesh)
-## 3. Warm golden lantern halos & stove chimney embers/smoke (2 MultiMeshInstance3D draw calls)
-## 4. Frosty breath puffs from the character's head bone (1 MultiMeshInstance3D draw call)
+## 2. Warm golden lantern halos & stove chimney embers/smoke (2 MultiMeshInstance3D draw calls)
+## 3. Frosty breath puffs from the character's head bone (1 MultiMeshInstance3D draw call)
 
-const AURORA_SHADER: Shader = preload("res://src/vfx/aurora_borealis.gdshader")
 const SOFT_PARTICLE_SHADER: Shader = preload("res://src/vfx/soft_particle.gdshader")
 
 const SNOWFLAKE_COUNT: int = 220
@@ -26,11 +24,7 @@ var _snow_speed: PackedFloat32Array = PackedFloat32Array()
 var _snow_phase: PackedFloat32Array = PackedFloat32Array()
 var _snow_size: PackedFloat32Array = PackedFloat32Array()
 
-# 2. Aurora Borealis
-var _aurora_mesh: MeshInstance3D = null
-var _aurora_mat: ShaderMaterial = null
-
-# 3. Lantern Halos & Stove Embers
+# 2. Lantern Halos & Stove Embers
 var _halo_mm: MultiMeshInstance3D = null
 var _halo_mat: ShaderMaterial = null
 var _halo_positions: PackedVector3Array = PackedVector3Array()
@@ -61,16 +55,12 @@ func setup(player_node: Node3D, world_root: Node3D, stations: Array) -> void:
 			_head_bone_idx = _head_skel.find_bone("Head")
 
 	_build_snowfall()
-	_build_aurora()
 	_build_lantern_halos_and_embers(world_root, stations)
 	_build_breath_puffs()
 
 
 func set_dusk_factor(dusk: float) -> void:
 	_dusk_factor = clampf(dusk, 0.0, 1.0)
-	if _aurora_mat != null:
-		# Subtle shimmer at golden morning, dazzling full curtain at dusk/aurora!
-		_aurora_mat.set_shader_parameter("aurora_strength", lerpf(0.06, 1.0, smoothstep(0.15, 0.90, _dusk_factor)))
 	if _halo_mat != null:
 		var glow_a: float = lerpf(0.18, 0.72, _dusk_factor)
 		_halo_mat.set_shader_parameter("tint_color", Color(1.0, 0.76, 0.32, glow_a))
@@ -82,7 +72,6 @@ func tick(delta: float, player_velocity: Vector3) -> void:
 
 	var anchor: Vector3 = _player.global_position if _player != null else Vector3.ZERO
 	_tick_snowfall(dt, anchor)
-	_tick_aurora(anchor)
 	_tick_halos()
 	_tick_embers(dt)
 	_tick_breath(dt, player_velocity)
@@ -120,26 +109,6 @@ func _build_snowfall() -> void:
 		_snow_speed[i] = randf_range(1.15, 2.35)
 		_snow_phase[i] = randf() * TAU
 		_snow_size[i] = randf_range(0.55, 1.35)
-
-
-func _build_aurora() -> void:
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(120.0, 18.0)
-	plane.subdivide_width = 28
-	plane.subdivide_depth = 4
-
-	_aurora_mat = ShaderMaterial.new()
-	_aurora_mat.shader = AURORA_SHADER
-	_aurora_mat.set_shader_parameter("aurora_strength", 0.06)
-
-	_aurora_mesh = MeshInstance3D.new()
-	_aurora_mesh.name = "AuroraBorealisRibbon"
-	_aurora_mesh.mesh = plane
-	_aurora_mesh.material_override = _aurora_mat
-	_aurora_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_aurora_mesh.rotation_degrees = Vector3(86.0, 0.0, 0.0)
-	_aurora_mesh.position = Vector3(0.0, 16.0, -38.0)
-	add_child(_aurora_mesh)
 
 
 func _build_lantern_halos_and_embers(world_root: Node3D, stations: Array) -> void:
@@ -293,12 +262,6 @@ func _tick_snowfall(dt: float, anchor: Vector3) -> void:
 		_snow_pos[i] = p
 		var s: float = _snow_size[i] * clampf((p.y - anchor.y) * 1.4, 0.0, 1.0)
 		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(s, s, s)), p))
-
-
-func _tick_aurora(anchor: Vector3) -> void:
-	if _aurora_mesh == null:
-		return
-	_aurora_mesh.position = Vector3(anchor.x, anchor.y + 16.0, anchor.z - 38.0)
 
 
 func _tick_halos() -> void:

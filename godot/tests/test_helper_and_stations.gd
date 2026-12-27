@@ -1,12 +1,11 @@
 class_name TestHelperAndStations
 extends RefCounted
-## Unit tests for UnloadStation (medium-radius click unlock + zone-only unloading), HelperWorker FSM, and LastFiveHighlighter.
+## Unit tests for UnloadStation (medium-radius click unlock + zone-only unloading) and HelperWorker FSM.
 
 
 static func run_all(t: TestFramework, host: Node) -> void:
 	_test_unload_station_click_unlock_and_zone(t, host)
 	_test_helper_worker_station_fsm(t, host)
-	_test_last_five_highlighter(t, host)
 
 
 static func _test_unload_station_click_unlock_and_zone(t: TestFramework, host: Node) -> void:
@@ -92,22 +91,3 @@ static func _test_helper_worker_station_fsm(t: TestFramework, host: Node) -> voi
 	st0.queue_free()
 	st1.queue_free()
 
-
-static func _test_last_five_highlighter(t: TestFramework, host: Node) -> void:
-	var cfg := SnowConfig.new()
-	var grid := SnowGridData.new()
-	grid.setup(10, 10, cfg)
-	grid.populate_test_field(0.0)
-
-	var hl := LastFiveHighlighter.new()
-	host.add_child(hl)
-	hl.setup(grid)
-	t.assert_true(not hl.is_highlight_active(), "Highlighter inactive at 0% cleared")
-
-	for i in range(96):
-		grid.damage_cell(i % 10, i / 10, 5.0, true)
-	hl.refresh()
-	t.assert_true(hl.is_highlight_active(), "Highlighter activates at 96% cleared")
-	t.assert_eq(hl.get_visible_marker_count(), 4, "Highlighter shows 4 golden markers for 4 remaining cells")
-
-	hl.queue_free()

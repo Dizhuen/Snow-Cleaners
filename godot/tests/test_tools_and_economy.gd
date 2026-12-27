@@ -25,12 +25,9 @@ static func _test_upgrade_config_math(t: TestFramework) -> void:
 
 	t.assert_eq(cfg.get_next_upgrade_cost(UpgradeConfig.BRANCH_BLOWER, 0), 120, "Snowblower Lvl 1 costs 120 coins")
 	t.assert_eq(cfg.get_next_upgrade_cost(UpgradeConfig.BRANCH_SHOVEL, 1), 40, "Shovel Lvl 2 costs 40 coins")
-	t.assert_eq(cfg.get_next_upgrade_cost(UpgradeConfig.BRANCH_STATION_RADIUS, 1), 75, "Station radius Lvl 2 costs 75 coins")
 	t.assert_eq(cfg.get_next_upgrade_cost(UpgradeConfig.BRANCH_HELPER_HIRE, 0, 1), 250, "First helper costs 250 coins")
 	t.assert_eq(cfg.get_next_upgrade_cost(UpgradeConfig.BRANCH_HELPER_HIRE, 1, 1), -1, "Helper hire capped at max_helpers=1")
 	t.assert_approx(cfg.get_backpack_capacity(1), 25.0, 0.01, "Backpack Lvl 1 capacity is 25")
-	t.assert_approx(cfg.get_station_radius_bonus(1), 0.0, 0.01, "Station radius bonus Lvl 1 is 0.0m")
-	t.assert_true(cfg.get_station_radius_bonus(2) > 0.5, "Station radius bonus Lvl 2 expands zone")
 	t.assert_true(cfg.get_shovel_width(2) > cfg.get_shovel_width(1), "Upgrading shovel widens blade OBB")
 	t.assert_true(cfg.get_blower_width(2) > cfg.get_blower_width(1), "Upgrading snowblower widens auger OBB")
 	t.assert_true(cfg.get_shovel_slowdown_scale(1, false) > 0.70 and cfg.get_shovel_slowdown_scale(1, false) < 1.0, "Shovel snow slowdown is gentle and unobtrusive")

@@ -44,9 +44,9 @@ func _run() -> void:
 		t.assert_ne(inst.get("_minimap"), null, "main.gd mounts WorldMinimap in HUD")
 		t.assert_ne(inst.get("_settings_modal"), null, "main.gd mounts SettingsModal with Reset Progress")
 
-		# Verify 10-branch open-world upgrades & live coin sync in UpgradePanel
+		# Verify 7-branch open-world upgrades & live coin sync in UpgradePanel
 		var levels_d: Dictionary = inst.get("_levels")
-		t.assert_eq(levels_d.size(), 10, "Open-world progression has all 10 upgrade branches")
+		t.assert_eq(levels_d.size(), 7, "Open-world progression has all 7 upgrade branches")
 		t.assert_eq(int(levels_d[UpgradeConfig.BRANCH_SHOVEL]), 1, "Starter Shovel begins at Level 1 (not 0)")
 		t.assert_eq(int(levels_d[UpgradeConfig.BRANCH_BACKPACK]), 1, "Starter Backpack begins at Level 1 (not 0)")
 		var upanel: UpgradePanel = inst.get("_upgrade_panel") as UpgradePanel
@@ -69,9 +69,6 @@ func _run() -> void:
 			t.assert_true(srend.get_materialized_chunk_count() <= 24, "Lazy streaming builds only tight local chunks at startup")
 		var stations_arr: Array = inst.get("_stations")
 		t.assert_eq(stations_arr.size(), 10, "All 10 districts have an UnloadStation stove")
-		if stations_arr.size() > 1:
-			var locked_st: UnloadStation = stations_arr[1] as UnloadStation
-			t.assert_ne(locked_st.get("_beacon_orb"), null, "Locked station has 3D visual beacon orb")
 		var buildings_arr: Array = inst.get("_building_occluders")
 		t.assert_true(buildings_arr.size() > 10, "Tall buildings registered for exact LOS transparency fade")
 
