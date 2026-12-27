@@ -44,6 +44,7 @@ var _chunk_list: Array[SnowChunk] = []
 var _shared_mesh_hi: PlaneMesh = null
 var _shared_mesh_lod: PlaneMesh = null
 var _highlight_active: bool = false
+var _dusk_factor: float = 0.0
 var _use_terrain_height: bool = false
 var _sync_count: int = 0
 var _last_updated_chunks: int = 0
@@ -305,6 +306,7 @@ func _materialize_chunk(chunk: SnowChunk) -> void:
 	mat.set_shader_parameter("berm_height", _grid.config.berm_max_height)
 	mat.set_shader_parameter("highlight_active", 1.0 if _highlight_active else 0.0)
 	mat.set_shader_parameter("use_terrain_height", 1.0 if _use_terrain_height else 0.0)
+	mat.set_shader_parameter("dusk_factor", _dusk_factor)
 	mat.set_shader_parameter("loose_color", _grid.config.loose_color)
 	mat.set_shader_parameter("shadow_color", _grid.config.shadow_color)
 	mat.set_shader_parameter("crust_color", _grid.config.crust_color)
@@ -450,3 +452,13 @@ func _clear_chunks() -> void:
 	_chunk_list.clear()
 	_shared_mesh_hi = null
 	_shared_mesh_lod = null
+
+
+func set_dusk_factor(dusk: float) -> void:
+	var d: float = clampf(dusk, 0.0, 1.0)
+	if absf(_dusk_factor - d) < 0.005:
+		return
+	_dusk_factor = d
+	for chunk in _chunk_list:
+		if chunk.material != null:
+			chunk.material.set_shader_parameter("dusk_factor", d)

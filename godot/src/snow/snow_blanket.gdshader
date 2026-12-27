@@ -9,10 +9,11 @@ uniform float max_snow_height = 0.44;
 uniform float berm_height = 0.30;
 uniform float highlight_active = 0.0;
 uniform float use_terrain_height = 0.0;
+uniform float dusk_factor = 0.0;
 
-uniform vec4 loose_color : source_color = vec4(0.957, 0.973, 1.0, 1.0);
-uniform vec4 shadow_color : source_color = vec4(0.58, 0.72, 0.89, 1.0);
-uniform vec4 crust_color : source_color = vec4(0.486, 0.792, 0.878, 1.0);
+uniform vec4 loose_color : source_color = vec4(0.965, 0.980, 1.0, 1.0);
+uniform vec4 shadow_color : source_color = vec4(0.54, 0.70, 0.91, 1.0);
+uniform vec4 crust_color : source_color = vec4(0.46, 0.80, 0.90, 1.0);
 uniform vec4 highlight_color : source_color = vec4(1.0, 0.84, 0.28, 1.0);
 
 varying vec2 v_tex_uv;
@@ -20,6 +21,12 @@ varying vec3 v_world_pos;
 
 float height_fast(vec4 s) {
 	return s.r * (1.5 * max_snow_height) + s.g * (max_snow_height * 1.15) + s.b * berm_height;
+}
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
 }
 
 float terrain_height_world(float wx, float wz) {
@@ -104,14 +111,33 @@ void fragment() {
 	float slope_shade = clamp(1.0 - world_n.y, 0.0, 1.0);
 	float depth_ao = smoothstep(0.03, 0.34, h_c);
 
-	float light_mix = clamp(depth_ao * 0.70 + 0.26 - slope_shade * 0.56, 0.0, 1.0);
-	vec3 base_snow = mix(shadow_color.rgb, loose_color.rgb, light_mix);
-	base_snow = mix(base_snow, vec3(0.96, 0.98, 1.0), clamp(s_smooth.b * 0.40, 0.0, 0.40));
-	base_snow *= mix(0.88, 1.0, smoothstep(0.0, 0.65, edge_alpha));
+	// Subsurface scattering tint on carved snow slopes & crisp warm-sun highlights on crests
+	float light_mix = clamp(depth_ao * 0.72 + 0.24 - slope_shade * 0.58, 0.0, 1.0);
+	vec3 sss_blue = mix(vec3(0.46, 0.74, 0.96), vec3(0.22, 0.58, 0.76), dusk_factor);
+	vec3 crest_warm = mix(vec3(1.0, 0.985, 0.955), vec3(0.76, 0.92, 1.0), dusk_factor);
+	vec3 base_snow = mix(shadow_color.rgb, loose_color.rgb * crest_warm, light_mix);
+	base_snow = mix(base_snow, sss_blue, clamp(slope_shade * 0.62, 0.0, 0.45));
+	base_snow = mix(base_snow, vec3(0.97, 0.99, 1.0), clamp(s_smooth.b * 0.44, 0.0, 0.44));
+	base_snow *= mix(0.86, 1.0, smoothstep(0.0, 0.65, edge_alpha));
 
-	vec3 icy_col = mix(crust_color.rgb, vec3(0.76, 0.93, 1.0), clamp(slope_shade * 1.65, 0.0, 0.80));
+	vec3 icy_col = mix(crust_color.rgb, vec3(0.78, 0.95, 1.0), clamp(slope_shade * 1.65, 0.0, 0.82));
 	vec3 col = mix(base_snow, icy_col, crust_mask);
 	vec3 emission_col = vec3(0.0);
+
+	// View-dependent Diamond Snow Sparkle (Journey / Genshin Dragonspine micro-glints, zero textures!)
+	vec2 sparkle_grid = floor(v_world_pos.xz * 7.5);
+	float rnd = hash21(sparkle_grid);
+	float rnd2 = hash21(sparkle_grid + vec2(17.3, 31.7));
+	vec3 glint_dir = normalize(vec3(rnd - 0.5, 0.65 + rnd2 * 0.5, fract(rnd * 13.7) - 0.5));
+	float shimmer = pow(max(dot(VIEW, glint_dir), 0.0), 22.0);
+	float twinkle = 0.55 + 0.45 * sin(TIME * (2.6 + rnd * 3.5) + rnd2 * 6.2831);
+	float sparkle_mask = step(0.885, rnd) * shimmer * twinkle * smoothstep(0.06, 0.22, h_c);
+	vec3 sparkle_col = mix(vec3(1.0, 0.97, 0.88), vec3(0.55, 0.98, 0.92), dusk_factor);
+	emission_col += sparkle_col * (sparkle_mask * (1.35 + crust_mask * 0.95));
+
+	// Subtle icy edge subsurface glow where shovel just carved a fresh wall
+	float fresh_wall = smoothstep(0.18, 0.55, slope_shade) * smoothstep(0.04, 0.20, h_c);
+	emission_col += sss_blue * (fresh_wall * (0.06 + dusk_factor * 0.10));
 
 	if (highlight_active > 0.5) {
 		float pulse = 0.45 + 0.35 * sin(TIME * 5.0);
@@ -121,8 +147,8 @@ void fragment() {
 
 	ALBEDO = col;
 	ALPHA = edge_alpha;
-	ROUGHNESS = mix(0.89, 0.16, crust_mask);
+	ROUGHNESS = mix(0.86, 0.14, crust_mask);
 	METALLIC = 0.0;
-	SPECULAR = mix(0.20, 0.78, crust_mask);
+	SPECULAR = mix(0.24, 0.84, crust_mask);
 	EMISSION = emission_col;
 }
