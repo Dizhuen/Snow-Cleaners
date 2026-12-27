@@ -21,8 +21,9 @@ func _run() -> void:
 	TestToolsAndEconomy.run_all(t, self)
 	TestHelperAndStations.run_all(t, self)
 
-	# Verify full 224x224 m main scene: lazy chunk streaming, 10 district stations, FreeOrbitCamera,
-	# building-only LOS occluders, per-district progression, WorldMinimap, and SCV2 auto-save/resume.
+	# Verify full 224x224 m main scene: lazy chunk streaming, 10 district stations + 3D beacons,
+	# FreeOrbitCamera, building-only LOS occluders, per-district progression, redesigned UI,
+	# GameSoundBank live audio, SettingsModal, SCV2 save/load, and full reset_progress().
 	var main_packed: PackedScene = load("res://src/scenes/main.tscn")
 	t.assert_ne(main_packed, null, "main.tscn loads as base scene")
 	if main_packed != null:
@@ -32,14 +33,22 @@ func _run() -> void:
 		t.assert_true(inst.has_method("toggle_day_dusk"), "main.gd compiled and attached cleanly")
 		var sgrid: SnowGridData = inst.get("_snow_grid") as SnowGridData
 		var srend: SnowBlanketRenderer = inst.get("_snow_renderer") as SnowBlanketRenderer
+		var sbank: GameSoundBank = inst.get("_sound_bank") as GameSoundBank
 		t.assert_ne(sgrid, null, "main.gd initializes SnowGridData")
 		t.assert_ne(srend, null, "main.gd initializes SnowBlanketRenderer")
+		t.assert_ne(sbank, null, "main.gd initializes GameSoundBank")
+		if sbank != null:
+			t.assert_eq((sbank.get("_snow_steps") as Array).size(), 5, "GameSoundBank loads all 5 live snow step OGGs")
+			t.assert_eq((sbank.get("_snow_scoops") as Array).size(), 3, "GameSoundBank loads all 3 live snow scoop OGGs")
+			t.assert_ne(sbank.get("_wind_loop"), null, "GameSoundBank loads winter wind loop OGG")
+			t.assert_ne(sbank.get("_hearth_loop"), null, "GameSoundBank loads warm stove hearth loop OGG")
+			t.assert_ne(sbank.get("_blower_loop"), null, "GameSoundBank loads snowblower loop OGG")
 		t.assert_ne(inst.get("_joystick"), null, "main.gd binds TouchJoystick")
 		t.assert_ne(inst.get("_minimap"), null, "main.gd mounts WorldMinimap in HUD")
+		t.assert_ne(inst.get("_settings_modal"), null, "main.gd mounts SettingsModal with Reset Progress")
 		if sgrid != null:
 			t.assert_approx(sgrid.get_world_size().x, 224.0, 0.1, "Full open world snow grid spans 224m X")
 			t.assert_approx(sgrid.get_world_size().y, 224.0, 0.1, "Full open world snow grid spans 224m Z")
-			# Per-district O(1) progress tracking
 			t.assert_true(sgrid.get_district_remaining(0) > 100, "District 0 has tracked snow cells")
 			var rem0_before: int = sgrid.get_district_remaining(0)
 			sgrid.clear_radius(Vector3(5.0, 0.0, 5.0), 1.6, 5.0, true)
@@ -49,6 +58,9 @@ func _run() -> void:
 			t.assert_true(srend.get_materialized_chunk_count() <= 24, "Lazy streaming builds only tight local chunks at startup")
 		var stations_arr: Array = inst.get("_stations")
 		t.assert_eq(stations_arr.size(), 10, "All 10 districts have an UnloadStation stove")
+		if stations_arr.size() > 1:
+			var locked_st: UnloadStation = stations_arr[1] as UnloadStation
+			t.assert_ne(locked_st.get("_beacon_orb"), null, "Locked station has 3D visual beacon orb")
 		var buildings_arr: Array = inst.get("_building_occluders")
 		t.assert_true(buildings_arr.size() > 10, "Tall buildings registered for exact LOS transparency fade")
 
@@ -67,7 +79,6 @@ func _run() -> void:
 			t.assert_true(absf(p_node.orbit_camera.get_yaw()) > 0.1, "FreeOrbitCamera orbits yaw smoothly")
 			t.assert_true(p_node.orbit_camera.get_distance() < start_dist - 0.5, "FreeOrbitCamera zooms smoothly")
 			p_node.set_joystick_direction(Vector2.ZERO)
-			# Verify touch drag inside joystick rect NEVER rotates FreeOrbitCamera
 			var yaw_before: float = float(p_node.orbit_camera.get("_target_yaw"))
 			var joy_rect := Rect2(0.0, 100.0, 500.0, 620.0)
 			var t_down := InputEventScreenTouch.new()
@@ -82,7 +93,6 @@ func _run() -> void:
 			p_node.orbit_camera.handle_input(t_drag, Callable(), 0, joy_rect)
 			p_node._physics_process(0.1)
 			t.assert_approx(float(p_node.orbit_camera.get("_target_yaw")), yaw_before, 0.0001, "Joystick touch drag never triggers camera orbit")
-		# Verify GL-Compatibility building alpha fade applies and clears surface override
 		if buildings_arr.size() > 0:
 			var b0: Dictionary = buildings_arr[0] as Dictionary
 			inst.call("_apply_building_fade", b0, 0.74)
@@ -91,13 +101,12 @@ func _run() -> void:
 			inst.call("_apply_building_fade", b0, 0.0)
 			t.assert_eq(bmi.get_surface_override_material(0), null, "Unoccluded building restores null opaque override")
 
-		# Verify full SCV2 save_progress() / load_progress() round-trip (coins, upgrades, stations, snow deltas)
+		# Verify SCV2 save_progress() / load_progress() and reset_progress()
 		if SaveManager != null and sgrid != null:
 			SaveManager.set_base_dir("user://saves_main_test_tmp")
 			inst.set("coins", 777)
 			if stations_arr.size() > 1:
 				(stations_arr[1] as UnloadStation).force_unlock(777)
-			var rem_after_clear: int = sgrid.get_remaining_snow_cells()
 			var save_err: Error = inst.call("save_progress", "test_slot")
 			t.assert_eq(save_err, OK, "main.gd save_progress writes SCV2 world save cleanly")
 			inst.set("coins", 0)
@@ -106,7 +115,13 @@ func _run() -> void:
 			t.assert_true(loaded_ok, "main.gd load_progress restores SCV2 world save cleanly")
 			t.assert_eq(int(inst.get("coins")), 777, "load_progress restores saved coins")
 			t.assert_true(sgrid.get_remaining_snow_cells() < sgrid.get_total_snow_cells(), "load_progress restores cleared snow chunk deltas")
-			SaveManager.delete_world_save_v2("test_slot")
+
+			# Full reset_progress() test
+			inst.call("reset_progress", "test_slot")
+			t.assert_eq(int(inst.get("coins")), 0, "reset_progress zeroes coins")
+			t.assert_false(SaveManager.has_world_save_v2("test_slot"), "reset_progress deletes SCV2 save file")
+			if stations_arr.size() > 1:
+				t.assert_false((stations_arr[1] as UnloadStation).is_unlocked, "reset_progress re-locks purchased stations")
 			SaveManager.set_base_dir("user://saves")
 		inst.queue_free()
 

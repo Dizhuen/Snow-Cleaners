@@ -30,6 +30,9 @@ var _pick_body: StaticBody3D = null
 
 var _embers_mat: StandardMaterial3D = null
 var _ring_mat: StandardMaterial3D = null
+var _beacon_beam: MeshInstance3D = null
+var _beacon_orb: MeshInstance3D = null
+var _beacon_mat: StandardMaterial3D = null
 
 var _anim_time: float = 0.0
 var _unlock_pop_timer: float = 0.0
@@ -179,6 +182,9 @@ func update_visuals(delta: float, player_pos: Vector3, player_coins: int, unload
 		else:
 			_visual_root.position.x = 0.0
 		_visual_root.scale = scale_vec
+	if _beacon_orb != null and _beacon_orb.visible:
+		_beacon_orb.position.y = 5.4 + sin(_anim_time * 3.2) * 0.35
+		_beacon_orb.rotation.y += delta * 1.8
 
 	# Procedural chimney cap steam-pressure rattle when melting snow
 	if _chimney_cap != null:
@@ -279,6 +285,9 @@ func _apply_state_visuals(player_coins: int) -> void:
 				_label_3d.modulate = Color(0.85, 0.88, 0.94, 0.65)
 
 
+	_update_beacon_visual(can_afford)
+
+
 func _update_ring_scale() -> void:
 	if _zone_ring == null:
 		return
@@ -377,3 +386,53 @@ func _build_visuals() -> void:
 	col_shape.position = Vector3(0.0, 1.3, 0.0)
 	_pick_body.add_child(col_shape)
 	add_child(_pick_body)
+	_build_beacon()
+
+
+func _build_beacon() -> void:
+	_beacon_mat = StandardMaterial3D.new()
+	_beacon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_beacon_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_beacon_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_beacon_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_beacon_mat.albedo_color = Color(0.45, 0.85, 1.0, 0.24)
+
+	_beacon_beam = MeshInstance3D.new()
+	_beacon_beam.name = "BeaconBeam"
+	var beam_mesh := CylinderMesh.new()
+	beam_mesh.top_radius = 0.08
+	beam_mesh.bottom_radius = 0.24
+	beam_mesh.height = 4.6
+	beam_mesh.radial_segments = 8
+	_beacon_beam.mesh = beam_mesh
+	_beacon_beam.position = Vector3(0.0, 3.0, 0.0)
+	_beacon_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beacon_beam.visibility_range_end = 115.0
+	_beacon_beam.material_override = _beacon_mat
+	add_child(_beacon_beam)
+
+	_beacon_orb = MeshInstance3D.new()
+	_beacon_orb.name = "BeaconOrb"
+	var orb_mesh := PrismMesh.new()
+	orb_mesh.size = Vector3(0.65, 0.85, 0.65)
+	_beacon_orb.mesh = orb_mesh
+	_beacon_orb.position = Vector3(0.0, 5.4, 0.0)
+	_beacon_orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beacon_orb.visibility_range_end = 115.0
+	_beacon_orb.material_override = _beacon_mat
+	add_child(_beacon_orb)
+
+
+func _update_beacon_visual(can_afford: bool) -> void:
+	if _beacon_beam == null or _beacon_orb == null or _beacon_mat == null:
+		return
+	if is_unlocked:
+		_beacon_beam.visible = false
+		_beacon_orb.visible = false
+	else:
+		_beacon_beam.visible = true
+		_beacon_orb.visible = true
+		if can_afford:
+			_beacon_mat.albedo_color = Color(1.0, 0.84, 0.24, 0.56)
+		else:
+			_beacon_mat.albedo_color = Color(0.45, 0.84, 1.0, 0.24)

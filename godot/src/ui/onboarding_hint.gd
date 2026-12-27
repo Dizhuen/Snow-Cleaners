@@ -1,12 +1,12 @@
 class_name OnboardingHint
 extends PanelContainer
-## Four-step isolation onboarding banner (<= 12 words per step).
+## Redesigned Nordic Frosted-Glass floating four-step onboarding pill.
 
 const STEP_TEXTS: PackedStringArray = [
 	"Ведите джойстик — снег убирается сам",
-	"Зайдите в синий круг станции, чтобы выгрузить снег",
-	"Подойдите к закрытой станции и нажмите на неё",
-	"Голубой наст — для лопаты. Качайте зону станций!",
+	"Зайдите в круг печки, чтобы выгрузить снег",
+	"Подойдите к закрытой печке и нажмите на неё",
+	"Голубой наст — для лопаты. Прокачайте снаряжение!",
 ]
 
 var current_step: int = 0
@@ -15,19 +15,16 @@ var _label: Label = null
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var margin := MarginContainer.new()
-	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_theme_constant_override("margin_left", 16)
-	margin.add_theme_constant_override("margin_right", 16)
-	margin.add_theme_constant_override("margin_top", 8)
-	margin.add_theme_constant_override("margin_bottom", 8)
-	add_child(margin)
-
+	add_theme_stylebox_override(
+		"panel",
+		UiTheme.make_glass_panel(14, Color(0.50, 0.84, 1.0, 0.45), Color(0.06, 0.12, 0.21, 0.80), 18.0, 8.0, 1)
+	)
 	_label = Label.new()
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_label.add_theme_font_size_override("font_size", 18)
-	margin.add_child(_label)
+	_label.add_theme_font_size_override("font_size", 16)
+	_label.add_theme_color_override("font_color", UiTheme.COL_TEXT_PRIMARY)
+	add_child(_label)
 	reset_onboarding()
 
 
@@ -54,4 +51,4 @@ func is_completed() -> bool:
 
 func _refresh_text() -> void:
 	if _label != null and current_step >= 0 and current_step < STEP_TEXTS.size():
-		_label.text = STEP_TEXTS[current_step]
+		_label.text = "%d/%d · %s" % [current_step + 1, STEP_TEXTS.size(), STEP_TEXTS[current_step]]

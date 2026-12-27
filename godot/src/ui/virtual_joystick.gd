@@ -1,13 +1,13 @@
 class_name TouchJoystick
 extends Control
-## Floating landscape touch/mouse virtual joystick (left zone only; yields to clickable 3D stations via tap_interceptor).
+## Floating landscape touch/mouse virtual joystick (Nordic Frosted-Glass ring + cyan accent).
 
 signal direction_changed(dir: Vector2)
 
 @export var max_radius: float = 72.0
 @export var deadzone: float = 0.14
-@export var ring_color: Color = Color(1.0, 1.0, 1.0, 0.35)
-@export var knob_color: Color = Color(0.95, 0.98, 1.0, 0.82)
+@export var ring_color: Color = Color(0.75, 0.92, 1.0, 0.55)
+@export var knob_color: Color = Color(0.95, 0.99, 1.0, 0.92)
 
 var tap_interceptor: Callable = Callable()
 
@@ -119,11 +119,14 @@ func _update_drag(local_pos: Vector2) -> void:
 
 func _draw() -> void:
 	if _active:
-		draw_circle(_base_pos, max_radius, Color(0.1, 0.14, 0.2, 0.28))
-		draw_arc(_base_pos, max_radius, 0.0, TAU, 36, ring_color, 3.0, true)
-		draw_circle(_base_pos + _knob_offset, max_radius * 0.42, knob_color)
+		draw_circle(_base_pos, max_radius, Color(0.06, 0.11, 0.19, 0.42))
+		draw_arc(_base_pos, max_radius, 0.0, TAU, 40, ring_color, 2.5, true)
+		var kp: Vector2 = _base_pos + _knob_offset
+		draw_circle(kp, max_radius * 0.40, Color(0.28, 0.78, 0.98, 0.25))
+		draw_circle(kp, max_radius * 0.34, knob_color)
+		draw_arc(kp, max_radius * 0.34, 0.0, TAU, 24, Color(0.28, 0.78, 0.98, 0.75), 2.0, true)
 	else:
-		# Subtle resting hint in bottom-left safe area
-		var rest := Vector2(maxf(size.x * 0.30, 96.0), maxf(size.y - 108.0, 96.0))
-		draw_arc(rest, max_radius * 0.72, 0.0, TAU, 32, Color(1.0, 1.0, 1.0, 0.18), 2.0, true)
-		draw_circle(rest, max_radius * 0.24, Color(1.0, 1.0, 1.0, 0.22))
+		var rest := Vector2(maxf(size.x * 0.28, 96.0), maxf(size.y - 104.0, 96.0))
+		draw_circle(rest, max_radius * 0.72, Color(0.06, 0.11, 0.19, 0.20))
+		draw_arc(rest, max_radius * 0.72, 0.0, TAU, 36, Color(0.80, 0.92, 1.0, 0.24), 2.0, true)
+		draw_circle(rest, max_radius * 0.24, Color(0.92, 0.97, 1.0, 0.30))
