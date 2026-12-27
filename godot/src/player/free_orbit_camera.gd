@@ -108,16 +108,31 @@ func get_move_vector_xz(input_dir: Vector2) -> Vector3:
 	)
 
 
-func handle_input(event: InputEvent, tap_callback: Callable = Callable()) -> void:
+func handle_input(
+	event: InputEvent,
+	tap_callback: Callable = Callable(),
+	blocked_touch_idx: int = -1,
+	blocked_rect: Rect2 = Rect2()
+) -> void:
 	if event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event as InputEventScreenTouch
+		if touch.index == blocked_touch_idx:
+			_touches.erase(touch.index)
+			_touch_start_pos.erase(touch.index)
+			_touch_moved.erase(touch.index)
+			return
 		if touch.pressed:
+			# Never capture touches starting inside the left-hand joystick zone
+			if blocked_rect.size.x > 0.0 and blocked_rect.has_point(touch.position):
+				return
 			_touches[touch.index] = touch.position
 			_touch_start_pos[touch.index] = touch.position
 			_touch_moved[touch.index] = false
 			if _touches.size() == 2:
 				_prev_pinch_dist = _compute_pinch_distance()
 		else:
+			if not _touches.has(touch.index):
+				return
 			var was_moved: bool = bool(_touch_moved.get(touch.index, false))
 			_touches.erase(touch.index)
 			_touch_start_pos.erase(touch.index)
@@ -129,6 +144,9 @@ func handle_input(event: InputEvent, tap_callback: Callable = Callable()) -> voi
 
 	elif event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = event as InputEventScreenDrag
+		if drag.index == blocked_touch_idx:
+			_touches.erase(drag.index)
+			return
 		if not _touches.has(drag.index):
 			return
 		_touches[drag.index] = drag.position

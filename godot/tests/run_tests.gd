@@ -60,6 +60,29 @@ func _run() -> void:
 			t.assert_true(absf(p_node.orbit_camera.get_yaw()) > 0.1, "FreeOrbitCamera orbits yaw smoothly")
 			t.assert_true(p_node.orbit_camera.get_distance() < start_dist - 0.5, "FreeOrbitCamera zooms smoothly")
 			p_node.set_joystick_direction(Vector2.ZERO)
+			# Verify touch drag inside joystick rect NEVER rotates FreeOrbitCamera
+			var yaw_before: float = p_node.orbit_camera.get_yaw()
+			var joy_rect := Rect2(0.0, 100.0, 500.0, 620.0)
+			var t_down := InputEventScreenTouch.new()
+			t_down.index = 0
+			t_down.pressed = true
+			t_down.position = Vector2(180.0, 420.0)
+			p_node.orbit_camera.handle_input(t_down, Callable(), 0, joy_rect)
+			var t_drag := InputEventScreenDrag.new()
+			t_drag.index = 0
+			t_drag.position = Vector2(280.0, 420.0)
+			t_drag.relative = Vector2(100.0, 0.0)
+			p_node.orbit_camera.handle_input(t_drag, Callable(), 0, joy_rect)
+			p_node._physics_process(0.1)
+			t.assert_approx(p_node.orbit_camera.get_yaw(), yaw_before, 0.001, "Joystick touch drag never triggers camera orbit")
+		# Verify GL-Compatibility building alpha fade applies and clears surface override
+		if buildings_arr.size() > 0:
+			var b0: Dictionary = buildings_arr[0] as Dictionary
+			inst.call("_apply_building_fade", b0, 0.74)
+			var bmi: MeshInstance3D = b0["mesh"] as MeshInstance3D
+			t.assert_ne(bmi.get_surface_override_material(0), null, "Occluded building gets GL-Compat TRANSPARENCY_ALPHA override")
+			inst.call("_apply_building_fade", b0, 0.0)
+			t.assert_eq(bmi.get_surface_override_material(0), null, "Unoccluded building restores null opaque override")
 		inst.queue_free()
 
 	for f in t.failures:

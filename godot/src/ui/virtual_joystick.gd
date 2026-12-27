@@ -32,6 +32,10 @@ func get_direction() -> Vector2:
 	return _current_dir
 
 
+func get_active_touch_index() -> int:
+	return _touch_index if _active else -1
+
+
 func reset_joystick() -> void:
 	_active = false
 	_touch_index = -1

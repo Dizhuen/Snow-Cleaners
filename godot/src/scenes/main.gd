@@ -201,10 +201,12 @@ func _process_world_node_recursive(node: Node) -> void:
 				# 3. Register ONLY tall buildings for exact camera-to-player line-of-sight transparency
 				if is_building:
 					_building_occluders.append({
-						"aabb": world_aabb.grow(0.15),
+						"aabb": world_aabb.grow(0.25),
 						"mesh": mi,
-						"alpha": 0.0,
+						"fade": 0.0,
 						"occluded": false,
+						"fade_mats": [],
+						"overrides_applied": false,
 					})
 
 	for child in node.get_children():
@@ -213,6 +215,8 @@ func _process_world_node_recursive(node: Node) -> void:
 
 func _update_building_occlusion(delta: float) -> void:
 	## Exact line-of-sight fade for ONLY tall buildings standing between camera and player/nearby snow.
+	## Uses real TRANSPARENCY_ALPHA material overrides (GL Compatibility ignores GeometryInstance3D.transparency)
+	## and restores null overrides when unoccluded so non-blocking buildings stay 100% opaque Early-Z.
 	if _building_occluders.is_empty() or player == null or player.camera_3d == null:
 		return
 
@@ -224,32 +228,76 @@ func _update_building_occlusion(delta: float) -> void:
 		var cam_right: Vector3 = cam.global_transform.basis.x
 		cam_right.y = 0.0
 		cam_right = cam_right.normalized() if cam_right.length_squared() > 0.001 else Vector3.RIGHT
+		var cam_fwd: Vector3 = -cam.global_transform.basis.z
+		cam_fwd.y = 0.0
+		cam_fwd = cam_fwd.normalized() if cam_fwd.length_squared() > 0.001 else Vector3.FORWARD
 
-		var p_center: Vector3 = player.global_position + Vector3(0.0, 0.75, 0.0)
-		var p_left: Vector3 = player.global_position - cam_right * 1.6 + Vector3(0.0, 0.35, 0.0)
-		var p_right: Vector3 = player.global_position + cam_right * 1.6 + Vector3(0.0, 0.35, 0.0)
+		var p_head: Vector3 = player.global_position + Vector3(0.0, 0.90, 0.0)
+		var p_feet: Vector3 = player.global_position + Vector3(0.0, 0.20, 0.0)
+		var p_left: Vector3 = player.global_position - cam_right * 1.8 + Vector3(0.0, 0.30, 0.0)
+		var p_right: Vector3 = player.global_position + cam_right * 1.8 + Vector3(0.0, 0.30, 0.0)
+		var p_back: Vector3 = player.global_position + cam_fwd * 1.8 + Vector3(0.0, 0.30, 0.0)
 
 		for entry in _building_occluders:
 			var aabb: AABB = entry["aabb"] as AABB
 			var blocked: bool = (
-				aabb.intersects_segment(cam_pos, p_center)
+				aabb.intersects_segment(cam_pos, p_head)
+				or aabb.intersects_segment(cam_pos, p_feet)
 				or aabb.intersects_segment(cam_pos, p_left)
 				or aabb.intersects_segment(cam_pos, p_right)
+				or aabb.intersects_segment(cam_pos, p_back)
 			)
 			entry["occluded"] = blocked
 
-	var fade_step: float = minf(10.0 * delta, 1.0)
+	var fade_step: float = minf(12.0 * delta, 1.0)
 	for entry in _building_occluders:
-		var cur_a: float = float(entry["alpha"])
-		var target_a: float = BUILDING_FADE_TRANSPARENCY if bool(entry["occluded"]) else 0.0
-		if absf(cur_a - target_a) > 0.004:
-			cur_a = lerpf(cur_a, target_a, fade_step)
-			if cur_a < 0.01 and target_a == 0.0:
-				cur_a = 0.0
-			entry["alpha"] = cur_a
-			var mi: MeshInstance3D = entry["mesh"] as MeshInstance3D
-			if mi != null:
-				mi.transparency = cur_a
+		var cur_f: float = float(entry["fade"])
+		var target_f: float = BUILDING_FADE_TRANSPARENCY if bool(entry["occluded"]) else 0.0
+		if absf(cur_f - target_f) <= 0.005:
+			continue
+		cur_f = lerpf(cur_f, target_f, fade_step)
+		if cur_f < 0.015 and target_f == 0.0:
+			cur_f = 0.0
+		entry["fade"] = cur_f
+		_apply_building_fade(entry, cur_f)
+
+
+func _apply_building_fade(entry: Dictionary, fade_amount: float) -> void:
+	var mi: MeshInstance3D = entry["mesh"] as MeshInstance3D
+	if mi == null or mi.mesh == null:
+		return
+	var surf_cnt: int = mi.mesh.get_surface_count()
+	if fade_amount <= 0.001:
+		if bool(entry["overrides_applied"]):
+			for s in range(surf_cnt):
+				mi.set_surface_override_material(s, null)
+			entry["overrides_applied"] = false
+		return
+
+	var fade_mats: Array = entry["fade_mats"] as Array
+	if fade_mats.is_empty():
+		for s in range(surf_cnt):
+			var src: Material = mi.mesh.surface_get_material(s)
+			var fm: StandardMaterial3D = null
+			if src is StandardMaterial3D:
+				fm = (src as StandardMaterial3D).duplicate() as StandardMaterial3D
+			else:
+				fm = StandardMaterial3D.new()
+			fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			fm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			fm.cull_mode = BaseMaterial3D.CULL_BACK
+			fade_mats.append(fm)
+		entry["fade_mats"] = fade_mats
+
+	var alpha_val: float = clampf(1.0 - fade_amount, 0.18, 1.0)
+	var need_apply: bool = not bool(entry["overrides_applied"])
+	for s in range(mini(surf_cnt, fade_mats.size())):
+		var fm: StandardMaterial3D = fade_mats[s] as StandardMaterial3D
+		if fm != null:
+			fm.albedo_color.a = alpha_val
+			if need_apply:
+				mi.set_surface_override_material(s, fm)
+	entry["overrides_applied"] = true
 
 
 func _setup_stations() -> void:
@@ -358,7 +406,9 @@ func _setup_hud() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if player != null and player.orbit_camera != null:
-		player.orbit_camera.handle_input(event, _try_pick_station)
+		var joy_idx: int = _joystick.get_active_touch_index() if _joystick != null else -1
+		var joy_rect: Rect2 = _joystick.get_global_rect() if _joystick != null else Rect2()
+		player.orbit_camera.handle_input(event, _try_pick_station, joy_idx, joy_rect)
 
 
 func _try_pick_station(screen_pos: Vector2) -> bool:
