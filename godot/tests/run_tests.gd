@@ -61,7 +61,7 @@ func _run() -> void:
 			t.assert_true(p_node.orbit_camera.get_distance() < start_dist - 0.5, "FreeOrbitCamera zooms smoothly")
 			p_node.set_joystick_direction(Vector2.ZERO)
 			# Verify touch drag inside joystick rect NEVER rotates FreeOrbitCamera
-			var yaw_before: float = p_node.orbit_camera.get_yaw()
+			var yaw_before: float = float(p_node.orbit_camera.get("_target_yaw"))
 			var joy_rect := Rect2(0.0, 100.0, 500.0, 620.0)
 			var t_down := InputEventScreenTouch.new()
 			t_down.index = 0
@@ -74,7 +74,7 @@ func _run() -> void:
 			t_drag.relative = Vector2(100.0, 0.0)
 			p_node.orbit_camera.handle_input(t_drag, Callable(), 0, joy_rect)
 			p_node._physics_process(0.1)
-			t.assert_approx(p_node.orbit_camera.get_yaw(), yaw_before, 0.001, "Joystick touch drag never triggers camera orbit")
+			t.assert_approx(float(p_node.orbit_camera.get("_target_yaw")), yaw_before, 0.0001, "Joystick touch drag never triggers camera orbit")
 		# Verify GL-Compatibility building alpha fade applies and clears surface override
 		if buildings_arr.size() > 0:
 			var b0: Dictionary = buildings_arr[0] as Dictionary
