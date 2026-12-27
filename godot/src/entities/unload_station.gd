@@ -71,7 +71,7 @@ func setup(
 	p_unload_rate: float = 22.0
 ) -> void:
 	station_id = p_id
-	global_position = Vector3(world_pos.x, 0.0, world_pos.z)
+	global_position = world_pos
 	unlock_cost = maxi(p_unlock_cost, 0)
 	is_unlocked = p_unlocked or unlock_cost <= 0
 	base_unload_radius = maxf(p_base_unload_radius, 1.2)
@@ -118,6 +118,14 @@ func is_in_unload_zone(world_pos: Vector3) -> bool:
 
 func can_click_to_unlock(player_pos: Vector3) -> bool:
 	return (not is_unlocked) and is_player_within_interact_radius(player_pos)
+
+
+func force_unlock(current_coins: int = 0) -> void:
+	is_unlocked = true
+	_unlock_pop_timer = 0.0
+	_visual_cache_valid = false
+	_update_ring_scale()
+	_apply_state_visuals(current_coins)
 
 
 func try_unlock(player_pos: Vector3, available_coins: int) -> Dictionary:

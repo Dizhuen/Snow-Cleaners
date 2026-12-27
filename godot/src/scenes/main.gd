@@ -1,9 +1,10 @@
 extends Node3D
 ## Complete playable 2.5D Open-World gameplay loop for Snow Cleaners (Godot 4.8 Mobile):
-## - Full 224x224 m WinterWorld (.glb) with aggressive mobile culling, shadow budget, & Day/Dusk Lookdev
+## - Full 224x224 m WinterWorld (.glb) with mobile culling, shadow budget, & Day/Dusk Lookdev
 ## - Lazy-streamed 896x896 (224x224 m) deformable SnowGridData + lean 5-tap terrain-following SnowBlanketRenderer
-## - 10 unlockable UnloadStation stoves across all districts D0-D8 + terrain-following HelperWorker robots
+## - 10 unlockable UnloadStation stoves across all districts D0-D9 + terrain-following HelperWorker robots
 ## - FreeOrbitCamera (360-deg free orbit, pitch tilt, pinch/wheel zoom) + exact building-only LOS fade
+## - Per-district O(1) progression & coin rewards + 2D Tactical WorldMinimap/Compass + SCV2 Auto-Save/Resume
 
 const SNOW_CONFIG_RES: SnowConfig = preload("res://src/snow/snow_config.tres")
 const BALANCE_CONFIG_RES: UpgradeConfig = preload("res://src/data/balance_default.tres")
@@ -20,6 +21,9 @@ const SNOW_STREAM_LOD_RADIUS: float = 18.0
 const MAX_HELPERS: int = 3
 const PRESTIGE_STEP: float = 1.25
 const BUILDING_FADE_TRANSPARENCY: float = 0.74
+const DISTRICT_COMPLETE_THRESHOLD: float = 0.95
+const AUTOSAVE_INTERVAL_SEC: float = 20.0
+const SAVE_SLOT_ID: String = "main_world"
 
 @onready var lookdev: WinterLookdev = $WinterLookdev
 @onready var winter_world: Node3D = $WinterWorld
@@ -37,7 +41,7 @@ var _stations: Array[UnloadStation] = []
 var _helpers: Array[HelperWorker] = []
 
 # Tall buildings only (never benches, lamps, cars, fences) for exact camera->player LOS fade
-var _building_occluders: Array[Dictionary] = [] # {aabb: AABB, mesh: MeshInstance3D, alpha: float, occluded: bool}
+var _building_occluders: Array[Dictionary] = []
 var _occluder_check_accum: float = 0.0
 
 # Economy & progression state
@@ -51,16 +55,23 @@ var _levels: Dictionary = {
 	UpgradeConfig.BRANCH_HELPER_HIRE: 0,
 	UpgradeConfig.BRANCH_HELPER_UPGRADE: 0,
 }
+var _completed_districts: Dictionary = {} # int district_id -> true
 var _completed_shown: bool = false
 var _unload_clump_cd: float = 0.0
 var _hud_sync_accum: float = 0.0
 var _stream_accum: float = 0.0
+var _autosave_accum: float = 0.0
+var _save_dirty: bool = false
 
 # HUD references
 var _joystick: TouchJoystick = null
 var _touch_controls: TouchControls = null
 var _upgrade_panel: UpgradePanel = null
 var _onboarding: OnboardingHint = null
+var _minimap: WorldMinimap = null
+var _toast_panel: PanelContainer = null
+var _toast_label: Label = null
+var _toast_timer: float = 0.0
 var _location_label: Label = null
 var _progress_bar: ProgressBar = null
 var _backpack_label: Label = null
@@ -76,9 +87,25 @@ func _ready() -> void:
 	_setup_snow_and_vfx()
 	_optimize_world_and_mask_snow()
 	_setup_stations()
+	if _snow_grid != null:
+		_snow_grid.rebuild_district_stats()
 	_setup_player()
 	_setup_hud()
+	if not _is_headless():
+		if load_progress():
+			_show_toast("Прогресс загружен!", Color(0.55, 0.90, 1.0, 1.0))
 	_refresh_hud(true)
+
+
+func _notification(what: int) -> void:
+	if _is_headless():
+		return
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		save_progress()
+
+
+func _is_headless() -> bool:
+	return DisplayServer.get_name().to_lower().contains("headless")
 
 
 func _setup_snow_and_vfx() -> void:
@@ -301,7 +328,7 @@ func _apply_building_fade(entry: Dictionary, fade_amount: float) -> void:
 
 
 func _setup_stations() -> void:
-	# 10 unlockable UnloadStation stoves distributed across ALL districts (D0..D8)
+	# 10 unlockable UnloadStation stoves distributed across ALL districts (D0..D9)
 	var station_defs: Array[Dictionary] = [
 		{"id": &"station_d0_hub", "xz": Vector2(-6.2, 2.2), "cost": 0, "unlocked": true, "rot_y": -25.0},
 		{"id": &"station_d0b_alley", "xz": Vector2(30.0, 2.0), "cost": 150, "unlocked": false, "rot_y": 15.0},
@@ -381,6 +408,38 @@ func _setup_hud() -> void:
 		_lookdev_btn.pressed.connect(toggle_day_dusk)
 		top_hbox.add_child(_lookdev_btn)
 
+	# Tactical 2D Minimap & Smart Compass (top-right, non-blocking)
+	_minimap = WorldMinimap.new()
+	_minimap.name = "WorldMinimap"
+	root.add_child(_minimap)
+
+	# Non-blocking top-center Toast Banner for district rewards & unlocks
+	_toast_panel = PanelContainer.new()
+	_toast_panel.name = "ToastBanner"
+	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_panel.visible = false
+	_toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_toast_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_toast_panel.offset_top = 84.0
+	_toast_panel.offset_bottom = 132.0
+	var toast_sb := StyleBoxFlat.new()
+	toast_sb.bg_color = Color(0.08, 0.14, 0.24, 0.90)
+	toast_sb.border_color = Color(1.0, 0.82, 0.28, 0.92)
+	toast_sb.set_border_width_all(2)
+	toast_sb.set_corner_radius_all(12)
+	toast_sb.content_margin_left = 18.0
+	toast_sb.content_margin_right = 18.0
+	toast_sb.content_margin_top = 8.0
+	toast_sb.content_margin_bottom = 8.0
+	_toast_panel.add_theme_stylebox_override("panel", toast_sb)
+	_toast_label = Label.new()
+	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast_label.add_theme_font_size_override("font_size", 19)
+	_toast_label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.62, 1.0))
+	_toast_panel.add_child(_toast_label)
+	root.add_child(_toast_panel)
+
 	if _joystick != null and player != null:
 		_joystick.direction_changed.connect(player.set_joystick_direction)
 		_joystick.tap_interceptor = _try_pick_station
@@ -402,6 +461,16 @@ func _setup_hud() -> void:
 		_replay_btn = _completion_overlay.get_node_or_null("CompMargin/CompVBox/ReplayButton") as Button
 		if _replay_btn != null:
 			_replay_btn.pressed.connect(_on_replay_pressed)
+
+
+func _show_toast(msg: String, color: Color = Color(1.0, 0.94, 0.62, 1.0), duration: float = 3.2) -> void:
+	if _toast_panel == null or _toast_label == null:
+		return
+	_toast_label.text = msg
+	_toast_label.add_theme_color_override("font_color", color)
+	_toast_panel.visible = true
+	_toast_panel.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	_toast_timer = duration
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -428,8 +497,12 @@ func _try_pick_station(screen_pos: Vector2) -> bool:
 		if st != null and not st.is_unlocked:
 			var res: Dictionary = st.try_unlock(player.global_position, coins)
 			if bool(res.get("unlocked", false)):
-				coins = maxi(coins - int(res.get("cost_spent", 0)), 0)
+				coins = maxi(coins - int(res.get("cost", 0)), 0)
+				_save_dirty = true
+				_show_toast("Печка разблокирована!", Color(1.0, 0.72, 0.30, 1.0))
 				_refresh_hud(true)
+				if not _is_headless():
+					save_progress()
 			return true
 	return false
 
@@ -452,6 +525,7 @@ func _physics_process(delta: float) -> void:
 		)
 		player.set_snow_resistance_scale(float(work.get("move_speed_scale", 1.0)))
 		if bool(work.get("did_work", false)):
+			_save_dirty = true
 			if _onboarding != null and not _onboarding.is_completed():
 				_onboarding.advance_to(1)
 			if _trail_pool != null:
@@ -476,11 +550,63 @@ func _physics_process(delta: float) -> void:
 	if _last_five != null:
 		_last_five.refresh()
 
-	# Throttled HUD refresh
+	# Update tactical minimap & compass at 10 Hz internally
+	if _minimap != null:
+		var bp_ratio: float = 0.0
+		if tc != null and tc.get_backpack_capacity() > 0.01:
+			bp_ratio = clampf(tc.backpack_snow / tc.get_backpack_capacity(), 0.0, 1.0)
+		var cam_yaw: float = player.orbit_camera.get_yaw() if player.orbit_camera != null else 0.0
+		_minimap.update_state(
+			player.global_position,
+			player.facing_direction,
+			cam_yaw,
+			_stations,
+			_helpers,
+			coins,
+			bp_ratio,
+			_completed_districts.size(),
+			delta
+		)
+
+	# Fade out toast banner
+	if _toast_timer > 0.0 and _toast_panel != null:
+		_toast_timer -= delta
+		if _toast_timer <= 0.0:
+			_toast_panel.visible = false
+		elif _toast_timer < 0.5:
+			_toast_panel.modulate.a = clampf(_toast_timer / 0.5, 0.0, 1.0)
+
+	# Throttled HUD refresh & district completion check
 	_hud_sync_accum += delta
 	if _hud_sync_accum >= 0.15:
 		_hud_sync_accum = 0.0
+		_check_district_completion()
 		_refresh_hud(false)
+
+	# Periodic SCV2 auto-save
+	if not _is_headless():
+		_autosave_accum += delta
+		if _autosave_accum >= AUTOSAVE_INTERVAL_SEC:
+			_autosave_accum = 0.0
+			if _save_dirty:
+				save_progress()
+
+
+func _check_district_completion() -> void:
+	if _snow_grid == null or player == null:
+		return
+	var d_id: int = WorldTerrain.get_district_id(player.global_position.x, player.global_position.z)
+	if not _completed_districts.has(d_id):
+		if _snow_grid.get_district_clear_ratio(d_id) >= DISTRICT_COMPLETE_THRESHOLD:
+			_completed_districts[d_id] = true
+			var reward: int = int(round(float(WorldTerrain.get_district_reward(d_id)) * prestige_multiplier))
+			coins += reward
+			_save_dirty = true
+			var d_name: String = WorldTerrain.get_district_name_by_id(d_id)
+			_show_toast("Район «%s» очищен! +%d монет" % [d_name, reward], Color(0.52, 1.0, 0.62, 1.0), 4.0)
+			_refresh_hud(true)
+			if not _is_headless():
+				save_progress()
 
 
 func _tick_stations(delta: float) -> void:
@@ -500,6 +626,7 @@ func _tick_stations(delta: float) -> void:
 				if was_full:
 					mult *= BALANCE_CONFIG_RES.unload_full_bonus
 				coins += maxi(int(round(extracted * mult)), 1)
+				_save_dirty = true
 				if _onboarding != null and not _onboarding.is_completed():
 					_onboarding.advance_to(2)
 				if _clump_pool != null and _unload_clump_cd <= 0.0:
@@ -518,7 +645,18 @@ func _on_upgrade_purchased(branch_id: StringName, new_level: int) -> void:
 		return
 	coins -= cost
 	_levels[branch_id] = new_level
+	_apply_upgrade_level(branch_id, new_level, true)
 
+	if _onboarding != null and not _onboarding.is_completed():
+		_onboarding.advance_to(3)
+	_save_dirty = true
+	_sync_touch_tool_ui()
+	_refresh_hud(true)
+	if not _is_headless():
+		save_progress()
+
+
+func _apply_upgrade_level(branch_id: StringName, new_level: int, spawn_new_helper: bool) -> void:
 	if player != null and player.tool_controller != null:
 		player.tool_controller.apply_upgrade(branch_id, new_level)
 
@@ -526,17 +664,12 @@ func _on_upgrade_purchased(branch_id: StringName, new_level: int) -> void:
 		var bonus: float = BALANCE_CONFIG_RES.get_station_radius_bonus(new_level)
 		for st in _stations:
 			st.set_radius_bonus(bonus)
-	elif branch_id == UpgradeConfig.BRANCH_HELPER_HIRE:
+	elif branch_id == UpgradeConfig.BRANCH_HELPER_HIRE and spawn_new_helper:
 		_spawn_helper()
 	elif branch_id == UpgradeConfig.BRANCH_HELPER_UPGRADE:
 		var h_lv: int = new_level + 1
 		for h in _helpers:
 			h.set_helper_level(h_lv)
-
-	if _onboarding != null and not _onboarding.is_completed():
-		_onboarding.advance_to(3)
-	_sync_touch_tool_ui()
-	_refresh_hud(true)
 
 
 func _spawn_helper() -> void:
@@ -562,6 +695,7 @@ func _on_helper_snow_delivered(amount: float, _station: UnloadStation) -> void:
 	if amount <= 0.0:
 		return
 	coins += maxi(int(round(amount * BALANCE_CONFIG_RES.coins_per_loose_snow * prestige_multiplier)), 1)
+	_save_dirty = true
 	_refresh_hud(true)
 
 
@@ -592,13 +726,16 @@ func _on_player_backpack_changed(_cur: float, _max_cap: float) -> void:
 
 func _refresh_hud(refresh_upgrades: bool) -> void:
 	if _snow_grid != null:
-		var pct: float = clampf(_snow_grid.get_clear_ratio() * 100.0, 0.0, 100.0)
-		var district: String = WorldTerrain.get_district_name(player.global_position) if player != null else "Уютный двор"
+		var d_id: int = WorldTerrain.get_district_id(player.global_position.x, player.global_position.z) if player != null else 0
+		var d_name: String = WorldTerrain.get_district_name_by_id(d_id)
+		var d_pct: float = clampf(_snow_grid.get_district_clear_ratio(d_id) * 100.0, 0.0, 100.0)
+		var total_pct: float = clampf(_snow_grid.get_clear_ratio() * 100.0, 0.0, 100.0)
 		if _location_label != null:
-			_location_label.text = "%s: %d%%" % [district, int(round(pct))]
+			var done_mark: String = " ✓" if _completed_districts.has(d_id) else ""
+			_location_label.text = "%s%s: %d%%" % [d_name, done_mark, int(round(d_pct))]
 		if _progress_bar != null:
-			_progress_bar.value = pct
-		if pct >= 99.5 and not _completed_shown and _completion_overlay != null:
+			_progress_bar.value = d_pct
+		if (total_pct >= 99.0 or _completed_districts.size() >= WorldTerrain.DISTRICT_COUNT) and not _completed_shown and _completion_overlay != null:
 			_completed_shown = true
 			_completion_overlay.visible = true
 
@@ -623,9 +760,118 @@ func _refresh_hud(refresh_upgrades: bool) -> void:
 		_upgrade_panel.refresh(coins, _levels)
 
 
+func save_progress(slot: String = SAVE_SLOT_ID) -> Error:
+	if SaveManager == null or _snow_grid == null:
+		return ERR_UNAVAILABLE
+	var unlocked_ids: Array[String] = []
+	for st in _stations:
+		if st.is_unlocked:
+			unlocked_ids.append(String(st.station_id))
+	var completed_arr: Array[int] = []
+	for d_key in _completed_districts.keys():
+		completed_arr.append(int(d_key))
+	var levels_str: Dictionary = {}
+	for k in _levels.keys():
+		levels_str[String(k)] = int(_levels[k])
+	var manifest: Dictionary = {
+		"coins": coins,
+		"prestige_multiplier": prestige_multiplier,
+		"levels": levels_str,
+		"unlocked_stations": unlocked_ids,
+		"completed_districts": completed_arr,
+		"player_pos": [player.global_position.x, player.global_position.z] if player != null else [0.25, 1.75],
+		"backpack_snow": player.tool_controller.backpack_snow if (player != null and player.tool_controller != null) else 0.0,
+		"dusk_mode": lookdev != null and lookdev.current_preset == WinterLookdev.LightingPreset.DUSK,
+	}
+	var deltas: Dictionary = _snow_grid.export_chunk_deltas()
+	var err: Error = SaveManager.save_world_v2(slot, manifest, deltas)
+	if err == OK:
+		_save_dirty = false
+	return err
+
+
+func load_progress(slot: String = SAVE_SLOT_ID) -> bool:
+	if SaveManager == null or _snow_grid == null:
+		return false
+	if not SaveManager.has_world_save_v2(slot):
+		return false
+	var data: Dictionary = SaveManager.load_world_v2(slot)
+	if data.is_empty():
+		return false
+	var manifest_v: Variant = data.get("manifest", {})
+	if typeof(manifest_v) != TYPE_DICTIONARY:
+		return false
+	var manifest: Dictionary = manifest_v as Dictionary
+
+	coins = maxi(int(manifest.get("coins", 0)), 0)
+	prestige_multiplier = maxf(float(manifest.get("prestige_multiplier", 1.0)), 1.0)
+
+	# Restore upgrade levels & re-apply stats
+	var levels_v: Variant = manifest.get("levels", {})
+	if typeof(levels_v) == TYPE_DICTIONARY:
+		var levels_dict: Dictionary = levels_v as Dictionary
+		for branch_id in _levels.keys():
+			var lv: int = maxi(int(levels_dict.get(String(branch_id), 0)), 0)
+			_levels[branch_id] = lv
+			if lv > 0:
+				_apply_upgrade_level(branch_id, lv, false)
+
+	# Restore unlocked stations
+	var unlocked_v: Variant = manifest.get("unlocked_stations", [])
+	if typeof(unlocked_v) == TYPE_ARRAY:
+		var unlocked_set: Dictionary = {}
+		for sid in (unlocked_v as Array):
+			unlocked_set[String(sid)] = true
+		for st in _stations:
+			if unlocked_set.has(String(st.station_id)) and not st.is_unlocked:
+				st.force_unlock(coins)
+
+	# Restore completed districts
+	_completed_districts.clear()
+	var comp_v: Variant = manifest.get("completed_districts", [])
+	if typeof(comp_v) == TYPE_ARRAY:
+		for d_id in (comp_v as Array):
+			_completed_districts[int(d_id)] = true
+
+	# Restore player position & backpack snow
+	var pos_v: Variant = manifest.get("player_pos", [])
+	if player != null and typeof(pos_v) == TYPE_ARRAY and (pos_v as Array).size() >= 2:
+		var px: float = clampf(float((pos_v as Array)[0]), WORLD_MIN_XZ.x, WORLD_MAX_XZ.x)
+		var pz: float = clampf(float((pos_v as Array)[1]), WORLD_MIN_XZ.y, WORLD_MAX_XZ.y)
+		player.global_position = Vector3(px, WorldTerrain.get_height(px, pz), pz)
+		player.move_speed = 5.4 * minf(prestige_multiplier, 1.8)
+	if player != null and player.tool_controller != null:
+		var bp: float = clampf(float(manifest.get("backpack_snow", 0.0)), 0.0, player.tool_controller.get_backpack_capacity())
+		player.tool_controller.backpack_snow = bp
+
+	# Spawn hired helpers
+	var helper_target: int = mini(int(_levels.get(UpgradeConfig.BRANCH_HELPER_HIRE, 0)), MAX_HELPERS)
+	while _helpers.size() < helper_target:
+		_spawn_helper()
+
+	# Restore Day/Dusk lighting preset
+	if bool(manifest.get("dusk_mode", false)):
+		set_lighting_preset(WinterLookdev.LightingPreset.DUSK)
+
+	# Restore snow chunk deltas
+	var chunks_v: Variant = data.get("chunks", {})
+	if typeof(chunks_v) == TYPE_DICTIONARY:
+		_snow_grid.apply_chunk_deltas(chunks_v as Dictionary)
+	if _snow_renderer != null:
+		_snow_renderer.sync_dirty()
+		if player != null:
+			_snow_renderer.update_streaming_focus(player.global_position, SNOW_STREAM_ACTIVE_RADIUS, SNOW_STREAM_LOD_RADIUS)
+
+	_sync_touch_tool_ui()
+	_refresh_hud(true)
+	_save_dirty = false
+	return true
+
+
 func _on_replay_pressed() -> void:
 	prestige_multiplier *= PRESTIGE_STEP
 	_completed_shown = false
+	_completed_districts.clear()
 	if _completion_overlay != null:
 		_completion_overlay.visible = false
 	if player != null:
@@ -640,9 +886,13 @@ func _on_replay_pressed() -> void:
 		_optimize_world_and_mask_snow()
 		for st in _stations:
 			_snow_grid.clear_spawn_area(st.global_position, 2.4)
+		_snow_grid.rebuild_district_stats()
 		if _snow_renderer != null:
 			_snow_renderer.sync_dirty()
+	_save_dirty = true
 	_refresh_hud(true)
+	if not _is_headless():
+		save_progress()
 
 
 func set_lighting_preset(preset: WinterLookdev.LightingPreset) -> void:
@@ -657,3 +907,4 @@ func toggle_day_dusk() -> void:
 		lookdev.toggle_day_dusk()
 		if _lookdev_btn != null:
 			_lookdev_btn.text = "День" if lookdev.current_preset == WinterLookdev.LightingPreset.DUSK else "Сумерки"
+		_save_dirty = true

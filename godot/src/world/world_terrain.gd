@@ -1,7 +1,35 @@
 class_name WorldTerrain
 extends RefCounted
-## Exact analytical 224x224 m (+ alpine rim) heightfield & district lookup matching winter_world.glb.
+## Exact analytical 224x224 m (+ alpine rim) heightfield & 10-district progression registry matching winter_world.glb.
 ## Blender (x, y, z_up) maps to Godot (x, y_up, -y), so Blender y = -Godot z.
+
+const DISTRICT_COUNT: int = 10
+
+const DISTRICT_NAMES: PackedStringArray = [
+	"Уютный двор",
+	"Фонарный пер.",
+	"Пекарная ул.",
+	"Парк у пруда",
+	"Ярмарочная пл.",
+	"Депо",
+	"Альпийские шале",
+	"Сосновый лес",
+	"Канатная станция",
+	"Обсерватория",
+]
+
+const DISTRICT_REWARDS: PackedInt32Array = [
+	150,
+	250,
+	450,
+	700,
+	1000,
+	1500,
+	2200,
+	3000,
+	4000,
+	5500,
+]
 
 
 static func get_height(wx: float, wz: float) -> float:
@@ -60,23 +88,36 @@ static func is_in_frozen_pond(wx: float, wz: float) -> bool:
 	return (dpx * dpx + dpy * dpy) <= 1.0
 
 
-static func get_district_name(world_pos: Vector3) -> String:
-	var wx: float = world_pos.x
-	var by: float = -world_pos.z
+static func get_district_id(wx: float, wz: float) -> int:
+	var by: float = -wz
 	if by > 56.0:
-		return "Канатная станция" if wx >= 14.0 else "Обсерватория"
+		return 8 if wx >= 14.0 else 9
 	if by < -48.0:
-		return "Депо"
+		return 5
 	if wx < -66.0:
-		return "Сосновый лес"
+		return 7
 	if wx > 52.0:
-		return "Альпийские шале"
+		return 6
 	if by > 16.0 and wx >= -8.0:
-		return "Ярмарочная пл."
+		return 4
 	if wx < -12.0 and by > -16.0:
-		return "Парк у пруда"
+		return 3
 	if by < -10.0:
-		return "Пекарная ул."
+		return 2
 	if wx > 11.0:
-		return "Фонарный пер."
-	return "Уютный двор"
+		return 1
+	return 0
+
+
+static func get_district_name_by_id(district_id: int) -> String:
+	var idx: int = clampi(district_id, 0, DISTRICT_NAMES.size() - 1)
+	return DISTRICT_NAMES[idx]
+
+
+static func get_district_reward(district_id: int) -> int:
+	var idx: int = clampi(district_id, 0, DISTRICT_REWARDS.size() - 1)
+	return DISTRICT_REWARDS[idx]
+
+
+static func get_district_name(world_pos: Vector3) -> String:
+	return get_district_name_by_id(get_district_id(world_pos.x, world_pos.z))

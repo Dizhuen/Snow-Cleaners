@@ -30,6 +30,10 @@ var _chunks_x: int = 1
 var _chunks_z: int = 1
 var _dirty_chunks: Dictionary = {}
 var _all_chunks_dirty: bool = false
+var _modified_chunks: Dictionary = {} # Vector2i -> true (chunks touched by gameplay for SCV2 delta save)
+var _cell_districts: PackedByteArray = PackedByteArray()
+var _district_total: PackedInt32Array = PackedInt32Array()
+var _district_remaining: PackedInt32Array = PackedInt32Array()
 
 
 func setup(grid_width: int, grid_height: int, snow_config: SnowConfig, world_center: Vector2 = Vector2.ZERO) -> void:
@@ -53,6 +57,10 @@ func setup(grid_width: int, grid_height: int, snow_config: SnowConfig, world_cen
 	_chunks_z = maxi(int(ceil(float(height) / float(CHUNK_SIZE_CELLS))), 1)
 	_total_snow_cells = 0
 	_remaining_snow_cells = 0
+	_modified_chunks.clear()
+	_cell_districts.clear()
+	_district_total.clear()
+	_district_remaining.clear()
 	mark_all_dirty()
 
 
@@ -64,6 +72,7 @@ func get_cell_volume_scale() -> float:
 
 
 func populate_test_field(crust_ratio: float = 0.22) -> void:
+	_modified_chunks.clear()
 	_total_snow_cells = 0
 	_remaining_snow_cells = 0
 	var clamped_ratio: float = clampf(crust_ratio, 0.0, 1.0)
@@ -350,6 +359,7 @@ func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary
 			result["crust_broken"] = true
 		else:
 			heights[idx] = next_h
+		_modified_chunks[Vector2i(cx / CHUNK_SIZE_CELLS, cz / CHUNK_SIZE_CELLS)] = true
 		_mark_cell_dirty(cx, cz)
 		return result
 
@@ -365,9 +375,14 @@ func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary
 		types[idx] = CELL_EMPTY
 		berms[idx] = 0.0
 		_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
+		if idx < _cell_districts.size():
+			var d_id: int = _cell_districts[idx]
+			if d_id < _district_remaining.size():
+				_district_remaining[d_id] = maxi(_district_remaining[d_id] - 1, 0)
 		result["cell_cleared"] = true
 
 	result["collected"] = delta_h * get_cell_volume_scale()
+	_modified_chunks[Vector2i(cx / CHUNK_SIZE_CELLS, cz / CHUNK_SIZE_CELLS)] = true
 	_mark_cell_dirty(cx, cz)
 	return result
 
@@ -918,3 +933,151 @@ func add_snow_drift(
 				added_cells += 1
 			_mark_cell_dirty(cx, cy)
 	return added_cells
+
+
+func rebuild_district_stats() -> void:
+	## Assigns each cell to one of the 10 WorldTerrain districts and tallies O(1) totals/remaining.
+	var total: int = width * height
+	_cell_districts.resize(total)
+	_district_total.resize(WorldTerrain.DISTRICT_COUNT)
+	_district_remaining.resize(WorldTerrain.DISTRICT_COUNT)
+	_district_total.fill(0)
+	_district_remaining.fill(0)
+	var csize: float = maxf(config.cell_size, 0.01)
+	var ox: float = _origin_offset.x + 0.5 * csize
+	var oz: float = _origin_offset.y + 0.5 * csize
+	for cz in range(height):
+		var wz: float = oz + float(cz) * csize
+		var row_off: int = cz * width
+		for cx in range(width):
+			var idx: int = row_off + cx
+			var wx: float = ox + float(cx) * csize
+			var d_id: int = WorldTerrain.get_district_id(wx, wz)
+			_cell_districts[idx] = d_id
+			var ct: int = types[idx]
+			if ct == CELL_LOOSE or ct == CELL_CRUST:
+				_district_total[d_id] += 1
+				_district_remaining[d_id] += 1
+
+
+func get_district_clear_ratio(district_id: int) -> float:
+	if district_id < 0 or district_id >= _district_total.size():
+		return get_clear_ratio()
+	var tot: int = _district_total[district_id]
+	if tot <= 0:
+		return 1.0
+	var rem: int = _district_remaining[district_id]
+	return clampf(1.0 - float(rem) / float(tot), 0.0, 1.0)
+
+
+func get_district_remaining(district_id: int) -> int:
+	if district_id < 0 or district_id >= _district_remaining.size():
+		return 0
+	return _district_remaining[district_id]
+
+
+func export_chunk_deltas() -> Dictionary:
+	## Exports only player/helper-modified chunks for SaveManager.save_world_v2 (SCV2).
+	## Encoding per cell (1 byte): 0 = empty/blocked, 1..127 = loose height, 128..254 = crust height.
+	var out: Dictionary = {}
+	for key in _modified_chunks.keys():
+		var coord: Vector2i = key as Vector2i
+		var sx: int = coord.x * CHUNK_SIZE_CELLS
+		var sz: int = coord.y * CHUNK_SIZE_CELLS
+		var cw: int = mini(CHUNK_SIZE_CELLS, width - sx)
+		var ch: int = mini(CHUNK_SIZE_CELLS, height - sz)
+		if cw <= 0 or ch <= 0:
+			continue
+		var buf := PackedByteArray()
+		buf.resize(cw * ch)
+		var any_snow: bool = false
+		var p_idx: int = 0
+		for lz in range(ch):
+			var row_off: int = (sz + lz) * width + sx
+			for lx in range(cw):
+				var idx: int = row_off + lx
+				var ct: int = types[idx]
+				var b: int = 0
+				if ct == CELL_LOOSE:
+					b = clampi(int(round(heights[idx] * 100.0)), 1, 127)
+					any_snow = true
+				elif ct == CELL_CRUST:
+					b = 128 + clampi(int(round(heights[idx] * 120.0)), 1, 126)
+					any_snow = true
+				buf[p_idx] = b
+				p_idx += 1
+		if not any_snow:
+			out[coord] = {"state": 1} # SaveManager.CHUNK_FLAG_CLEARED
+		else:
+			out[coord] = {"state": 2, "data": buf} # SaveManager.CHUNK_FLAG_MODIFIED
+	return out
+
+
+func apply_chunk_deltas(deltas: Dictionary) -> void:
+	## Restores saved SCV2 chunk deltas onto a freshly populated & masked grid.
+	if deltas.is_empty():
+		return
+	for key in deltas.keys():
+		if not (key is Vector2i):
+			continue
+		var coord: Vector2i = key as Vector2i
+		var rec_v: Variant = deltas[key]
+		if typeof(rec_v) != TYPE_DICTIONARY:
+			continue
+		var rec: Dictionary = rec_v as Dictionary
+		var state: int = int(rec.get("state", 0))
+		var sx: int = coord.x * CHUNK_SIZE_CELLS
+		var sz: int = coord.y * CHUNK_SIZE_CELLS
+		var cw: int = mini(CHUNK_SIZE_CELLS, width - sx)
+		var ch: int = mini(CHUNK_SIZE_CELLS, height - sz)
+		if cw <= 0 or ch <= 0:
+			continue
+		_modified_chunks[coord] = true
+		if state == 1:
+			for lz in range(ch):
+				var row_off: int = (sz + lz) * width + sx
+				for lx in range(cw):
+					var idx: int = row_off + lx
+					if types[idx] == CELL_LOOSE or types[idx] == CELL_CRUST:
+						types[idx] = CELL_EMPTY
+						heights[idx] = 0.0
+						berms[idx] = 0.0
+						_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
+						if idx < _cell_districts.size():
+							var d_id: int = _cell_districts[idx]
+							if d_id < _district_remaining.size():
+								_district_remaining[d_id] = maxi(_district_remaining[d_id] - 1, 0)
+						_mark_cell_dirty(sx + lx, sz + lz)
+		elif state == 2:
+			var buf: PackedByteArray = rec.get("data", PackedByteArray())
+			if buf.size() < cw * ch:
+				continue
+			var p_idx: int = 0
+			for lz in range(ch):
+				var row_off: int = (sz + lz) * width + sx
+				for lx in range(cw):
+					var idx: int = row_off + lx
+					var b: int = buf[p_idx]
+					p_idx += 1
+					if types[idx] == CELL_BLOCKED:
+						continue
+					var was_snow: bool = (types[idx] == CELL_LOOSE or types[idx] == CELL_CRUST)
+					if b == 0:
+						types[idx] = CELL_EMPTY
+						heights[idx] = 0.0
+						berms[idx] = 0.0
+						if was_snow:
+							_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
+							if idx < _cell_districts.size():
+								var d_id: int = _cell_districts[idx]
+								if d_id < _district_remaining.size():
+									_district_remaining[d_id] = maxi(_district_remaining[d_id] - 1, 0)
+					elif b < 128:
+						types[idx] = CELL_LOOSE
+						heights[idx] = float(b) * 0.01
+						berms[idx] = 0.0
+					else:
+						types[idx] = CELL_CRUST
+						heights[idx] = float(b - 128) / 120.0
+						berms[idx] = 0.0
+					_mark_cell_dirty(sx + lx, sz + lz)

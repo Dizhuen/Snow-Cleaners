@@ -21,7 +21,8 @@ func _run() -> void:
 	TestToolsAndEconomy.run_all(t, self)
 	TestHelperAndStations.run_all(t, self)
 
-	# Verify full 224x224 m main scene: lazy chunk streaming, 10 district stations, FreeOrbitCamera, & building-only LOS occluders
+	# Verify full 224x224 m main scene: lazy chunk streaming, 10 district stations, FreeOrbitCamera,
+	# building-only LOS occluders, per-district progression, WorldMinimap, and SCV2 auto-save/resume.
 	var main_packed: PackedScene = load("res://src/scenes/main.tscn")
 	t.assert_ne(main_packed, null, "main.tscn loads as base scene")
 	if main_packed != null:
@@ -34,9 +35,15 @@ func _run() -> void:
 		t.assert_ne(sgrid, null, "main.gd initializes SnowGridData")
 		t.assert_ne(srend, null, "main.gd initializes SnowBlanketRenderer")
 		t.assert_ne(inst.get("_joystick"), null, "main.gd binds TouchJoystick")
+		t.assert_ne(inst.get("_minimap"), null, "main.gd mounts WorldMinimap in HUD")
 		if sgrid != null:
 			t.assert_approx(sgrid.get_world_size().x, 224.0, 0.1, "Full open world snow grid spans 224m X")
 			t.assert_approx(sgrid.get_world_size().y, 224.0, 0.1, "Full open world snow grid spans 224m Z")
+			# Per-district O(1) progress tracking
+			t.assert_true(sgrid.get_district_remaining(0) > 100, "District 0 has tracked snow cells")
+			var rem0_before: int = sgrid.get_district_remaining(0)
+			sgrid.clear_radius(Vector3(5.0, 0.0, 5.0), 1.6, 5.0, true)
+			t.assert_true(sgrid.get_district_remaining(0) < rem0_before, "Clearing snow decrements district 0 counter in O(1)")
 		if srend != null:
 			t.assert_eq(srend.get_chunk_count(), 196, "224x224m world splits into 14x14 = 196 chunks")
 			t.assert_true(srend.get_materialized_chunk_count() <= 24, "Lazy streaming builds only tight local chunks at startup")
@@ -83,6 +90,24 @@ func _run() -> void:
 			t.assert_ne(bmi.get_surface_override_material(0), null, "Occluded building gets GL-Compat TRANSPARENCY_ALPHA override")
 			inst.call("_apply_building_fade", b0, 0.0)
 			t.assert_eq(bmi.get_surface_override_material(0), null, "Unoccluded building restores null opaque override")
+
+		# Verify full SCV2 save_progress() / load_progress() round-trip (coins, upgrades, stations, snow deltas)
+		if SaveManager != null and sgrid != null:
+			SaveManager.set_base_dir("user://saves_main_test_tmp")
+			inst.set("coins", 777)
+			if stations_arr.size() > 1:
+				(stations_arr[1] as UnloadStation).force_unlock(777)
+			var rem_after_clear: int = sgrid.get_remaining_snow_cells()
+			var save_err: Error = inst.call("save_progress", "test_slot")
+			t.assert_eq(save_err, OK, "main.gd save_progress writes SCV2 world save cleanly")
+			inst.set("coins", 0)
+			sgrid.populate_test_field(0.18)
+			var loaded_ok: bool = inst.call("load_progress", "test_slot")
+			t.assert_true(loaded_ok, "main.gd load_progress restores SCV2 world save cleanly")
+			t.assert_eq(int(inst.get("coins")), 777, "load_progress restores saved coins")
+			t.assert_true(sgrid.get_remaining_snow_cells() < sgrid.get_total_snow_cells(), "load_progress restores cleared snow chunk deltas")
+			SaveManager.delete_world_save_v2("test_slot")
+			SaveManager.set_base_dir("user://saves")
 		inst.queue_free()
 
 	for f in t.failures:
