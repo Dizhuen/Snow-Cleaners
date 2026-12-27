@@ -122,7 +122,7 @@ func _apply_sound_state() -> void:
 			_hearth_player.stop()
 
 
-func tick(delta: float, is_moving: bool, is_blowing: bool, is_unloading: bool) -> void:
+func tick(delta: float, is_moving: bool, is_blowing: bool, is_unloading: bool, on_snow: bool = true) -> void:
 	_step_cd = maxf(_step_cd - delta, 0.0)
 	_scoop_cd = maxf(_scoop_cd - delta, 0.0)
 	_crust_cd = maxf(_crust_cd - delta, 0.0)
@@ -131,14 +131,14 @@ func tick(delta: float, is_moving: bool, is_blowing: bool, is_unloading: bool) -
 	if not sound_enabled:
 		return
 
-	if is_moving and _step_cd <= 0.0 and not _snow_steps.is_empty():
-		_step_cd = _rng.randf_range(0.30, 0.38)
+	if is_moving and on_snow and _step_cd <= 0.0 and not _snow_steps.is_empty():
+		_step_cd = _rng.randf_range(0.32, 0.42)
 		var idx: int = _pick_varied_index(_snow_steps.size(), _last_step_idx)
 		_last_step_idx = idx
-		_play_one_shot(_snow_steps[idx], &"SFX", -12.0, _rng.randf_range(0.90, 1.12))
+		_play_one_shot(_snow_steps[idx], &"SFX", -13.5, _rng.randf_range(0.92, 1.10))
 
-	_update_continuous_loop(_blower_player, _blower_loop, is_blowing, -8.5, delta)
-	_update_continuous_loop(_hearth_player, _hearth_loop, is_unloading, -7.5, delta)
+	_update_continuous_loop(_blower_player, _blower_loop, is_blowing, -11.5, delta)
+	_update_continuous_loop(_hearth_player, _hearth_loop, is_unloading, -8.0, delta)
 
 
 func _update_continuous_loop(

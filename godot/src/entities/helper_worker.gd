@@ -13,6 +13,7 @@ const STATE_IDLE: StringName = &"Idle"
 
 const VACUUM_RADIUS: float = 0.50
 const SEEK_RETRY_INTERVAL: float = 0.35
+const VACUUM_TICK_INTERVAL: float = 0.08
 
 var grid: SnowGridData = null
 var stations: Array[UnloadStation] = []
@@ -34,6 +35,7 @@ var follow_world_terrain: bool = false
 var _particle_cooldown: float = 0.0
 var _clump_cooldown: float = 0.0
 var _seek_cooldown: float = 0.0
+var _vacuum_accum: float = 0.0
 
 # Procedural animation rigid nodes (zero Skeleton3D skinning overhead)
 var _robot_body: Node3D = null
@@ -186,6 +188,7 @@ func setup(
 	target_cell = Vector2i(-1, -1)
 	target_station = null
 	_seek_cooldown = 0.0
+	_vacuum_accum = float(get_instance_id() % 5) * 0.015
 	if grid != null:
 		var ext: Vector2 = grid.get_world_half_extents()
 		_arena_half_extents = Vector2(maxf(ext.x - 0.55, 1.0), maxf(ext.y - 0.55, 1.0))
@@ -246,7 +249,7 @@ func try_acquire_loose_target(delta: float) -> bool:
 	var found: Vector2i = grid.find_nearest_cell_of_type(global_position, SnowGridData.CELL_LOOSE)
 	if found.x >= 0:
 		target_cell = found
-		_seek_cooldown = 0.0
+		_seek_cooldown = 0.22
 		return true
 	_seek_cooldown = 1.4
 	return false
@@ -260,7 +263,13 @@ func vacuum_underfoot_loose(delta: float) -> float:
 	if free_space <= 0.001:
 		_is_vacuuming = false
 		return 0.0
-	var budget: float = minf(get_collect_rate() * delta, free_space)
+	# Throttle grid carving to ~12.5 Hz (preserving exact yield/sec via accumulated dt)
+	_vacuum_accum += delta
+	if _vacuum_accum < VACUUM_TICK_INTERVAL:
+		return 0.0
+	var step_dt: float = _vacuum_accum
+	_vacuum_accum = 0.0
+	var budget: float = minf(get_collect_rate() * step_dt, free_space)
 	# Strictly is_shovel = false so robot-vacuum NEVER breaks dense crust!
 	var forward_dir := Vector3(sin(rotation.y), 0.0, cos(rotation.y))
 	var intake_pos: Vector3 = global_position + forward_dir * 0.18

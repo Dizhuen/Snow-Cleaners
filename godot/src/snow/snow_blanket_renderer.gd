@@ -116,7 +116,7 @@ func build(
 	_last_updated_chunks = built_now
 
 
-func sync_dirty() -> bool:
+func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool:
 	if _grid == null or _chunk_list.is_empty():
 		return false
 
@@ -133,21 +133,52 @@ func sync_dirty() -> bool:
 		return false
 
 	var dirty_coords: Array[Vector2i] = _grid.get_dirty_chunks()
-	var updated_count: int = 0
+	var visible_dirty: Array[SnowChunk] = []
 	for coord in dirty_coords:
 		var chunk: SnowChunk = _chunks.get(coord, null) as SnowChunk
 		if chunk == null:
+			if max_chunks > 0:
+				_grid.clear_dirty_chunk(coord)
 			continue
-		if not chunk.materialized:
+		if not chunk.materialized or not chunk.in_range:
+			# Defer off-screen / unmaterialized chunks (zero CPU/GPU work until player enters range!)
 			chunk.needs_upload = true
+			if max_chunks > 0:
+				_grid.clear_dirty_chunk(coord)
 			continue
-		_write_chunk_texture(chunk)
+		visible_dirty.append(chunk)
+
+	if max_chunks > 0 and visible_dirty.size() > max_chunks:
+		visible_dirty.sort_custom(func(a: SnowChunk, b: SnowChunk) -> bool:
+			var dax: float = a.world_center.x - focus_pos.x
+			var daz: float = a.world_center.z - focus_pos.z
+			var dbx: float = b.world_center.x - focus_pos.x
+			var dbz: float = b.world_center.z - focus_pos.z
+			return (dax * dax + daz * daz) < (dbx * dbx + dbz * dbz)
+		)
+
+	var updated_count: int = 0
+	var budget: int = visible_dirty.size() if max_chunks <= 0 else mini(max_chunks, visible_dirty.size())
+	for i in range(budget):
+		var chunk: SnowChunk = visible_dirty[i]
+		if chunk.needs_upload:
+			_write_chunk_texture(chunk)
+		else:
+			var drect: Rect2i = _grid.get_dirty_chunk_rect(chunk.coord)
+			if drect.size.x > 0 and drect.size.y > 0:
+				_write_chunk_texture_rect(chunk, drect)
+			else:
+				_write_chunk_texture(chunk)
 		chunk.texture.update(chunk.image)
 		chunk.needs_upload = false
 		_update_chunk_visibility(chunk)
+		if max_chunks > 0:
+			_grid.clear_dirty_chunk(chunk.coord)
 		updated_count += 1
 
-	_grid.clear_dirty()
+	if max_chunks <= 0:
+		_grid.clear_dirty()
+
 	_last_updated_chunks = updated_count
 	if updated_count > 0:
 		_sync_count += 1
@@ -162,6 +193,7 @@ func update_streaming_focus(focus_pos: Vector3, active_radius: float = 48.0, lod
 	var active_sq: float = active_radius * active_radius
 	var lod_sq: float = lod_radius * lod_radius
 	var built_this_tick: int = 0
+	var uploaded_this_tick: int = 0
 
 	for chunk in _chunk_list:
 		var dx: float = chunk.world_center.x - focus_pos.x
@@ -177,10 +209,11 @@ func update_streaming_focus(focus_pos: Vector3, active_radius: float = 48.0, lod
 				continue
 
 		if chunk.materialized:
-			if chunk.in_range and chunk.needs_upload:
+			if chunk.in_range and chunk.needs_upload and uploaded_this_tick < 2:
 				_write_chunk_texture(chunk)
 				chunk.texture.update(chunk.image)
 				chunk.needs_upload = false
+				uploaded_this_tick += 1
 			if chunk.is_full_chunk and chunk.mesh_instance != null:
 				var want_lod: bool = dsq > lod_sq
 				if want_lod != chunk.using_lod:
@@ -342,6 +375,65 @@ func _write_chunk_texture(chunk: SnowChunk) -> void:
 			bytes[p_off + 3] = 255
 
 	chunk.has_snow = any_snow
+	chunk.image.set_data(tw, th, false, Image.FORMAT_RGBA8, bytes)
+
+
+func _write_chunk_texture_rect(chunk: SnowChunk, rect: Rect2i) -> void:
+	## Partial dirty-rect pixel update: rewrites only modified texels (~25-300) instead of all 4,356!
+	var gw: int = _grid.width
+	var gh: int = _grid.height
+	var types: PackedByteArray = _grid.types
+	var heights: PackedFloat32Array = _grid.heights
+	var berms: PackedFloat32Array = _grid.berms
+	var bytes: PackedByteArray = chunk.pixel_bytes
+	var tw: int = chunk.tex_w
+	var th: int = chunk.tex_h
+	var sx: int = chunk.start_x
+	var sz: int = chunk.start_z
+
+	var min_tx: int = clampi(rect.position.x, 0, tw - 1)
+	var min_tz: int = clampi(rect.position.y, 0, th - 1)
+	var max_tx: int = clampi(rect.position.x + rect.size.x - 1, 0, tw - 1)
+	var max_tz: int = clampi(rect.position.y + rect.size.y - 1, 0, th - 1)
+
+	for tz in range(min_tz, max_tz + 1):
+		var gz: int = clampi(sz + tz - 1, 0, gh - 1)
+		var g_row: int = gz * gw
+		var t_row: int = tz * tw
+		for tx in range(min_tx, max_tx + 1):
+			var gx: int = clampi(sx + tx - 1, 0, gw - 1)
+			var g_idx: int = g_row + gx
+			var ctype: int = types[g_idx]
+			var cell_h: float = heights[g_idx]
+			var r_byte: int = 0
+			var g_byte: int = 0
+			if ctype == SnowGridData.CELL_LOOSE:
+				r_byte = int(clampf(cell_h * 170.0, 0.0, 255.0))
+			elif ctype == SnowGridData.CELL_CRUST:
+				g_byte = int(clampf(cell_h * 255.0, 0.0, 255.0))
+			var b_byte: int = int(clampf(berms[g_idx] * 255.0, 0.0, 255.0))
+			var p_off: int = (t_row + tx) * 4
+			bytes[p_off] = r_byte
+			bytes[p_off + 1] = g_byte
+			bytes[p_off + 2] = b_byte
+			bytes[p_off + 3] = 255
+
+	if _grid.get_chunk_snow_count(chunk.coord) > 0:
+		chunk.has_snow = true
+	else:
+		# O(1) counter says 0 snow cells; verify no lingering berms before hiding
+		var any_left: bool = false
+		for tz in range(1, chunk.cells_h + 1):
+			var t_row: int = tz * tw
+			for tx in range(1, chunk.cells_w + 1):
+				var p_off: int = (t_row + tx) * 4
+				if bytes[p_off] > 0 or bytes[p_off + 1] > 0 or bytes[p_off + 2] > 0:
+					any_left = true
+					break
+			if any_left:
+				break
+		chunk.has_snow = any_left
+
 	chunk.image.set_data(tw, th, false, Image.FORMAT_RGBA8, bytes)
 
 

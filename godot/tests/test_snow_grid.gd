@@ -12,6 +12,7 @@ static func run_all(t: TestFramework, host: Node) -> void:
 	_test_blanket_renderer_and_dirty_sync(t, host)
 	_test_clump_and_particle_pools(t, host)
 	_test_snow_mound_harvest(t, host)
+	_test_partial_dirty_rect_budget_and_chunk_search(t, host)
 
 
 static func _test_grid_initialization_and_dirty_rect(t: TestFramework) -> void:
@@ -194,3 +195,42 @@ static func _test_snow_mound_harvest(t: TestFramework, host: Node) -> void:
 	t.assert_eq(int(r1["bonus_coins"]), 15, "Cleared SnowMound awards bonus coins")
 	mound.queue_free()
 
+static func _test_partial_dirty_rect_budget_and_chunk_search(t: TestFramework, host: Node) -> void:
+	var cfg := SnowConfig.new()
+	cfg.cell_size = 0.25
+	var grid := SnowGridData.new()
+	grid.setup(128, 128, cfg)
+	grid.populate_test_field(0.0)
+
+	var renderer := SnowBlanketRenderer.new()
+	host.add_child(renderer)
+	renderer.build(grid)
+
+	# Damage 1 cell in chunk (0,0) and 1 cell in chunk (1,1) -> tight dirty rects + budgeted sync_dirty(1)
+	grid.damage_cell(10, 10, 5.0, true)
+	grid.damage_cell(80, 80, 5.0, true)
+	var r0: Rect2i = grid.get_dirty_chunk_rect(Vector2i(0, 0))
+	t.assert_eq(r0.size, Vector2i(1, 1), "Single-cell edit tracks tight 1x1 dirty texel rect")
+
+	var focus_near_00: Vector3 = grid.cell_to_world(10, 10)
+	t.assert_true(renderer.sync_dirty(1, focus_near_00), "Budgeted sync_dirty(1) updates closest dirty chunk")
+	t.assert_eq(renderer.get_last_updated_chunk_count(), 1, "Budgeted sync_dirty(1) caps upload to 1 chunk")
+	t.assert_true(grid.is_dirty(), "Second dirty chunk remains queued for next frame")
+	t.assert_true(renderer.sync_dirty(1, focus_near_00), "Second budgeted sync_dirty(1) drains remaining chunk")
+	t.assert_true(not grid.is_dirty(), "Grid is clean after budgeted drain")
+
+	# Chunk-indexed find_nearest_cell_of_type skips completely cleared chunk (0,0) and finds loose cell in neighbor
+	for cz in range(64):
+		for cx in range(64):
+			grid.damage_cell(cx, cz, 5.0, true)
+	t.assert_eq(grid.get_chunk_loose_count(Vector2i(0, 0)), 0, "Cleared chunk reports 0 loose cells")
+	var found: Vector2i = grid.find_nearest_cell_of_type(grid.cell_to_world(5, 5), SnowGridData.CELL_LOOSE)
+	t.assert_true(found.x >= 64 or found.y >= 64, "Chunk-indexed search finds loose snow outside cleared chunk")
+
+	# Incremental export_chunk_deltas cache consistency
+	var d1: Dictionary = grid.export_chunk_deltas()
+	t.assert_eq(int(d1[Vector2i(0, 0)]["state"]), 1, "Cleared chunk exports state=1 via O(1) snow counter")
+	var d2: Dictionary = grid.export_chunk_deltas()
+	t.assert_eq(d2.size(), d1.size(), "Cached export_chunk_deltas preserves all modified chunks")
+
+	renderer.queue_free()

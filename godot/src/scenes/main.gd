@@ -55,6 +55,7 @@ var _completed_shown: bool = false
 var _unload_clump_cd: float = 0.0
 var _hud_sync_accum: float = 0.0
 var _stream_accum: float = 0.0
+var _snow_sync_accum: float = 0.0
 var _autosave_accum: float = 0.0
 var _save_dirty: bool = false
 var _last_backpack_warn_state: bool = false
@@ -608,6 +609,20 @@ func _try_pick_station(screen_pos: Vector2) -> bool:
 	return false
 
 
+func _process(delta: float) -> void:
+	if player == null or _snow_renderer == null:
+		return
+	# Run chunk texture uploads in _process (never _physics_process) at ~25 Hz with 2-chunk budget to prevent physics death-spiral!
+	_snow_sync_accum += delta
+	if _snow_sync_accum >= 0.04:
+		_snow_sync_accum = 0.0
+		_snow_renderer.sync_dirty(2, player.global_position)
+	_stream_accum += delta
+	if _stream_accum >= 0.25:
+		_stream_accum = 0.0
+		_snow_renderer.update_streaming_focus(player.global_position, SNOW_STREAM_ACTIVE_RADIUS, SNOW_STREAM_LOD_RADIUS)
+
+
 func _physics_process(delta: float) -> void:
 	if player == null or _snow_grid == null:
 		return
@@ -646,14 +661,8 @@ func _physics_process(delta: float) -> void:
 
 	if _sound_bank != null:
 		var horiz_speed_sq: float = player.velocity.x * player.velocity.x + player.velocity.z * player.velocity.z
-		_sound_bank.tick(delta, horiz_speed_sq > 0.35, is_blowing_now, is_unloading_now)
-
-	if _snow_renderer != null:
-		_snow_renderer.sync_dirty()
-		_stream_accum += delta
-		if _stream_accum >= 0.25:
-			_stream_accum = 0.0
-			_snow_renderer.update_streaming_focus(player.global_position, SNOW_STREAM_ACTIVE_RADIUS, SNOW_STREAM_LOD_RADIUS)
+		var player_on_snow: bool = _snow_grid.sample_snow_height(player.global_position) > 0.03
+		_sound_bank.tick(delta, horiz_speed_sq > 0.35, is_blowing_now, is_unloading_now, player_on_snow)
 
 	if _last_five != null:
 		_last_five.refresh()

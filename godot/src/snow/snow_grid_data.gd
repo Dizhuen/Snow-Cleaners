@@ -29,8 +29,13 @@ var _dirty_max_z: int = 0
 var _chunks_x: int = 1
 var _chunks_z: int = 1
 var _dirty_chunks: Dictionary = {}
+var _dirty_chunk_rects: Dictionary = {} # Vector2i -> Rect2i in local chunk texel space (0..tex_w-1)
 var _all_chunks_dirty: bool = false
 var _modified_chunks: Dictionary = {} # Vector2i -> true (chunks touched by gameplay for SCV2 delta save)
+var _dirty_save_chunks: Dictionary = {} # Vector2i -> true (chunks modified since last export_chunk_deltas)
+var _cached_chunk_deltas: Dictionary = {} # Vector2i -> encoded delta dict
+var _chunk_loose_counts: PackedInt32Array = PackedInt32Array()
+var _chunk_snow_counts: PackedInt32Array = PackedInt32Array()
 var _cell_districts: PackedByteArray = PackedByteArray()
 var _district_total: PackedInt32Array = PackedInt32Array()
 var _district_remaining: PackedInt32Array = PackedInt32Array()
@@ -58,6 +63,14 @@ func setup(grid_width: int, grid_height: int, snow_config: SnowConfig, world_cen
 	_total_snow_cells = 0
 	_remaining_snow_cells = 0
 	_modified_chunks.clear()
+	_dirty_save_chunks.clear()
+	_cached_chunk_deltas.clear()
+	_dirty_chunk_rects.clear()
+	var num_chunks: int = _chunks_x * _chunks_z
+	_chunk_loose_counts.resize(num_chunks)
+	_chunk_snow_counts.resize(num_chunks)
+	_chunk_loose_counts.fill(0)
+	_chunk_snow_counts.fill(0)
 	_cell_districts.clear()
 	_district_total.clear()
 	_district_remaining.clear()
@@ -73,6 +86,10 @@ func get_cell_volume_scale() -> float:
 
 func populate_test_field(crust_ratio: float = 0.22) -> void:
 	_modified_chunks.clear()
+	_dirty_save_chunks.clear()
+	_cached_chunk_deltas.clear()
+	_chunk_loose_counts.fill(0)
+	_chunk_snow_counts.fill(0)
 	_total_snow_cells = 0
 	_remaining_snow_cells = 0
 	var clamped_ratio: float = clampf(crust_ratio, 0.0, 1.0)
@@ -117,19 +134,23 @@ func populate_test_field(crust_ratio: float = 0.22) -> void:
 		var czb: float = cos(bz)
 		var ez: float = absf(wz - center_z) * inv_half_h
 		var row_off: int = cz * width
+		var ch_z_row: int = (cz / CHUNK_SIZE_CELLS) * _chunks_x
 		for cx in range(width):
 			var idx: int = row_off + cx
+			var c_idx: int = ch_z_row + (cx / CHUNK_SIZE_CELLS)
 			var drift_a: float = (sx_a[cx] * cza + cx_a[cx] * sza) * 0.5 + 0.5
 			var drift_b: float = (cx_b[cx] * czb + sx_b[cx] * szb) * 0.5 + 0.5
 			var drift_wave: float = drift_a * 0.62 + drift_b * 0.38
 			var ef: float = maxf(edge_x[cx], ez)
 			var edge_bank: float = clampf((ef - 0.78) * 4.5, 0.0, 1.0) * 0.28
+			_chunk_snow_counts[c_idx] += 1
 			if drift_wave < clamped_ratio:
 				types[idx] = CELL_CRUST
 				heights[idx] = clampf(0.86 + 0.16 * drift_b + edge_bank * 0.45, 0.5, 1.0)
 			else:
 				types[idx] = CELL_LOOSE
 				heights[idx] = clampf(0.56 + 0.42 * drift_wave + edge_bank, 0.45, 1.15)
+				_chunk_loose_counts[c_idx] += 1
 
 	_total_snow_cells = total
 	_remaining_snow_cells = total
@@ -160,11 +181,16 @@ func clear_spawn_area(world_pos: Vector3, radius: float) -> void:
 			var idx: int = cz * width + cx
 			if dsq <= inner_sq:
 				berms[idx] = 0.0
-				if types[idx] == CELL_LOOSE or types[idx] == CELL_CRUST:
+				var prev_ct: int = types[idx]
+				if prev_ct == CELL_LOOSE or prev_ct == CELL_CRUST:
 					types[idx] = CELL_EMPTY
 					heights[idx] = 0.0
 					_total_snow_cells = maxi(_total_snow_cells - 1, 0)
 					_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
+					var c_idx: int = (cz / CHUNK_SIZE_CELLS) * _chunks_x + (cx / CHUNK_SIZE_CELLS)
+					_chunk_snow_counts[c_idx] = maxi(_chunk_snow_counts[c_idx] - 1, 0)
+					if prev_ct == CELL_LOOSE:
+						_chunk_loose_counts[c_idx] = maxi(_chunk_loose_counts[c_idx] - 1, 0)
 					_mark_cell_dirty(cx, cz)
 			elif dsq <= rim_sq and (types[idx] == CELL_LOOSE or types[idx] == CELL_CRUST):
 				# Soft sloped snowbank edge around cleared pads
@@ -212,6 +238,10 @@ func block_aabb_xz(min_x: float, max_x: float, min_z: float, max_z: float) -> vo
 			if prev_t == CELL_LOOSE or prev_t == CELL_CRUST:
 				_total_snow_cells = maxi(_total_snow_cells - 1, 0)
 				_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
+				var c_idx: int = (cz / CHUNK_SIZE_CELLS) * _chunks_x + (cx / CHUNK_SIZE_CELLS)
+				_chunk_snow_counts[c_idx] = maxi(_chunk_snow_counts[c_idx] - 1, 0)
+				if prev_t == CELL_LOOSE:
+					_chunk_loose_counts[c_idx] = maxi(_chunk_loose_counts[c_idx] - 1, 0)
 			types[idx] = CELL_BLOCKED
 			heights[idx] = 0.0
 			berms[idx] = 0.0
@@ -246,6 +276,10 @@ func block_ellipse_xz(center_x: float, center_z: float, radius_x: float, radius_
 				if prev_t == CELL_LOOSE or prev_t == CELL_CRUST:
 					_total_snow_cells = maxi(_total_snow_cells - 1, 0)
 					_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
+					var c_idx: int = (cz / CHUNK_SIZE_CELLS) * _chunks_x + (cx / CHUNK_SIZE_CELLS)
+					_chunk_snow_counts[c_idx] = maxi(_chunk_snow_counts[c_idx] - 1, 0)
+					if prev_t == CELL_LOOSE:
+						_chunk_loose_counts[c_idx] = maxi(_chunk_loose_counts[c_idx] - 1, 0)
 				types[idx] = CELL_BLOCKED
 				heights[idx] = 0.0
 				berms[idx] = 0.0
@@ -315,16 +349,51 @@ func get_dirty_chunks() -> Array[Vector2i]:
 	return out
 
 
+func get_dirty_chunk_rect(coord: Vector2i) -> Rect2i:
+	## Returns tight dirty texel Rect2i for chunk, or Rect2i(-1, -1, 0, 0) if full chunk rebuild is required.
+	if _all_chunks_dirty or not _dirty_chunk_rects.has(coord):
+		return Rect2i(-1, -1, 0, 0)
+	return _dirty_chunk_rects[coord] as Rect2i
+
+
+func clear_dirty_chunk(coord: Vector2i) -> void:
+	if _all_chunks_dirty:
+		_all_chunks_dirty = false
+		for cz in range(_chunks_z):
+			for cx in range(_chunks_x):
+				var c := Vector2i(cx, cz)
+				if c != coord:
+					_dirty_chunks[c] = true
+	_dirty_chunks.erase(coord)
+	_dirty_chunk_rects.erase(coord)
+	if _dirty_chunks.is_empty():
+		_is_dirty = false
+
+
+func get_chunk_snow_count(coord: Vector2i) -> int:
+	if coord.x < 0 or coord.x >= _chunks_x or coord.y < 0 or coord.y >= _chunks_z:
+		return 0
+	return _chunk_snow_counts[coord.y * _chunks_x + coord.x]
+
+
+func get_chunk_loose_count(coord: Vector2i) -> int:
+	if coord.x < 0 or coord.x >= _chunks_x or coord.y < 0 or coord.y >= _chunks_z:
+		return 0
+	return _chunk_loose_counts[coord.y * _chunks_x + coord.x]
+
+
 func clear_dirty() -> void:
 	_is_dirty = false
 	_all_chunks_dirty = false
 	_dirty_chunks.clear()
+	_dirty_chunk_rects.clear()
 
 
 func mark_all_dirty() -> void:
 	_is_dirty = true
 	_all_chunks_dirty = true
 	_dirty_chunks.clear()
+	_dirty_chunk_rects.clear()
 	_dirty_min_x = 0
 	_dirty_min_z = 0
 	_dirty_max_x = maxi(width - 1, 0)
@@ -353,13 +422,16 @@ func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary
 		if not is_shovel:
 			return result
 		var next_h: float = heights[idx] - amount
+		var ch_coord := Vector2i(cx / CHUNK_SIZE_CELLS, cz / CHUNK_SIZE_CELLS)
 		if next_h <= 0.0:
 			types[idx] = CELL_LOOSE
 			heights[idx] = config.crust_to_loose_ratio
+			_chunk_loose_counts[ch_coord.y * _chunks_x + ch_coord.x] += 1
 			result["crust_broken"] = true
 		else:
 			heights[idx] = next_h
-		_modified_chunks[Vector2i(cx / CHUNK_SIZE_CELLS, cz / CHUNK_SIZE_CELLS)] = true
+		_modified_chunks[ch_coord] = true
+		_dirty_save_chunks[ch_coord] = true
 		_mark_cell_dirty(cx, cz)
 		return result
 
@@ -371,10 +443,14 @@ func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary
 
 	var delta_h: float = prev_h - remaining
 	heights[idx] = remaining
+	var ch_coord_l := Vector2i(cx / CHUNK_SIZE_CELLS, cz / CHUNK_SIZE_CELLS)
 	if remaining <= 0.0:
 		types[idx] = CELL_EMPTY
 		berms[idx] = 0.0
 		_remaining_snow_cells = maxi(_remaining_snow_cells - 1, 0)
+		var c_idx_l: int = ch_coord_l.y * _chunks_x + ch_coord_l.x
+		_chunk_snow_counts[c_idx_l] = maxi(_chunk_snow_counts[c_idx_l] - 1, 0)
+		_chunk_loose_counts[c_idx_l] = maxi(_chunk_loose_counts[c_idx_l] - 1, 0)
 		if idx < _cell_districts.size():
 			var d_id: int = _cell_districts[idx]
 			if d_id < _district_remaining.size():
@@ -382,7 +458,8 @@ func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary
 		result["cell_cleared"] = true
 
 	result["collected"] = delta_h * get_cell_volume_scale()
-	_modified_chunks[Vector2i(cx / CHUNK_SIZE_CELLS, cz / CHUNK_SIZE_CELLS)] = true
+	_modified_chunks[ch_coord_l] = true
+	_dirty_save_chunks[ch_coord_l] = true
 	_mark_cell_dirty(cx, cz)
 	return result
 
@@ -680,19 +757,21 @@ func sample_snow_height(world_pos: Vector3) -> float:
 
 
 func find_nearest_cell_of_type(world_pos: Vector3, cell_type: int) -> Vector2i:
-	## Expanding square-ring search from world_pos: O(r^2) instead of full-grid O(W*H) scan.
+	## Chunk-indexed fast path for open-world loose snow + expanding ring search fallback.
 	var center: Vector2i = world_to_cell(world_pos)
 	var cx0: int = clampi(center.x, 0, width - 1)
 	var cz0: int = clampi(center.y, 0, height - 1)
 	if types[cz0 * width + cx0] == cell_type:
 		return Vector2i(cx0, cz0)
 
+	var use_chunk_index: bool = (cell_type == CELL_LOOSE and width * height > 4096 and _total_snow_cells > 0)
 	var best_cell := Vector2i(-1, -1)
 	var best_dist_sq: float = INF
 	var max_r: int = maxi(maxi(cx0, width - 1 - cx0), maxi(cz0, height - 1 - cz0))
-	var stop_r: int = max_r
+	var ring_limit: int = mini(max_r, 10) if use_chunk_index else max_r
+	var stop_r: int = ring_limit
 
-	for r in range(1, max_r + 1):
+	for r in range(1, ring_limit + 1):
 		if r > stop_r:
 			break
 		var min_x: int = maxi(cx0 - r, 0)
@@ -733,9 +812,63 @@ func find_nearest_cell_of_type(world_pos: Vector3, cell_type: int) -> Vector2i:
 					best_dist_sq = dsq
 					best_cell = Vector2i(edge_x, cz)
 
-		if best_cell.x >= 0 and stop_r == max_r:
+		if best_cell.x >= 0 and stop_r == ring_limit:
 			# Only need to check up to Euclidean radius ceil(sqrt(best_dist_sq))
-			stop_r = mini(max_r, int(ceil(sqrt(best_dist_sq))))
+			stop_r = mini(ring_limit, int(ceil(sqrt(best_dist_sq))))
+
+	if best_cell.x >= 0 or not use_chunk_index:
+		return best_cell
+
+	# Open-world chunk-indexed search: check 14x14 chunk counters instead of scanning 100k+ empty cells!
+	var candidates: Array[Vector3i] = [] # (min_dist_sq, ch_x, ch_z)
+	for ch_z in range(_chunks_z):
+		var z0: int = ch_z * CHUNK_SIZE_CELLS
+		var z1: int = mini(z0 + CHUNK_SIZE_CELLS - 1, height - 1)
+		var dz_min: int = 0
+		if cz0 < z0:
+			dz_min = z0 - cz0
+		elif cz0 > z1:
+			dz_min = cz0 - z1
+		var dz_min_sq: int = dz_min * dz_min
+		var ch_row: int = ch_z * _chunks_x
+		for ch_x in range(_chunks_x):
+			if _chunk_loose_counts[ch_row + ch_x] <= 0:
+				continue
+			var x0: int = ch_x * CHUNK_SIZE_CELLS
+			var x1: int = mini(x0 + CHUNK_SIZE_CELLS - 1, width - 1)
+			var dx_min: int = 0
+			if cx0 < x0:
+				dx_min = x0 - cx0
+			elif cx0 > x1:
+				dx_min = cx0 - x1
+			candidates.append(Vector3i(dx_min * dx_min + dz_min_sq, ch_x, ch_z))
+
+	if candidates.is_empty():
+		return Vector2i(-1, -1)
+
+	candidates.sort_custom(func(a: Vector3i, b: Vector3i) -> bool: return a.x < b.x)
+
+	for cand in candidates:
+		if float(cand.x) >= best_dist_sq:
+			break
+		var sx: int = cand.y * CHUNK_SIZE_CELLS
+		var sz: int = cand.z * CHUNK_SIZE_CELLS
+		var ex: int = mini(sx + CHUNK_SIZE_CELLS, width)
+		var ez: int = mini(sz + CHUNK_SIZE_CELLS, height)
+		for cz in range(sz, ez):
+			var row_off: int = cz * width
+			var dz: int = cz - cz0
+			var dz_sq: int = dz * dz
+			if float(dz_sq) >= best_dist_sq:
+				continue
+			for cx in range(sx, ex):
+				if types[row_off + cx] != CELL_LOOSE:
+					continue
+				var dx: int = cx - cx0
+				var dsq: float = float(dx * dx + dz_sq)
+				if dsq < best_dist_sq:
+					best_dist_sq = dsq
+					best_cell = Vector2i(cx, cz)
 
 	return best_cell
 
@@ -856,27 +989,52 @@ func _mark_cell_dirty(cx: int, cz: int) -> void:
 	var ch_z: int = cz / CHUNK_SIZE_CELLS
 	var lx: int = cx - ch_x * CHUNK_SIZE_CELLS
 	var lz: int = cz - ch_z * CHUNK_SIZE_CELLS
-	_dirty_chunks[Vector2i(ch_x, ch_z)] = true
+	var tx: int = lx + 1
+	var tz: int = lz + 1
+	_mark_chunk_texel_dirty(Vector2i(ch_x, ch_z), tx, tz)
+	# Also clamp-pad outer map edges (texel 0 or tex_w-1 when on world border)
+	if cx == 0:
+		_mark_chunk_texel_dirty(Vector2i(ch_x, ch_z), 0, tz)
+	elif cx == width - 1:
+		_mark_chunk_texel_dirty(Vector2i(ch_x, ch_z), tx + 1, tz)
+	if cz == 0:
+		_mark_chunk_texel_dirty(Vector2i(ch_x, ch_z), tx, 0)
+	elif cz == height - 1:
+		_mark_chunk_texel_dirty(Vector2i(ch_x, ch_z), tx, tz + 1)
+
 	var left_edge: bool = (lx == 0 and ch_x > 0)
 	var right_edge: bool = (lx == CHUNK_SIZE_CELLS - 1 and ch_x + 1 < _chunks_x)
 	var top_edge: bool = (lz == 0 and ch_z > 0)
 	var bottom_edge: bool = (lz == CHUNK_SIZE_CELLS - 1 and ch_z + 1 < _chunks_z)
 	if left_edge:
-		_dirty_chunks[Vector2i(ch_x - 1, ch_z)] = true
+		_mark_chunk_texel_dirty(Vector2i(ch_x - 1, ch_z), CHUNK_SIZE_CELLS + 1, tz)
 	if right_edge:
-		_dirty_chunks[Vector2i(ch_x + 1, ch_z)] = true
+		_mark_chunk_texel_dirty(Vector2i(ch_x + 1, ch_z), 0, tz)
 	if top_edge:
-		_dirty_chunks[Vector2i(ch_x, ch_z - 1)] = true
+		_mark_chunk_texel_dirty(Vector2i(ch_x, ch_z - 1), tx, CHUNK_SIZE_CELLS + 1)
 	if bottom_edge:
-		_dirty_chunks[Vector2i(ch_x, ch_z + 1)] = true
+		_mark_chunk_texel_dirty(Vector2i(ch_x, ch_z + 1), tx, 0)
 	if left_edge and top_edge:
-		_dirty_chunks[Vector2i(ch_x - 1, ch_z - 1)] = true
+		_mark_chunk_texel_dirty(Vector2i(ch_x - 1, ch_z - 1), CHUNK_SIZE_CELLS + 1, CHUNK_SIZE_CELLS + 1)
 	if right_edge and top_edge:
-		_dirty_chunks[Vector2i(ch_x + 1, ch_z - 1)] = true
+		_mark_chunk_texel_dirty(Vector2i(ch_x + 1, ch_z - 1), 0, CHUNK_SIZE_CELLS + 1)
 	if left_edge and bottom_edge:
-		_dirty_chunks[Vector2i(ch_x - 1, ch_z + 1)] = true
+		_mark_chunk_texel_dirty(Vector2i(ch_x - 1, ch_z + 1), CHUNK_SIZE_CELLS + 1, 0)
 	if right_edge and bottom_edge:
-		_dirty_chunks[Vector2i(ch_x + 1, ch_z + 1)] = true
+		_mark_chunk_texel_dirty(Vector2i(ch_x + 1, ch_z + 1), 0, 0)
+
+
+func _mark_chunk_texel_dirty(coord: Vector2i, tx: int, tz: int) -> void:
+	_dirty_chunks[coord] = true
+	if not _dirty_chunk_rects.has(coord):
+		_dirty_chunk_rects[coord] = Rect2i(tx, tz, 1, 1)
+	else:
+		var r: Rect2i = _dirty_chunk_rects[coord] as Rect2i
+		var min_x: int = mini(r.position.x, tx)
+		var min_z: int = mini(r.position.y, tz)
+		var max_x: int = maxi(r.position.x + r.size.x - 1, tx)
+		var max_z: int = maxi(r.position.y + r.size.y - 1, tz)
+		_dirty_chunk_rects[coord] = Rect2i(min_x, min_z, max_x - min_x + 1, max_z - min_z + 1)
 
 
 ## Re-accumulates light loose snow drifts during blizzards outside heated furnace radii.
@@ -930,7 +1088,13 @@ func add_snow_drift(
 			if was_empty and new_h > 0.001:
 				types[idx] = CELL_LOOSE
 				_remaining_snow_cells += 1
+				var c_idx_d: int = (cy / CHUNK_SIZE_CELLS) * _chunks_x + (cx / CHUNK_SIZE_CELLS)
+				_chunk_snow_counts[c_idx_d] += 1
+				_chunk_loose_counts[c_idx_d] += 1
 				added_cells += 1
+			var ch_d := Vector2i(cx / CHUNK_SIZE_CELLS, cy / CHUNK_SIZE_CELLS)
+			_modified_chunks[ch_d] = true
+			_dirty_save_chunks[ch_d] = true
 			_mark_cell_dirty(cx, cy)
 	return added_cells
 
@@ -977,16 +1141,19 @@ func get_district_remaining(district_id: int) -> int:
 
 
 func export_chunk_deltas() -> Dictionary:
-	## Exports only player/helper-modified chunks for SaveManager.save_world_v2 (SCV2).
+	## Incrementally encodes only chunks modified since last export for zero-hitch SCV2 autosave.
 	## Encoding per cell (1 byte): 0 = empty/blocked, 1..127 = loose height, 128..254 = crust height.
-	var out: Dictionary = {}
-	for key in _modified_chunks.keys():
+	for key in _dirty_save_chunks.keys():
 		var coord: Vector2i = key as Vector2i
 		var sx: int = coord.x * CHUNK_SIZE_CELLS
 		var sz: int = coord.y * CHUNK_SIZE_CELLS
 		var cw: int = mini(CHUNK_SIZE_CELLS, width - sx)
 		var ch: int = mini(CHUNK_SIZE_CELLS, height - sz)
 		if cw <= 0 or ch <= 0:
+			continue
+		var c_idx: int = coord.y * _chunks_x + coord.x
+		if c_idx >= 0 and c_idx < _chunk_snow_counts.size() and _chunk_snow_counts[c_idx] == 0:
+			_cached_chunk_deltas[coord] = {"state": 1} # SaveManager.CHUNK_FLAG_CLEARED
 			continue
 		var buf := PackedByteArray()
 		buf.resize(cw * ch)
@@ -1007,10 +1174,11 @@ func export_chunk_deltas() -> Dictionary:
 				buf[p_idx] = b
 				p_idx += 1
 		if not any_snow:
-			out[coord] = {"state": 1} # SaveManager.CHUNK_FLAG_CLEARED
+			_cached_chunk_deltas[coord] = {"state": 1}
 		else:
-			out[coord] = {"state": 2, "data": buf} # SaveManager.CHUNK_FLAG_MODIFIED
-	return out
+			_cached_chunk_deltas[coord] = {"state": 2, "data": buf}
+	_dirty_save_chunks.clear()
+	return _cached_chunk_deltas.duplicate(false)
 
 
 func apply_chunk_deltas(deltas: Dictionary) -> void:
@@ -1033,12 +1201,15 @@ func apply_chunk_deltas(deltas: Dictionary) -> void:
 		if cw <= 0 or ch <= 0:
 			continue
 		_modified_chunks[coord] = true
+		_dirty_save_chunks[coord] = true
+		var c_idx_a: int = coord.y * _chunks_x + coord.x
 		if state == 1:
 			for lz in range(ch):
 				var row_off: int = (sz + lz) * width + sx
 				for lx in range(cw):
 					var idx: int = row_off + lx
-					if types[idx] == CELL_LOOSE or types[idx] == CELL_CRUST:
+					var prev_t_a: int = types[idx]
+					if prev_t_a == CELL_LOOSE or prev_t_a == CELL_CRUST:
 						types[idx] = CELL_EMPTY
 						heights[idx] = 0.0
 						berms[idx] = 0.0
@@ -1048,11 +1219,16 @@ func apply_chunk_deltas(deltas: Dictionary) -> void:
 							if d_id < _district_remaining.size():
 								_district_remaining[d_id] = maxi(_district_remaining[d_id] - 1, 0)
 						_mark_cell_dirty(sx + lx, sz + lz)
+			if c_idx_a >= 0 and c_idx_a < _chunk_snow_counts.size():
+				_chunk_snow_counts[c_idx_a] = 0
+				_chunk_loose_counts[c_idx_a] = 0
 		elif state == 2:
 			var buf: PackedByteArray = rec.get("data", PackedByteArray())
 			if buf.size() < cw * ch:
 				continue
 			var p_idx: int = 0
+			var chunk_snow: int = 0
+			var chunk_loose: int = 0
 			for lz in range(ch):
 				var row_off: int = (sz + lz) * width + sx
 				for lx in range(cw):
@@ -1076,8 +1252,14 @@ func apply_chunk_deltas(deltas: Dictionary) -> void:
 						types[idx] = CELL_LOOSE
 						heights[idx] = float(b) * 0.01
 						berms[idx] = 0.0
+						chunk_snow += 1
+						chunk_loose += 1
 					else:
 						types[idx] = CELL_CRUST
 						heights[idx] = float(b - 128) / 120.0
 						berms[idx] = 0.0
+						chunk_snow += 1
 					_mark_cell_dirty(sx + lx, sz + lz)
+			if c_idx_a >= 0 and c_idx_a < _chunk_snow_counts.size():
+				_chunk_snow_counts[c_idx_a] = chunk_snow
+				_chunk_loose_counts[c_idx_a] = chunk_loose
