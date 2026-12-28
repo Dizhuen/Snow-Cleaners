@@ -225,9 +225,10 @@ func tick_work(
 		empty_result["backpack_full"] = true
 		empty_result["work_center"] = work_center
 		return empty_result
-	# Instant snow collection on blade/auger contact; Snowblower breaks dense crust, Shovel clears loose snow
-	var crust_damage: float = (10.0 * (1.0 + float(maxi(blower_level - 1, 0)) * 0.25)) if is_blower else 0.0
-	var loose_budget: float = free_space
+	# Snow collection on blade/auger contact; Snowblower gradually grinds dense crust with resistance
+	var yield_scale: float = clampf(config.snow_backpack_yield_scale, 0.05, 1.0)
+	var crust_damage: float = (config.get_blower_crust_dps(blower_level) * delta * maxf(speed_multiplier, 0.1)) if is_blower else 0.0
+	var loose_budget: float = free_space / yield_scale
 
 	var res: Dictionary = grid.work_obb_budgeted(
 		work_center,
@@ -239,7 +240,8 @@ func tick_work(
 		is_blower
 	)
 
-	var collected: float = float(res["collected"])
+	var raw_collected: float = float(res["collected"])
+	var collected: float = raw_collected * yield_scale
 	var crust_broken: int = int(res["crust_broken"])
 	var cells_cleared: int = int(res["cells_cleared"])
 	var hit_crust: bool = bool(res["hit_crust"])
@@ -249,7 +251,7 @@ func tick_work(
 		add_snow(collected)
 
 	_particle_cooldown = maxf(_particle_cooldown - delta, 0.0)
-	if particle_pool != null and _particle_cooldown <= 0.0 and (hit_crust or hit_loose or crust_broken > 0):
+	if particle_pool != null and _particle_cooldown <= 0.0 and (hit_loose or crust_broken > 0 or (is_blower and hit_crust)):
 		particle_pool.spawn_burst(work_center, hit_crust or crust_broken > 0, 4 if crust_broken > 0 else 2)
 		_particle_cooldown = 0.08
 
@@ -262,7 +264,7 @@ func tick_work(
 	var move_speed_scale: float = 1.0
 	if did_work:
 		if is_shovel:
-			move_speed_scale = config.get_shovel_slowdown_scale(shovel_level, false)
+			move_speed_scale = config.get_shovel_slowdown_scale(shovel_level, hit_crust)
 		else:
 			move_speed_scale = config.get_blower_slowdown_scale(blower_level, hit_crust or crust_broken > 0)
 

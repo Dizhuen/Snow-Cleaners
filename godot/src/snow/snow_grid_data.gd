@@ -554,8 +554,8 @@ func work_radius_budgeted(
 				_mark_cell_dirty(cx, cz)
 			var ctype: int = types[idx]
 			if ctype == CELL_CRUST:
+				summary["hit_crust"] = true
 				if can_break_crust and crust_damage > 0.0:
-					summary["hit_crust"] = true
 					var rc: Dictionary = damage_cell(cx, cz, crust_damage, true)
 					if bool(rc["crust_broken"]):
 						summary["crust_broken"] = int(summary["crust_broken"]) + 1
@@ -644,8 +644,8 @@ func work_obb_budgeted(
 
 			var ctype: int = types[idx]
 			if ctype == CELL_CRUST:
+				summary["hit_crust"] = true
 				if can_break_crust and crust_damage > 0.0:
-					summary["hit_crust"] = true
 					var rc: Dictionary = damage_cell(cx, cz, crust_damage, true)
 					if bool(rc["crust_broken"]):
 						summary["crust_broken"] = int(summary["crust_broken"]) + 1

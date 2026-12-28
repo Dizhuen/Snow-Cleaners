@@ -23,15 +23,20 @@ static func _test_upgrade_config_math(t: TestFramework) -> void:
 	if cfg == null:
 		return
 
-	t.assert_eq(cfg.get_next_upgrade_cost(UpgradeConfig.BRANCH_BLOWER, 0), 120, "Snowblower Lvl 1 costs 120 coins")
-	t.assert_eq(cfg.get_next_upgrade_cost(UpgradeConfig.BRANCH_SHOVEL, 1), 40, "Shovel Lvl 2 costs 40 coins")
+	t.assert_eq(cfg.get_next_upgrade_cost(UpgradeConfig.BRANCH_BLOWER, 0), 650, "Snowblower Lvl 1 costs 650 coins")
+	t.assert_eq(cfg.get_next_upgrade_cost(UpgradeConfig.BRANCH_SHOVEL, 1), 75, "Shovel Lvl 2 costs 75 coins")
+	t.assert_eq(cfg.get_max_level(UpgradeConfig.BRANCH_SHOVEL), 3, "Shovel has 3 levels")
+	t.assert_eq(cfg.get_next_upgrade_cost(UpgradeConfig.BRANCH_SHOVEL, 3), -1, "Shovel capped at Lvl 3")
+	t.assert_true(cfg.coins_per_loose_snow < 1.0, "Snow coin value is reduced for harder progression")
+	t.assert_true(cfg.snow_backpack_yield_scale < 0.6, "Backpack snow yield per cell is reduced")
 	t.assert_eq(cfg.get_next_upgrade_cost(UpgradeConfig.BRANCH_HELPER_HIRE, 0, 1), 250, "First helper costs 250 coins")
 	t.assert_eq(cfg.get_next_upgrade_cost(UpgradeConfig.BRANCH_HELPER_HIRE, 1, 1), -1, "Helper hire capped at max_helpers=1")
 	t.assert_approx(cfg.get_backpack_capacity(1), 25.0, 0.01, "Backpack Lvl 1 capacity is 25")
 	t.assert_true(cfg.get_shovel_width(2) > cfg.get_shovel_width(1), "Upgrading shovel widens blade OBB")
 	t.assert_true(cfg.get_blower_width(2) > cfg.get_blower_width(1), "Upgrading snowblower widens auger OBB")
 	t.assert_true(cfg.get_shovel_slowdown_scale(1, false) > 0.70 and cfg.get_shovel_slowdown_scale(1, false) < 1.0, "Shovel snow slowdown is gentle and unobtrusive")
-	t.assert_true(cfg.get_blower_slowdown_scale(1) > cfg.get_shovel_slowdown_scale(1, false), "Snowblower has lighter snow slowdown than shovel")
+	t.assert_true(cfg.get_blower_slowdown_scale(1, false) > cfg.get_shovel_slowdown_scale(1, false), "Snowblower has lighter loose-snow slowdown than shovel")
+	t.assert_true(cfg.get_blower_slowdown_scale(1, true) < 0.65, "Snowblower feels tangible resistance on dense crust")
 
 
 static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> void:
@@ -72,7 +77,7 @@ static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> voi
 
 	var pos_step1: Vector3 = grid.cell_to_world(8, 11) - Vector3(0.0, 0.0, -0.68)
 	var r1: Dictionary = tc.tick_work(0.10, grid, null, pos_step1, Vector3(0.0, 0.0, -1.0))
-	t.assert_true(float(r1["collected"]) > 1.5, "Single contact tick instantly collects snow under blade without slow trickle")
+	t.assert_true(float(r1["collected"]) > 0.6, "Single contact tick collects scaled snow into backpack")
 	t.assert_true(float(r1["move_speed_scale"]) < 1.0 and float(r1["move_speed_scale"]) >= 0.70, "Contact with snow returns subtle slowdown scale")
 	t.assert_eq(tc.active_tool, ToolController.ToolType.SHOVEL, "Hysteresis prevents instant switch before 0.25s")
 
@@ -82,9 +87,13 @@ static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> voi
 	t.assert_eq(tc.active_tool, ToolController.ToolType.BLOWER, "Auto-select switches to Snowblower after hysteresis")
 	t.assert_eq(grid.types[behind_idx], SnowGridData.CELL_LOOSE, "Snow behind player is untouched by forward blade OBB")
 
-	# Snowblower breaks dense crust
-	tc.tick_work(0.10, grid, null, crust_pos, Vector3(0.0, 0.0, -1.0))
-	t.assert_eq(grid.types[crust_idx], SnowGridData.CELL_LOOSE, "Snowblower breaks dense crust into loose snow")
+	# Snowblower meets resistance on dense crust before breaking through
+	var rc1: Dictionary = tc.tick_work(0.10, grid, null, crust_pos, Vector3(0.0, 0.0, -1.0))
+	t.assert_eq(grid.types[crust_idx], SnowGridData.CELL_CRUST, "Lvl 1 Snowblower does not shatter dense crust in a single 0.1s tick")
+	t.assert_true(float(rc1["move_speed_scale"]) < 0.65, "Snowblower slows down noticeably while grinding dense crust")
+	for _step in range(8):
+		tc.tick_work(0.10, grid, null, crust_pos, Vector3(0.0, 0.0, -1.0))
+	t.assert_eq(grid.types[crust_idx], SnowGridData.CELL_LOOSE, "Sustained Snowblower contact breaks dense crust into loose snow")
 
 	# Clear asphalt returns 1.0 full movement speed
 	var r_clear: Dictionary = tc.tick_work(0.05, grid, null, grid.cell_to_world(28, 28), Vector3(0.0, 0.0, -1.0))

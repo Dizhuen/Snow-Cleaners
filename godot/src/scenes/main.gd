@@ -41,6 +41,7 @@ var _helpers: Array[HelperWorker] = []
 
 # Economy & progression state (1-based starter branches, 0-based unlockables)
 var coins: int = 0
+var _coin_remainder: float = 0.0
 var prestige_multiplier: float = 1.0
 var _levels: Dictionary = UpgradeConfig.get_default_levels()
 var _completed_districts: Dictionary = {} # int district_id -> true
@@ -598,7 +599,11 @@ func _tick_stations(delta: float) -> bool:
 				var mult: float = BALANCE_CONFIG_RES.coins_per_loose_snow * val_mult * prestige_multiplier
 				if was_full:
 					mult *= full_bonus
-				coins += maxi(int(round(extracted * mult)), 1)
+				var exact_coins: float = extracted * mult + _coin_remainder
+				var whole_coins: int = int(floor(exact_coins))
+				_coin_remainder = exact_coins - float(whole_coins)
+				if whole_coins > 0:
+					coins += whole_coins
 				_save_dirty = true
 				if _sound_bank != null:
 					_sound_bank.play_coin_clink()
@@ -670,7 +675,11 @@ func _on_helper_snow_delivered(amount: float, _station: UnloadStation) -> void:
 	if amount <= 0.0:
 		return
 	var val_mult: float = BALANCE_CONFIG_RES.get_snow_value_mult(int(_levels.get(UpgradeConfig.BRANCH_SNOW_VALUE, 1)))
-	coins += maxi(int(round(amount * BALANCE_CONFIG_RES.coins_per_loose_snow * val_mult * prestige_multiplier)), 1)
+	var exact_coins: float = amount * BALANCE_CONFIG_RES.coins_per_loose_snow * val_mult * prestige_multiplier + _coin_remainder
+	var whole_coins: int = int(floor(exact_coins))
+	_coin_remainder = exact_coins - float(whole_coins)
+	if whole_coins > 0:
+		coins += whole_coins
 	_save_dirty = true
 	_refresh_hud(false)
 
@@ -818,7 +827,8 @@ func load_progress(slot: String = SAVE_SLOT_ID) -> bool:
 		var levels_dict: Dictionary = levels_v as Dictionary
 		for branch_id in defaults.keys():
 			var min_lv: int = int(defaults[branch_id])
-			var lv: int = maxi(int(levels_dict.get(String(branch_id), min_lv)), min_lv)
+			var max_lv: int = BALANCE_CONFIG_RES.get_max_level(branch_id, MAX_HELPERS)
+			var lv: int = clampi(int(levels_dict.get(String(branch_id), min_lv)), min_lv, max_lv)
 			_levels[branch_id] = lv
 			_apply_upgrade_level(branch_id, lv, false)
 

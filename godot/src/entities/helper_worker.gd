@@ -396,8 +396,9 @@ func vacuum_underfoot_loose(delta: float) -> float:
 		return 0.0
 	var step_dt: float = _vacuum_accum
 	_vacuum_accum = 0.0
-	var budget: float = minf(get_collect_rate() * step_dt, free_space)
-	# Strictly is_shovel = false so robot-vacuum NEVER breaks dense crust!
+	var yield_scale: float = clampf(config.snow_backpack_yield_scale, 0.05, 1.0) if config != null else 0.45
+	var budget: float = minf(get_collect_rate() * step_dt, free_space) / yield_scale
+	# Strictly can_break_crust = false so robot-vacuum NEVER breaks dense crust!
 	var forward_dir := Vector3(sin(rotation.y), 0.0, cos(rotation.y))
 	var intake_pos: Vector3 = global_position + forward_dir * 0.16
 	var res: Dictionary = grid.work_radius_budgeted(
@@ -407,7 +408,7 @@ func vacuum_underfoot_loose(delta: float) -> float:
 		budget,
 		false
 	)
-	var got: float = float(res.get("collected", 0.0))
+	var got: float = float(res.get("collected", 0.0)) * yield_scale
 	if got > 0.0:
 		carried_snow = minf(carried_snow + got, get_backpack_capacity())
 		_vacuum_visual_timer = 0.20

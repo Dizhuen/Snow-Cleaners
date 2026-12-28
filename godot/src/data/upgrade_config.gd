@@ -12,27 +12,29 @@ const BRANCH_HELPER_HIRE: StringName = &"helper_hire"
 const BRANCH_HELPER_UPGRADE: StringName = &"helper_upgrade"
 
 @export_group("Economy")
-@export var coins_per_loose_snow: float = 2.0
+@export var coins_per_loose_snow: float = 0.8
+@export var snow_backpack_yield_scale: float = 0.45
 @export var unload_full_bonus: float = 1.10
 @export var crust_to_loose_ratio: float = 1.5
 
-@export_group("Shovel (Lvl 1..10)")
-@export var shovel_costs: PackedInt32Array = PackedInt32Array([0, 40, 95, 220, 480, 1050, 2200, 4600, 9500, 19000])
-@export var shovel_width: PackedFloat32Array = PackedFloat32Array([0.85, 1.12, 1.40, 1.70, 2.02, 2.34, 2.66, 2.98, 3.30, 3.60])
+@export_group("Shovel (Lvl 1..3)")
+@export var shovel_costs: PackedInt32Array = PackedInt32Array([0, 75, 210])
+@export var shovel_width: PackedFloat32Array = PackedFloat32Array([0.85, 1.15, 1.45])
 @export var shovel_depth: float = 0.56
 @export var shovel_forward_offset: float = 0.70
-@export var shovel_crust_time: PackedFloat32Array = PackedFloat32Array([0.60, 0.50, 0.40, 0.32, 0.26, 0.21, 0.17, 0.14, 0.12, 0.10])
-@export var shovel_loose_rate: PackedFloat32Array = PackedFloat32Array([18.0, 23.0, 29.0, 36.0, 44.0, 54.0, 65.0, 76.0, 86.0, 96.0])
+@export var shovel_loose_rate: PackedFloat32Array = PackedFloat32Array([14.0, 20.0, 27.0])
 @export var shovel_snow_slowdown: float = 0.84
-@export var shovel_crust_slowdown: float = 0.76
+@export var shovel_crust_slowdown: float = 0.62
 
 @export_group("Snowblower (Lvl 0..10)")
-@export var blower_costs: PackedInt32Array = PackedInt32Array([120, 220, 480, 1050, 2200, 4500, 9000, 18000, 35000, 68000])
+@export var blower_costs: PackedInt32Array = PackedInt32Array([650, 1100, 2400, 5200, 11000, 23000, 48000, 98000, 195000, 380000])
 @export var blower_width: PackedFloat32Array = PackedFloat32Array([0.0, 1.25, 1.60, 1.98, 2.38, 2.78, 3.18, 3.58, 4.00, 4.40, 4.80])
 @export var blower_depth: float = 0.72
 @export var blower_forward_offset: float = 0.82
 @export var blower_loose_rate: PackedFloat32Array = PackedFloat32Array([0.0, 28.0, 36.0, 46.0, 58.0, 72.0, 88.0, 104.0, 120.0, 134.0, 150.0])
-@export var blower_snow_slowdown: float = 0.91
+@export var blower_crust_dps: PackedFloat32Array = PackedFloat32Array([0.0, 1.4, 1.8, 2.3, 2.9, 3.6, 4.4, 5.4, 6.6, 8.0, 9.6])
+@export var blower_snow_slowdown: float = 0.88
+@export var blower_crust_slowdown: float = 0.52
 
 @export_group("Backpack (Lvl 1..10)")
 @export var backpack_costs: PackedInt32Array = PackedInt32Array([0, 55, 140, 320, 720, 1550, 3300, 6800, 14000, 28000])
@@ -43,8 +45,8 @@ const BRANCH_HELPER_UPGRADE: StringName = &"helper_upgrade"
 @export var move_speed_values: PackedFloat32Array = PackedFloat32Array([5.4, 6.0, 6.6, 7.2, 7.8, 8.4, 9.0, 9.6])
 
 @export_group("Snow Value Multiplier (Lvl 1..10)")
-@export var snow_value_costs: PackedInt32Array = PackedInt32Array([0, 90, 240, 580, 1350, 3100, 6900, 15000, 32000, 65000])
-@export var snow_value_mult: PackedFloat32Array = PackedFloat32Array([1.0, 1.25, 1.55, 1.90, 2.30, 2.75, 3.25, 3.80, 4.40, 5.20])
+@export var snow_value_costs: PackedInt32Array = PackedInt32Array([0, 150, 400, 950, 2200, 5000, 11000, 24000, 50000, 100000])
+@export var snow_value_mult: PackedFloat32Array = PackedFloat32Array([1.0, 1.15, 1.32, 1.52, 1.75, 2.00, 2.30, 2.65, 3.05, 3.50])
 
 @export_group("Unload Stations")
 @export var station_base_unload_radius: float = 3.8
@@ -133,11 +135,6 @@ func get_shovel_obb_half_extents(level: int) -> Vector2:
 	return Vector2(get_shovel_width(level) * 0.5, maxf(shovel_depth, 0.1) * 0.5)
 
 
-func get_shovel_crust_dps(level: int) -> float:
-	var idx: int = clampi(level - 1, 0, shovel_crust_time.size() - 1)
-	return 1.0 / maxf(shovel_crust_time[idx], 0.05)
-
-
 func get_shovel_loose_rate(level: int) -> float:
 	var idx: int = clampi(level - 1, 0, shovel_loose_rate.size() - 1)
 	return shovel_loose_rate[idx]
@@ -146,7 +143,7 @@ func get_shovel_loose_rate(level: int) -> float:
 func get_shovel_slowdown_scale(level: int, hit_crust: bool) -> float:
 	var base: float = shovel_crust_slowdown if hit_crust else shovel_snow_slowdown
 	var bonus: float = float(maxi(level - 1, 0)) * 0.015
-	return clampf(base + bonus, 0.65, 0.98)
+	return clampf(base + bonus, 0.55, 0.98)
 
 
 func get_blower_width(level: int) -> float:
@@ -167,10 +164,17 @@ func get_blower_loose_rate(level: int) -> float:
 	return blower_loose_rate[idx]
 
 
+func get_blower_crust_dps(level: int) -> float:
+	var idx: int = clampi(level, 0, blower_crust_dps.size() - 1)
+	return blower_crust_dps[idx]
+
+
 func get_blower_slowdown_scale(level: int, hit_crust: bool = false) -> float:
-	var base: float = (blower_snow_slowdown - 0.06) if hit_crust else blower_snow_slowdown
+	if hit_crust:
+		var crust_bonus: float = float(maxi(level - 1, 0)) * 0.035
+		return clampf(blower_crust_slowdown + crust_bonus, 0.45, 0.88)
 	var bonus: float = float(maxi(level - 1, 0)) * 0.012
-	return clampf(base + bonus, 0.75, 0.99)
+	return clampf(blower_snow_slowdown + bonus, 0.75, 0.99)
 
 
 func get_backpack_capacity(level: int) -> float:
