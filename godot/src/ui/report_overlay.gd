@@ -926,6 +926,9 @@ func scan_active_scene(main_scene: Node) -> Dictionary:
 		if dist_h != null:
 			result["objects"].append(_describe_node(dist_h, "objects", "Объекты", "Дальний снег / Горизонт"))
 
+	var ww: Node = main_scene.get_node_or_null("WinterWorld")
+	if ww != null:
+		result["objects"].append(_describe_node(ww, "objects", "Объекты", "Деревня и окружение (WinterWorld v10)"))
 	var fg: Node = main_scene.get_node_or_null("FlatGround")
 	if fg != null:
 		result["objects"].append(_describe_node(fg, "objects", "Объекты", "Промёрзшая земля"))

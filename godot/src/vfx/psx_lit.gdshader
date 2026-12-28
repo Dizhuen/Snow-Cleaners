@@ -8,6 +8,8 @@ uniform bool use_alpha_scissor = false;
 uniform float alpha_scissor_threshold : hint_range(0.0, 1.0) = 0.35;
 
 uniform vec3 emission_color : source_color = vec3(0.0);
+uniform sampler2D emission_tex : source_color, filter_nearest, repeat_enable;
+uniform bool use_emission_tex = false;
 uniform float emission_energy = 0.0;
 uniform float roughness_val : hint_range(0.0, 1.0) = 0.82;
 uniform float metallic_val : hint_range(0.0, 1.0) = 0.0;
@@ -75,7 +77,11 @@ void fragment() {
 	METALLIC = metallic_val;
 	SPECULAR = 0.20;
 	if (emission_energy > 0.001) {
-		EMISSION = psx_quantize_dither(emission_color, FRAGCOORD.xy) * emission_energy;
+		vec3 em_sample = use_emission_tex ? texture(emission_tex, snapped_uv).rgb : vec3(1.0);
+		vec3 em_final = em_sample * emission_color * emission_energy;
+		if (dot(em_final, em_final) > 0.0004) {
+			EMISSION = psx_quantize_dither(em_final, FRAGCOORD.xy);
+		}
 	}
 }
 

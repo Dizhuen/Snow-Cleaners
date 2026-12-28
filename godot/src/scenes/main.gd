@@ -8,6 +8,7 @@ extends Node3D
 
 const SNOW_CONFIG_RES: SnowConfig = preload("res://src/snow/snow_config.tres")
 const BALANCE_CONFIG_RES: UpgradeConfig = preload("res://src/data/balance_default.tres")
+const WINTER_WORLD_SCENE: PackedScene = preload("res://assets/models/winter_world/winter_world.glb")
 
 # Full 224x224 m playable open world (896x896 cells @ 0.25 m = 14x14 lazy-streamed chunks)
 const SNOW_GRID_CELLS: int = 896
@@ -36,6 +37,7 @@ var _particle_pool: SnowParticlePool = null
 var _clump_pool: SnowClumpPool = null
 var _sound_bank: GameSoundBank = null
 var _atmosphere_fx: WinterAtmosphereFX = null
+var _winter_world: Node3D = null
 
 var _stations: Array[UnloadStation] = []
 var _helpers: Array[HelperWorker] = []
@@ -83,6 +85,7 @@ var _replay_btn: Button = null
 
 func _ready() -> void:
 	_setup_audio()
+	_setup_winter_world()
 	_setup_snow_and_vfx()
 	_setup_stations()
 	if _snow_grid != null:
@@ -112,7 +115,7 @@ func _setup_atmosphere_fx() -> void:
 	_atmosphere_fx = WinterAtmosphereFX.new()
 	_atmosphere_fx.name = "WinterAtmosphereFX"
 	add_child(_atmosphere_fx)
-	_atmosphere_fx.setup(player, null, _stations)
+	_atmosphere_fx.setup(player, _winter_world, _stations)
 	var gm: MeshInstance3D = get_node_or_null("FlatGround/GroundMesh") as MeshInstance3D
 	if gm != null:
 		_flat_ground_mat = gm.get_surface_override_material(0) as ShaderMaterial
@@ -123,6 +126,17 @@ func _setup_atmosphere_fx() -> void:
 			_snow_renderer.set_dusk_factor(df)
 		if _flat_ground_mat != null:
 			_flat_ground_mat.set_shader_parameter("dusk_factor", df)
+
+
+func _setup_winter_world() -> void:
+	if _winter_world != null or WINTER_WORLD_SCENE == null:
+		return
+	_winter_world = WINTER_WORLD_SCENE.instantiate() as Node3D
+	if _winter_world == null:
+		return
+	_winter_world.name = "WinterWorld"
+	add_child(_winter_world)
+	PsxRetro.apply_world_psx(_winter_world)
 
 
 func _setup_audio() -> void:
