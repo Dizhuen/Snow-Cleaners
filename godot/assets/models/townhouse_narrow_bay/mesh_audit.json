@@ -1,0 +1,39 @@
+{
+  "asset": "townhouse_narrow_bay",
+  "objects": [
+    "townhouse_narrow_bay-col"
+  ],
+  "triangles": 24952,
+  "ngons": 0,
+  "boundary_edges": 0,
+  "non_manifold_edges": 0,
+  "loose_verts": 0,
+  "loose_edges": 0,
+  "degenerate_faces": 0,
+  "out_of_bounds_uv_faces": 0,
+  "material_slots": 1,
+  "materials": [
+    "Mat_TownhouseNarrowBay_Baked"
+  ],
+  "dimensions_m": [
+    6.44,
+    8.2225,
+    12.79
+  ],
+  "min_xyz_m": [
+    -3.22,
+    -4.2725,
+    -0.35
+  ],
+  "max_xyz_m": [
+    3.22,
+    3.95,
+    12.44
+  ],
+  "glb_size_bytes": 4635308,
+  "textures": {
+    "albedo": "2048x2048 sRGB (with baked AO & weathering)",
+    "emissive": "1024x1024 sRGB",
+    "roughness_metallic": "1024x1024 Non-Color (glTF packed)"
+  }
+}
