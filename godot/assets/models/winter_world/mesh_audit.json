@@ -1,0 +1,34 @@
+{
+  "asset": "winter_world",
+  "version": "v9",
+  "blend_source": "winter_world_v9.blend",
+  "stripped_runtime_objects": 55,
+  "unique_meshes": 96,
+  "placed_mesh_objects": 836,
+  "unique_tris": 160006,
+  "instanced_tris_full_world": 771782,
+  "ngons": 0,
+  "zero_area_faces": 0,
+  "unused_materials": [],
+  "procedural_node_violations": [],
+  "negative_scale_objects": [],
+  "auto_grounded_adjustments": 0,
+  "floating_objects": [],
+  "deeply_buried_objects": [],
+  "collision_tags": {
+    "trimesh_col": 78,
+    "convex_convcol": 659,
+    "walkable_none": 99
+  },
+  "glb_verification": {
+    "file": "godot/assets/models/winter_world/winter_world.glb",
+    "size_kb": 6513.6,
+    "magic": "glTF",
+    "version": 2,
+    "byte_length": 6669960,
+    "nodes": 836,
+    "meshes": 96,
+    "materials": 55
+  },
+  "status": "PASS"
+}
