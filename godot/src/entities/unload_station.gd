@@ -296,12 +296,12 @@ func _build_visuals() -> void:
 		if model != null:
 			model.name = "StationModel"
 			_visual_root.add_child(model)
+			PsxRetro.apply_to_node(model, 224.0, 0.30, Vector2(320.0, 180.0), PackedStringArray(["Firebox_Embers"]))
 			_furnace_body = model.find_child("Furnace_Body", true, false) as Node3D
 			_embers_mesh = model.find_child("Firebox_Embers", true, false) as MeshInstance3D
 			_chimney_cap = model.find_child("Chimney_Cap", true, false) as Node3D
 			if _chimney_cap != null:
 				_chimney_cap_rest_pos = _chimney_cap.position
-
 	_embers_mat = StandardMaterial3D.new()
 	_embers_mat.albedo_color = Color(1.0, 0.62, 0.17, 1.0)
 	_embers_mat.roughness = 0.42

@@ -22,14 +22,38 @@ float vnoise(vec2 p) {
 	);
 }
 
+uniform float psx_color_levels = 31.0;
+uniform float psx_dither_strength : hint_range(0.0, 1.0) = 0.80;
+
+float bayer4x4(vec2 frag_xy) {
+	int x = int(mod(floor(frag_xy.x), 4.0));
+	int y = int(mod(floor(frag_xy.y), 4.0));
+	int idx = y * 4 + x;
+	const float m[16] = float[16](
+		0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
+		12.0/16.0, 4.0/16.0, 14.0/16.0,  6.0/16.0,
+		3.0/16.0, 11.0/16.0,  1.0/16.0,  9.0/16.0,
+		15.0/16.0, 7.0/16.0, 13.0/16.0,  5.0/16.0
+	);
+	return m[idx] - 0.5;
+}
+
+vec3 psx_quantize_dither(vec3 col, vec2 frag_xy) {
+	float b = bayer4x4(frag_xy) * (psx_dither_strength / max(psx_color_levels, 4.0));
+	return clamp(floor((col + b) * psx_color_levels + 0.5) / psx_color_levels, 0.0, 1.0);
+}
+
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
-	float n1 = vnoise(v_world_pos.xz * 0.9);
-	float n2 = vnoise(v_world_pos.xz * 3.8);
-	float n3 = vnoise(v_world_pos.xz * 12.0);
+	float cam_dist = length(CAMERA_POSITION_WORLD - v_world_pos);
+	float gdens = mix(14.0, 6.0, smoothstep(5.0, 26.0, cam_dist));
+	vec2 pxz = (floor(v_world_pos.xz * gdens) + 0.5) / gdens;
+	float n1 = vnoise(pxz * 0.9);
+	float n2 = vnoise(pxz * 3.8);
+	float n3 = vnoise(pxz * 12.0);
 	float frost = smoothstep(0.58, 0.86, n1 * 0.6 + n2 * 0.4);
 
 	vec3 stone_dark = mix(vec3(0.20, 0.24, 0.30), vec3(0.11, 0.15, 0.21), dusk_factor);
@@ -39,7 +63,7 @@ void fragment() {
 	vec3 col = mix(stone_dark, stone_light, n2 * 0.65 + n3 * 0.35);
 	col = mix(col, frost_col, frost * 0.42);
 
-	ALBEDO = col;
+	ALBEDO = psx_quantize_dither(col, FRAGCOORD.xy);
 	ROUGHNESS = mix(0.88, 0.52, frost);
 	METALLIC = 0.0;
 	SPECULAR = mix(0.18, 0.45, frost);

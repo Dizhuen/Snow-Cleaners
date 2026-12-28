@@ -80,6 +80,28 @@ vec2 crust_voronoi(vec2 p) {
 	return vec2(sqrt(md1), sqrt(md2) - sqrt(md1));
 }
 
+uniform vec2 psx_vertex_snap = vec2(320.0, 180.0);
+uniform float psx_color_levels = 31.0;
+uniform float psx_dither_strength : hint_range(0.0, 1.0) = 0.78;
+
+float bayer4x4(vec2 frag_xy) {
+	int x = int(mod(floor(frag_xy.x), 4.0));
+	int y = int(mod(floor(frag_xy.y), 4.0));
+	int idx = y * 4 + x;
+	const float m[16] = float[16](
+		0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
+		12.0/16.0, 4.0/16.0, 14.0/16.0,  6.0/16.0,
+		3.0/16.0, 11.0/16.0,  1.0/16.0,  9.0/16.0,
+		15.0/16.0, 7.0/16.0, 13.0/16.0,  5.0/16.0
+	);
+	return m[idx] - 0.5;
+}
+
+vec3 psx_quantize_dither(vec3 col, vec2 frag_xy) {
+	float b = bayer4x4(frag_xy) * (psx_dither_strength / max(psx_color_levels, 4.0));
+	return clamp(floor((col + b) * psx_color_levels + 0.5) / psx_color_levels, 0.0, 1.0);
+}
+
 void vertex() {
 	vec2 tex_uv = UV * uv_remap.xy + uv_remap.zw;
 	v_tex_uv = tex_uv;
@@ -91,6 +113,11 @@ void vertex() {
 	float disp_y = max(base_h + drift_wave * smoothstep(0.04, 0.28, base_h), 0.0);
 	VERTEX.y += disp_y;
 	v_world_pos = vec3(wp.x, wp.y + disp_y, wp.z);
+	vec4 clip_pos = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+	float cw = max(clip_pos.w, 0.001);
+	vec2 ndc = clip_pos.xy / cw;
+	clip_pos.xy = (floor(ndc * psx_vertex_snap + 0.5) / psx_vertex_snap) * cw;
+	POSITION = clip_pos;
 }
 
 void fragment() {
@@ -122,26 +149,28 @@ void fragment() {
 		(h_u - h_d) / max(step_world.y, 0.01)
 	));
 
-	// Distance attenuation for crisp close-up micro-detail without far aliasing
+	// Adaptive PS1 world-space texel density: crisp 16 texels/m up close, stepping to 7 texels/m at mid-range
 	float cam_dist = length(CAMERA_POSITION_WORLD - v_world_pos);
 	float detail_fade = 1.0 - smoothstep(14.0, 52.0, cam_dist);
+	float texel_density = mix(16.0, 7.0, smoothstep(5.0, 26.0, cam_dist));
+	vec2 psx_xz = (floor(v_world_pos.xz * texel_density) + 0.5) / texel_density;
 
-	// Procedural wind-sculpted sastrugi ripples & fine snow grain normals
-	float eps = 0.12;
-	float drift_c = snow_drift_height(v_world_pos.xz);
-	float drift_x = snow_drift_height(v_world_pos.xz + vec2(eps, 0.0));
-	float drift_z = snow_drift_height(v_world_pos.xz + vec2(0.0, eps));
+	// Procedural wind-sculpted sastrugi ripples & fine snow grain normals on adaptive PS1 texel grid
+	float eps = 0.14;
+	float drift_c = snow_drift_height(psx_xz);
+	float drift_x = snow_drift_height(psx_xz + vec2(eps, 0.0));
+	float drift_z = snow_drift_height(psx_xz + vec2(0.0, eps));
 	vec2 drift_grad = vec2(drift_c - drift_x, drift_c - drift_z) / eps;
 
-	float grain_c = vnoise(v_world_pos.xz * 6.5);
-	float grain_x = vnoise((v_world_pos.xz + vec2(0.04, 0.0)) * 6.5);
-	float grain_z = vnoise((v_world_pos.xz + vec2(0.0, 0.04)) * 6.5);
+	float grain_c = vnoise(psx_xz * 6.5);
+	float grain_x = vnoise((psx_xz + vec2(0.05, 0.0)) * 6.5);
+	float grain_z = vnoise((psx_xz + vec2(0.0, 0.05)) * 6.5);
 	vec2 grain_grad = vec2(grain_c - grain_x, grain_c - grain_z) * 1.6;
 
 	float crust_mask = smoothstep(0.16, 0.58, s_smooth.g);
 
-	// Crystalline Voronoi facets & fracture seams for dense crust
-	vec2 vor = crust_voronoi(v_world_pos.xz * 1.45);
+	// Crystalline Voronoi facets & fracture seams snapped to adaptive PS1 texel grid
+	vec2 vor = crust_voronoi(psx_xz * 1.45);
 	float crack_line = 1.0 - smoothstep(0.02, 0.10, vor.y);
 	float facet_shade = clamp(vor.x * 1.15, 0.0, 1.0);
 
@@ -213,10 +242,10 @@ void fragment() {
 		emission_col += highlight_color.rgb * (0.28 * pulse);
 	}
 
-	ALBEDO = col;
+	ALBEDO = psx_quantize_dither(col, FRAGCOORD.xy);
 	ALPHA = edge_alpha;
 	ROUGHNESS = mix(0.78 - drift_tone * 0.08, 0.18 + crack_line * 0.25, crust_mask);
 	METALLIC = 0.0;
 	SPECULAR = mix(0.32, 0.88, crust_mask);
-	EMISSION = emission_col;
+	EMISSION = psx_quantize_dither(emission_col, FRAGCOORD.xy);
 }
