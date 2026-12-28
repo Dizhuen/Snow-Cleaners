@@ -63,6 +63,30 @@ func _run() -> void:
 			t.assert_true(smodal.visible, "SettingsModal.open_modal() makes settings visible")
 			smodal.close_modal()
 			t.assert_true(not smodal.visible, "SettingsModal.close_modal() hides settings")
+		var roverlay: ReportOverlay = inst.get("_report_overlay") as ReportOverlay
+		t.assert_ne(roverlay, null, "main.tscn mounts ReportOverlay")
+		t.assert_ne(inst.get("_report_btn"), null, "GameHUD mounts ReportButton")
+		if roverlay != null:
+			roverlay.open_overlay()
+			t.assert_true(roverlay.visible, "ReportOverlay.open_overlay() makes report UI visible")
+			var cat: Dictionary = roverlay.scan_active_scene(inst)
+			t.assert_true((cat.get("objects", []) as Array).size() >= 4, "ReportOverlay scans active 3D scene objects")
+			t.assert_true((cat.get("shaders", []) as Array).size() >= 4, "ReportOverlay scans active .gdshader materials")
+			t.assert_true((cat.get("effects", []) as Array).size() >= 4, "ReportOverlay scans active VFX & world systems")
+			t.assert_true((cat.get("ui", []) as Array).size() >= 5, "ReportOverlay scans active HUD elements")
+			var sample_sh: Dictionary = (cat.get("shaders", []) as Array)[0] as Dictionary
+			roverlay.add_requirement(sample_sh, "Визуал/Шейдер", "Высокий", "Уменьшить размер пикселей вдали")
+			t.assert_eq(roverlay.get_requirements().size(), 1, "ReportOverlay stores added requirements")
+			var md_out: String = roverlay.build_markdown_report()
+			t.assert_true(md_out.contains("Уменьшить размер пикселей вдали"), "Markdown report contains requirement text")
+			var exp_res: Dictionary = roverlay.export_report_to_file(ProjectSettings.globalize_path("user://test_reports"))
+			t.assert_true(bool(exp_res.get("ok", false)), "ReportOverlay exports .md report file cleanly")
+			var exp_path: String = String(exp_res.get("path", ""))
+			t.assert_true(FileAccess.file_exists(exp_path), "Exported report .md file exists on disk")
+			if FileAccess.file_exists(exp_path):
+				DirAccess.remove_absolute(exp_path)
+			roverlay.close_overlay()
+			t.assert_true(not roverlay.visible, "ReportOverlay.close_overlay() hides report UI")
 
 		if sgrid != null:
 			t.assert_approx(sgrid.get_world_size().x, 224.0, 0.1, "Full open world snow grid spans 224m X")

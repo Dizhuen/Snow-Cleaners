@@ -64,6 +64,7 @@ var _joystick: TouchJoystick = null
 var _touch_controls: TouchControls = null
 var _upgrade_panel: UpgradePanel = null
 var _settings_modal: SettingsModal = null
+var _report_overlay: ReportOverlay = null
 var _minimap: WorldMinimap = null
 var _toast_panel: PanelContainer = null
 var _toast_label: Label = null
@@ -75,6 +76,7 @@ var _backpack_bar: ProgressBar = null
 var _coins_label: Label = null
 var _upgrades_btn: Button = null
 var _settings_btn: Button = null
+var _report_btn: Button = null
 var _completion_overlay: PanelContainer = null
 var _replay_btn: Button = null
 
@@ -263,6 +265,11 @@ func _setup_hud() -> void:
 		_upgrades_btn = top_row.get_node_or_null("UpgradesButton") as Button
 		UiTheme.style_button(_upgrades_btn, "glass", 14, 16)
 
+		_report_btn = top_row.get_node_or_null("ReportButton") as Button
+		UiTheme.style_button(_report_btn, "danger", 14, 15)
+		if _report_btn != null:
+			_report_btn.pressed.connect(_on_report_btn_pressed)
+
 		_settings_btn = top_row.get_node_or_null("SettingsButton") as Button
 		UiTheme.style_button(_settings_btn, "glass", 14, 20)
 		if _settings_btn != null:
@@ -301,6 +308,12 @@ func _setup_hud() -> void:
 	_settings_modal.reset_progress_confirmed.connect(reset_progress)
 	_settings_modal.closed.connect(_on_modal_closed)
 	root.add_child(_settings_modal)
+
+	_report_overlay = ReportOverlay.new()
+	_report_overlay.name = "ReportOverlay"
+	_report_overlay.setup(self)
+	_report_overlay.closed.connect(_on_modal_closed)
+	root.add_child(_report_overlay)
 
 	if _completion_overlay != null:
 		_completion_overlay.add_theme_stylebox_override(
@@ -375,6 +388,14 @@ func _on_upgrades_btn_pressed() -> void:
 	_upgrade_panel.toggle_panel()
 
 
+func _on_report_btn_pressed() -> void:
+	if _report_overlay == null:
+		return
+	if _sound_bank != null:
+		_sound_bank.play_ui_open()
+	_report_overlay.open_overlay()
+
+
 func _on_settings_btn_pressed() -> void:
 	if _settings_modal == null:
 		return
@@ -432,7 +453,7 @@ func _show_toast(msg: String, color: Color = UiTheme.COL_GOLD, duration: float =
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _settings_modal != null and _settings_modal.visible:
+	if (_settings_modal != null and _settings_modal.visible) or (_report_overlay != null and _report_overlay.visible):
 		return
 	if player != null and player.orbit_camera != null:
 		var joy_idx: int = _joystick.get_active_touch_index() if _joystick != null else -1

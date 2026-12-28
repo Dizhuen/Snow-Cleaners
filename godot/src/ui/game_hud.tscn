@@ -104,6 +104,12 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 16
 text = "Апгрейды"
 
+[node name="ReportButton" type="Button" parent="RootControl/TopRow"]
+custom_minimum_size = Vector2(114, 48)
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "РЕПОРТ"
+
 [node name="SettingsButton" type="Button" parent="RootControl/TopRow"]
 custom_minimum_size = Vector2(48, 48)
 layout_mode = 2
