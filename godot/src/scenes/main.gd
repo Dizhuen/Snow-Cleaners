@@ -15,8 +15,8 @@ const WORLD_CELL_SIZE: float = 0.25
 const WORLD_GRID_CENTER := Vector2(0.0, -14.0)
 const WORLD_MIN_XZ := Vector2(-106.0, -118.0)
 const WORLD_MAX_XZ := Vector2(106.0, 90.0)
-const SNOW_STREAM_ACTIVE_RADIUS: float = 34.0
-const SNOW_STREAM_LOD_RADIUS: float = 18.0
+const SNOW_STREAM_ACTIVE_RADIUS: float = 48.0
+const SNOW_STREAM_LOD_RADIUS: float = 24.0
 const PLAYER_SPAWN_XZ := Vector2(0.25, 1.75)
 
 const MAX_HELPERS: int = 6
