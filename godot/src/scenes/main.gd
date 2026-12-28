@@ -31,6 +31,7 @@ const SAVE_SLOT_ID: String = "main_world"
 
 var _snow_grid: SnowGridData = null
 var _snow_renderer: SnowBlanketRenderer = null
+var _flat_ground_mat: ShaderMaterial = null
 var _particle_pool: SnowParticlePool = null
 var _clump_pool: SnowClumpPool = null
 var _sound_bank: GameSoundBank = null
@@ -108,11 +109,16 @@ func _setup_atmosphere_fx() -> void:
 	_atmosphere_fx.name = "WinterAtmosphereFX"
 	add_child(_atmosphere_fx)
 	_atmosphere_fx.setup(player, null, _stations)
+	var gm: MeshInstance3D = get_node_or_null("FlatGround/GroundMesh") as MeshInstance3D
+	if gm != null:
+		_flat_ground_mat = gm.get_surface_override_material(0) as ShaderMaterial
 	if lookdev != null:
 		var df: float = lookdev.get_blend_factor()
 		_atmosphere_fx.set_dusk_factor(df)
 		if _snow_renderer != null:
 			_snow_renderer.set_dusk_factor(df)
+		if _flat_ground_mat != null:
+			_flat_ground_mat.set_shader_parameter("dusk_factor", df)
 
 
 func _setup_audio() -> void:
@@ -480,6 +486,8 @@ func _process(delta: float) -> void:
 			var df: float = lookdev.get_blend_factor()
 			_atmosphere_fx.set_dusk_factor(df)
 			_snow_renderer.set_dusk_factor(df)
+			if _flat_ground_mat != null:
+				_flat_ground_mat.set_shader_parameter("dusk_factor", df)
 		_atmosphere_fx.tick(delta, player.velocity)
 
 

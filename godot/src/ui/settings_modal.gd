@@ -35,16 +35,16 @@ func open_modal(sound_on: bool, haptics_on: bool, cycle_on: bool = true, phase_n
 	_cycle_enabled = cycle_on
 	_phase_label = phase_name
 	_sync_toggle_buttons()
-
-
-func set_phase_name(phase_name: String) -> void:
-	_phase_label = phase_name
-	_sync_toggle_buttons()
 	if _main_card != null:
 		_main_card.visible = true
 	if _confirm_card != null:
 		_confirm_card.visible = false
 	visible = true
+
+
+func set_phase_name(phase_name: String) -> void:
+	_phase_label = phase_name
+	_sync_toggle_buttons()
 
 
 func close_modal() -> void:

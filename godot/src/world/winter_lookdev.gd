@@ -52,19 +52,19 @@ const KEYFRAMES: Array[Dictionary] = [
 		"exp": 0.88, "night": 0.42,
 	},
 	{
-		"h": 9.0, # Crisp Winter Morning
-		"sky_top": Color("#4E88D8"), "sky_hor": Color("#C6DFF7"), "gnd_bot": Color("#789DD2"),
-		"amb_col": Color("#78A4E2"), "amb_en": 0.44,
-		"fog_col": Color("#C4DCF5"), "fog_den": 0.40, "fog_beg": 30.0, "fog_end": 172.0,
-		"sun_col": Color("#FFEBD0"), "sun_en": 0.88,
+		"h": 9.0, # Crisp Genshin Dragonspine Morning
+		"sky_top": Color("#2E76DC"), "sky_hor": Color("#BCE4FF"), "gnd_bot": Color("#7AA4DC"),
+		"amb_col": Color("#7AA8E8"), "amb_en": 0.44,
+		"fog_col": Color("#C2E4FF"), "fog_den": 0.36, "fog_beg": 34.0, "fog_end": 185.0,
+		"sun_col": Color("#FFF0D6"), "sun_en": 0.92,
 		"exp": 0.84, "night": 0.05,
 	},
 	{
-		"h": 13.0, # Bright Noon (calibrated, zero snow whiteout)
-		"sky_top": Color("#4480D4"), "sky_hor": Color("#CCE2F8"), "gnd_bot": Color("#7DA2D6"),
-		"amb_col": Color("#7CA8E4"), "amb_en": 0.46,
-		"fog_col": Color("#C8E0F7"), "fog_den": 0.38, "fog_beg": 32.0, "fog_end": 178.0,
-		"sun_col": Color("#FFF4E4"), "sun_en": 0.94,
+		"h": 13.0, # Bright Genshin Cerulean Noon
+		"sky_top": Color("#266ED6"), "sky_hor": Color("#C4E8FF"), "gnd_bot": Color("#7DA8E0"),
+		"amb_col": Color("#7EACEA"), "amb_en": 0.46,
+		"fog_col": Color("#C6E6FF"), "fog_den": 0.34, "fog_beg": 36.0, "fog_end": 190.0,
+		"sun_col": Color("#FFF6E6"), "sun_en": 0.96,
 		"exp": 0.83, "night": 0.0,
 	},
 	{

@@ -56,6 +56,13 @@ func _run() -> void:
 			inst.call("_on_upgrades_btn_pressed")
 			t.assert_eq(int(upanel.get("_coins")), 234, "Opening UpgradePanel immediately syncs live coins")
 			upanel.close_panel()
+		var smodal: SettingsModal = inst.get("_settings_modal") as SettingsModal
+		t.assert_ne(smodal, null, "main.tscn mounts SettingsModal")
+		if smodal != null:
+			smodal.open_modal(true, true, true, "День")
+			t.assert_true(smodal.visible, "SettingsModal.open_modal() makes settings visible")
+			smodal.close_modal()
+			t.assert_true(not smodal.visible, "SettingsModal.close_modal() hides settings")
 
 		if sgrid != null:
 			t.assert_approx(sgrid.get_world_size().x, 224.0, 0.1, "Full open world snow grid spans 224m X")
