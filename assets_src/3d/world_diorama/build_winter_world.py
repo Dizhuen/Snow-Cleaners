@@ -28,9 +28,9 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import hoyoverse_kit as kit_mod  # noqa: E402
 
-REPO_ROOT = Path("/tmp/snow-cleaners-world")
+REPO_ROOT = Path("/tmp/snow-cleaners-world") if Path("/tmp/snow-cleaners-world/godot/assets/models").exists() else SCRIPT_DIR.parents[2]
 MODELS_DIR = REPO_ROOT / "godot" / "assets" / "models"
-OUT_BLEND = SCRIPT_DIR / "winter_world_v9.blend"
+OUT_BLEND = SCRIPT_DIR / "winter_world_v10.blend"
 
 CLEAR_ZONES: list[tuple[str, float, float, float]] = [
     ("player_spawn", 0.25, -1.75, 3.6),
@@ -623,10 +623,85 @@ def import_glb_at(name: str, loc: tuple[float, float, float], rot_z_deg: float, 
         link_obj(o, col)
 
 
+
+
+def load_external_glb_mesh(
+    model_name: str, mesh_name: str, decimate_ratio: float | None = None, max_tex_px: int = 1024
+) -> bpy.types.Mesh | None:
+    """Import an existing pre-built .glb asset as a single Linked-Duplicate-ready Mesh datablock."""
+    glb = MODELS_DIR / model_name / f"{model_name}.glb"
+    if not glb.exists():
+        print(f"WARN: External model not found: {glb}")
+        return None
+    before_objs = set(bpy.data.objects)
+    before_imgs = set(bpy.data.images)
+    bpy.ops.import_scene.gltf(filepath=str(glb))
+    added = [o for o in bpy.data.objects if o not in before_objs]
+    added_imgs = [im for im in bpy.data.images if im not in before_imgs]
+    # Downscale 2K textures to 1024px for city-wide mobile VRAM budget (60 FPS on Realme 11 Pro 5G)
+    for im in added_imgs:
+        if im.size[0] > max_tex_px or im.size[1] > max_tex_px:
+            im.scale(min(im.size[0], max_tex_px), min(im.size[1], max_tex_px))
+            im.pack()
+    mesh_objs = [o for o in added if o.type == "MESH" and o.data]
+    if not mesh_objs:
+        for o in added:
+            bpy.data.objects.remove(o, do_unlink=True)
+        return None
+    bpy.context.view_layer.update()
+    for o in mesh_objs:
+        mw = o.matrix_world.copy()
+        if mw != Matrix.Identity(4):
+            o.data.transform(mw)
+            o.matrix_world = Matrix.Identity(4)
+    if len(mesh_objs) > 1:
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in mesh_objs:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = mesh_objs[0]
+        bpy.ops.object.join()
+    main_obj = mesh_objs[0]
+    if decimate_ratio is not None and 0.05 < decimate_ratio < 0.99:
+        mod = main_obj.modifiers.new(name="CityLOD", type="DECIMATE")
+        mod.decimate_type = "COLLAPSE"
+        mod.ratio = decimate_ratio
+        mod.use_collapse_triangulate = True
+        mod.delimit = {"UV", "MATERIAL"}
+        bpy.ops.object.select_all(action="DESELECT")
+        main_obj.select_set(True)
+        bpy.context.view_layer.objects.active = main_obj
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    # Clean any degenerate faces after decimation
+    bm = bmesh.new()
+    bm.from_mesh(main_obj.data)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    zero_faces = [f for f in bm.faces if f.calc_area() < 1e-8]
+    if zero_faces:
+        bmesh.ops.delete(bm, geom=zero_faces, context="FACES")
+    bm.to_mesh(main_obj.data)
+    bm.free()
+    mesh_data = main_obj.data
+    mesh_data.name = mesh_name
+    mesh_data.use_fake_user = True
+    for o in added:
+        if o.name in bpy.data.objects:
+            bpy.data.objects.remove(o, do_unlink=True)
+    return mesh_data
+
+
 def build_world() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = kit_mod.create_palette()
     kit = kit_mod.build_full_kit(mats)
+    # Load existing pre-built full-3D baked Mondstadt townhouse models from repository
+    for key, model_name, mname, fallback, dec_ratio in [
+        ("townhouse_main_baked", "townhouse_main", "Baked_Townhouse_Main", "townhouse_slate", None),
+        ("townhouse_narrow_bay_baked", "townhouse_narrow_bay", "Baked_Townhouse_NarrowBay", "townhouse_terracotta_compact", None),
+        ("townhouse_terracotta_baked", "townhouse_main_terracotta", "Baked_Townhouse_Terracotta", "townhouse_terracotta", 0.30),
+        ("townhouse_corner_turret_baked", "townhouse_corner_turret", "Baked_Townhouse_CornerTurret", "townhouse_corner_turret", 0.22),
+    ]:
+        ext_mesh = load_external_glb_mesh(model_name, mname, decimate_ratio=dec_ratio, max_tex_px=1024)
+        kit[key] = ext_mesh if ext_mesh is not None else kit[fallback]
 
     col_terrain = get_col("01_Terrain_Roads")
     col_arch = get_col("02_Architecture_Districts")
@@ -715,36 +790,36 @@ def build_world() -> None:
     def place_bldg(name: str, key: str, x: float, y: float, rz: float = 0.0, sc: float = 1.0) -> None:
         place_inst(name, kit[key], (x, y, terrain_height(x, y)), col_arch, (0.0, 0.0, rz), (sc, sc, sc))
 
-    place_bldg("D0_North_Townhouse", "townhouse_terracotta", 0.5, 10.6, 0.0)
-    place_bldg("D0_NW_CornerTurret", "townhouse_corner_turret", -11.4, 9.8, 0.0)
-    place_bldg("D0_West_SlateHouse", "townhouse_slate", -14.2, -7.8, -90.0)
+    place_bldg("D0_North_Townhouse", "townhouse_terracotta_baked", 2.0, 11.2, 0.0)
+    place_bldg("D0_NW_CornerTurret", "townhouse_corner_turret_baked", -11.8, 10.2, 0.0)
+    place_bldg("D0_West_SlateHouse", "townhouse_main_baked", -14.2, -7.8, -90.0)
 
-    place_bldg("D0b_North_01", "townhouse_slate", 22.0, 6.8, 2.0)
+    place_bldg("D0b_North_01", "townhouse_main_baked", 22.0, 6.8, 2.0)
     place_bldg("D0b_North_02", "townhouse_l_wing", 33.8, 8.2, -2.0)
-    place_bldg("D0b_North_03", "townhouse_slate", 45.5, 6.6, 4.0)
-    place_bldg("D0b_North_04", "townhouse_terracotta_compact", 56.2, 7.2, -2.0)
-    place_bldg("D0b_South_01", "townhouse_terracotta_compact", 22.4, -10.4, 178.0)
-    place_bldg("D0b_South_02", "townhouse_slate", 34.2, -9.8, 183.0)
+    place_bldg("D0b_North_03", "townhouse_narrow_bay_baked", 45.5, 6.8, 4.0)
+    place_bldg("D0b_North_04", "townhouse_main_baked", 56.2, 7.2, -2.0)
+    place_bldg("D0b_South_01", "townhouse_narrow_bay_baked", 22.4, -10.4, 178.0)
+    place_bldg("D0b_South_02", "townhouse_main_baked", 34.2, -9.8, 183.0)
     place_bldg("D0b_South_03", "townhouse_clock_turret", 46.2, -10.4, 177.0)
-    place_bldg("D0b_South_04", "townhouse_slate", 57.0, -9.8, 182.0)
+    place_bldg("D0b_South_04", "townhouse_narrow_bay_baked", 57.0, -9.8, 182.0)
 
     place_bldg("D1_Bakery_01", "townhouse_bakery", -4.0, -24.8, 180.0)
-    place_bldg("D1_CornerTurret_Main", "townhouse_corner_turret", 21.5, -25.2, 90.0)
+    place_bldg("D1_CornerTurret_Main", "townhouse_corner_turret_baked", 21.5, -26.6, 90.0)
     place_bldg("D1_Bakery_02", "townhouse_bakery", 35.8, -24.4, 178.0)
-    place_bldg("D1_East_Slate", "townhouse_slate", 50.8, -25.0, 184.0)
-    place_bldg("D1_West_Terracotta", "townhouse_terracotta", -17.0, -25.0, 176.0)
-    place_bldg("D1_SouthRow_01", "townhouse_slate", -8.5, -48.0, 3.0)
+    place_bldg("D1_East_Slate", "townhouse_main_baked", 50.8, -25.0, 184.0)
+    place_bldg("D1_West_Terracotta", "townhouse_terracotta_baked", -17.2, -25.8, 176.0)
+    place_bldg("D1_SouthRow_01", "townhouse_narrow_bay_baked", -8.5, -48.0, 3.0)
     place_bldg("D1_SouthRow_02", "townhouse_clock_turret", 2.5, -48.6, -2.0)
     place_bldg("D1_SouthRow_03", "townhouse_bakery", 24.5, -48.2, 2.0)
     place_bldg("D1_SouthRow_04", "townhouse_l_wing", 38.5, -48.4, 180.0)
-    place_bldg("D1_SouthRow_05", "townhouse_terracotta", 51.5, -48.4, 5.0)
+    place_bldg("D1_SouthRow_05", "townhouse_terracotta_baked", 51.8, -48.8, 5.0)
 
     place_bldg("D3_TownHall", "town_hall", 24.0, 49.5, 0.0)
-    place_bldg("D3_West_CornerTurret", "townhouse_corner_turret", 4.8, 37.5, -90.0)
-    place_bldg("D3_West_Slate", "townhouse_slate", 4.6, 25.0, -90.0)
-    place_bldg("D3_East_Terracotta", "townhouse_terracotta", 44.5, 36.5, 90.0)
+    place_bldg("D3_West_CornerTurret", "townhouse_corner_turret_baked", 3.8, 37.5, -90.0)
+    place_bldg("D3_West_Slate", "townhouse_narrow_bay_baked", 4.6, 25.0, -90.0)
+    place_bldg("D3_East_Terracotta", "townhouse_terracotta_baked", 45.5, 36.5, 90.0)
     place_bldg("D3_East_Bakery", "townhouse_bakery", 44.5, 24.5, 90.0)
-    place_bldg("D3_NE_CornerTurret", "townhouse_corner_turret", 41.5, 48.0, 180.0)
+    place_bldg("D3_NE_CornerTurret", "townhouse_corner_turret_baked", 43.2, 48.5, 180.0)
     place_inst("D3_Square_Fountain", kit["square_fountain"], (24.0, 35.5, terrain_height(24.0, 35.5)), col_story)
     place_inst("D3_Festive_Tree", kit["festive_tree"], (32.5, 33.0, terrain_height(32.5, 33.0)), col_story)
 
@@ -763,7 +838,7 @@ def build_world() -> None:
         place_bldg(cname, ckey, cx, cy, crz, csc)
 
     place_bldg("D5_Municipal_Garage", "municipal_garage", -20.0, -78.5, 0.0)
-    place_bldg("D5_Depot_Office", "townhouse_terracotta_compact", 3.5, -77.0, 180.0)
+    place_bldg("D5_Depot_Office", "townhouse_main_baked", 3.5, -77.0, 180.0)
     place_bldg("D5_Depot_WestHouse", "alpine_chalet_slate", -44.0, -77.5, 16.0)
 
     place_bldg("D6_CableCar_Station", "cable_car_station", 66.0, 101.0, 12.0)

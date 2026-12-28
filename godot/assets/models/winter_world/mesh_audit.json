@@ -1,34 +1,43 @@
 {
   "asset": "winter_world",
-  "version": "v9",
-  "blend_source": "winter_world_v9.blend",
+  "version": "v10",
+  "blend_source": "winter_world_v10.blend",
+  "integrated_prebuilt_models": [
+    "townhouse_main",
+    "townhouse_narrow_bay",
+    "townhouse_main_terracotta",
+    "townhouse_corner_turret"
+  ],
   "stripped_runtime_objects": 55,
   "unique_meshes": 96,
+  "collision_proxy_meshes": 4,
   "placed_mesh_objects": 836,
-  "unique_tris": 160006,
-  "instanced_tris_full_world": 771782,
+  "unique_tris": 252841,
+  "instanced_tris_full_world": 1210330,
   "ngons": 0,
   "zero_area_faces": 0,
   "unused_materials": [],
   "procedural_node_violations": [],
   "negative_scale_objects": [],
-  "auto_grounded_adjustments": 0,
+  "auto_grounded_adjustments": 7,
   "floating_objects": [],
   "deeply_buried_objects": [],
   "collision_tags": {
-    "trimesh_col": 78,
-    "convex_convcol": 659,
-    "walkable_none": 99
+    "trimesh_col": 56,
+    "colonly_proxies": 19,
+    "convex_convcol": 657,
+    "walkable_none": 104
   },
   "glb_verification": {
     "file": "godot/assets/models/winter_world/winter_world.glb",
-    "size_kb": 6513.6,
+    "size_kb": 17945.7,
     "magic": "glTF",
     "version": 2,
-    "byte_length": 6669960,
-    "nodes": 836,
-    "meshes": 96,
-    "materials": 55
+    "byte_length": 18376444,
+    "nodes": 855,
+    "meshes": 100,
+    "materials": 60,
+    "images": 13
   },
   "status": "PASS"
 }
