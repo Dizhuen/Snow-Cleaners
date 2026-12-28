@@ -1,0 +1,40 @@
+{
+  "asset": "townhouse_corner_turret",
+  "objects": [
+    "townhouse_corner_turret-col"
+  ],
+  "triangles": 177136,
+  "ngons": 0,
+  "boundary_edges": 0,
+  "non_manifold_edges": 0,
+  "loose_verts": 0,
+  "loose_edges": 0,
+  "degenerate_faces": 0,
+  "out_of_bounds_uv_faces": 0,
+  "material_slots": 2,
+  "materials": [
+    "Mat_TownhouseCornerTurret_Baked",
+    "Mat_ClockFace_Dial"
+  ],
+  "dimensions_m": [
+    12.1629,
+    11.4949,
+    15.01
+  ],
+  "min_xyz_m": [
+    -5.24,
+    -6.2549,
+    -0.35
+  ],
+  "max_xyz_m": [
+    6.9229,
+    5.24,
+    14.66
+  ],
+  "glb_size_bytes": 20614080,
+  "textures": {
+    "albedo": "2048x2048 sRGB (baked AO, painterly mottling, Roman-numeral clock dial, vertex colors)",
+    "emissive": "1024x1024 sRGB (all 360-deg windows + wall/street lanterns)",
+    "roughness_metallic": "1024x1024 Non-Color (glTF packed ORM)"
+  }
+}
