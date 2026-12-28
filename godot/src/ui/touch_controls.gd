@@ -27,7 +27,7 @@ func _build_buttons() -> void:
 	add_child(vbox)
 
 	_tool_btn = Button.new()
-	_tool_btn.text = "⛏ Лопата"
+	_tool_btn.text = "▲ Лопата"
 	_tool_btn.custom_minimum_size = Vector2(176.0, 56.0)
 	_tool_btn.visible = false
 	UiTheme.style_button(_tool_btn, "cyan", 16, 17)
@@ -44,10 +44,10 @@ func update_tool_state(active_tool: int, blower_unlocked: bool, _auto_select: bo
 	if not blower_unlocked:
 		return
 	if active_tool == ToolController.ToolType.BLOWER:
-		_tool_btn.text = "❄ Уборщик"
+		_tool_btn.text = "✦ Уборщик"
 		UiTheme.style_button(_tool_btn, "cyan", 16, 17)
 	else:
-		_tool_btn.text = "⛏ Лопата"
+		_tool_btn.text = "▲ Лопата"
 		UiTheme.style_button(_tool_btn, "glass", 16, 17)
 
 

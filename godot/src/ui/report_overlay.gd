@@ -148,8 +148,8 @@ func _build_ui() -> void:
 	_picker_bar.visible = false
 	_picker_bar.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_picker_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_picker_bar.offset_top = 14.0
-	_picker_bar.offset_bottom = 72.0
+	_picker_bar.offset_top = 74.0
+	_picker_bar.offset_bottom = 128.0
 	_picker_bar.add_theme_stylebox_override(
 		"panel",
 		UiTheme.make_glass_panel(16, UiTheme.COL_CYAN, Color(0.05, 0.10, 0.19, 0.94), 18.0, 10.0, 2)
@@ -843,7 +843,7 @@ func _find_deepest_control_at(node: Node, pos: Vector2) -> Control:
 			if deeper != null:
 				return deeper
 			if c.get_global_rect().has_point(pos):
-				if c is Button or c is PanelContainer or c.name in ["WorldMinimap", "VirtualJoystick", "TouchControls"]:
+				if c is Button or c is PanelContainer or c.name == "WorldMinimap":
 					best = c
 					break
 		else:

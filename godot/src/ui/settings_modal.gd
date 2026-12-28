@@ -24,7 +24,7 @@ var _phase_btn: Button = null
 
 func _ready() -> void:
 	visible = false
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_ui()
 
@@ -55,13 +55,13 @@ func close_modal() -> void:
 func _build_ui() -> void:
 	# Translucent backdrop dimmer
 	var dimmer := ColorRect.new()
-	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dimmer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dimmer.color = Color(0.02, 0.04, 0.09, 0.58)
 	dimmer.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dimmer)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
 	# --- Main Settings Card ---
@@ -181,16 +181,16 @@ func _build_ui() -> void:
 
 func _sync_toggle_buttons() -> void:
 	if _sound_btn != null:
-		_sound_btn.text = "🔊 Звук: ВКЛ" if _sound_enabled else "🔇 Звук: ВЫКЛ"
+		_sound_btn.text = "♪ Звук: ВКЛ" if _sound_enabled else "× Звук: ВЫКЛ"
 		UiTheme.style_button(_sound_btn, "cyan" if _sound_enabled else "glass", 14, 17)
 	if _haptics_btn != null:
-		_haptics_btn.text = "📳 Вибрация: ВКЛ" if _haptics_enabled else "📳 Вибрация: ВЫКЛ"
+		_haptics_btn.text = "◆ Вибрация: ВКЛ" if _haptics_enabled else "◇ Вибрация: ВЫКЛ"
 		UiTheme.style_button(_haptics_btn, "mint" if _haptics_enabled else "glass", 14, 17)
 	if _cycle_btn != null:
-		_cycle_btn.text = "🕒 Цикл дня/ночи: ВКЛ" if _cycle_enabled else "⏸ Цикл дня/ночи: ПАУЗА"
+		_cycle_btn.text = "● Цикл дня/ночи: ВКЛ" if _cycle_enabled else "■ Цикл дня/ночи: ПАУЗА"
 		UiTheme.style_button(_cycle_btn, "cyan" if _cycle_enabled else "glass", 14, 17)
 	if _phase_btn != null:
-		_phase_btn.text = "☀ Время суток: %s (сменить)" % _phase_label
+		_phase_btn.text = "✦ Время суток: %s (сменить)" % _phase_label
 		UiTheme.style_button(_phase_btn, "glass", 14, 17)
 
 

@@ -162,15 +162,11 @@ func _build_lantern_halos_and_embers(world_root: Node3D, stations: Array) -> voi
 		emm.instance_count = EMBER_COUNT
 		var emesh := QuadMesh.new()
 		emesh.size = Vector2(0.11, 0.11)
-		var emat := StandardMaterial3D.new()
-		emat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		emat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		emat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		emat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		emat.albedo_color = Color(1.0, 0.62, 0.18, 0.92)
-		emat.emission_enabled = true
-		emat.emission = Color(1.0, 0.55, 0.14)
-		emat.emission_energy_multiplier = 2.6
+		var emat := ShaderMaterial.new()
+		emat.shader = SOFT_PARTICLE_SHADER
+		emat.set_shader_parameter("tint_color", Color(1.0, 0.66, 0.22, 0.95))
+		emat.set_shader_parameter("softness", 0.86)
+		emat.set_shader_parameter("use_additive_glow", 1.0)
 		emesh.material = emat
 		emm.mesh = emesh
 

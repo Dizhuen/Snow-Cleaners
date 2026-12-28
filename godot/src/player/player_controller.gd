@@ -254,6 +254,7 @@ func _update_tool_visual_scale() -> void:
 		return
 	var cfg: UpgradeConfig = tool_controller.config
 	if shovel_visual != null:
+		shovel_visual.position.x = 0.34
 		shovel_visual.position.z = cfg.shovel_forward_offset
 	if shovel_blade_mesh != null:
 		var sw: float = cfg.get_shovel_width(tool_controller.shovel_level)

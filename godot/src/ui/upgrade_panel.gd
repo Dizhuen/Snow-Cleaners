@@ -48,8 +48,8 @@ const BRANCH_TITLES: Dictionary = {
 }
 
 const BRANCH_ICONS: Dictionary = {
-	&"shovel": "⛏",
-	&"blower": "❄",
+	&"shovel": "▲",
+	&"blower": "✦",
 	&"backpack": "🎒",
 	&"move_speed": "👢",
 	&"snow_value": "💰",

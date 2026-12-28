@@ -88,6 +88,8 @@ func _ready() -> void:
 	if _snow_grid != null:
 		_snow_grid.rebuild_district_stats()
 	_setup_player()
+	if _snow_grid != null and player != null:
+		_snow_grid.clear_spawn_area(player.global_position, 2.2)
 	_setup_atmosphere_fx()
 	_setup_hud()
 	if not _is_headless():
@@ -518,7 +520,8 @@ func _physics_process(delta: float) -> void:
 
 	var tc: ToolController = player.tool_controller
 	var is_blowing_now: bool = false
-	if tc != null:
+	var is_moving: bool = player.velocity.length_squared() > 0.04
+	if tc != null and is_moving:
 		var work: Dictionary = tc.tick_work(
 			delta,
 			_snow_grid,

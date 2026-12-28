@@ -36,15 +36,16 @@ func _ready() -> void:
 	_colors.resize(MAX_CLUMPS)
 
 	var sphere := SphereMesh.new()
-	sphere.radius = 0.14
-	sphere.height = 0.24
-	sphere.radial_segments = 8
-	sphere.rings = 5
+	sphere.radius = 0.068
+	sphere.height = 0.115
+	sphere.radial_segments = 6
+	sphere.rings = 4
 
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.albedo_color = Color.WHITE
-	mat.roughness = 0.82
+	mat.roughness = 0.96
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	mat.metallic = 0.0
 
 	_mm = MultiMesh.new()
@@ -83,7 +84,7 @@ func spawn_collect_clump(
 	_ages[slot] = 0.0
 	_durations[slot] = _rng.randf_range(0.28, 0.40)
 	_arc_heights[slot] = _rng.randf_range(0.85, 1.35)
-	_base_scales[slot] = _rng.randf_range(0.85, 1.25)
+	_base_scales[slot] = _rng.randf_range(0.60, 0.92)
 	_colors[slot] = Color(0.62, 0.84, 0.99, 1.0) if is_crust else Color(0.97, 0.99, 1.0, 1.0)
 	_active_count += 1
 
@@ -104,7 +105,7 @@ func spawn_unload_clump(from_pos: Vector3, to_pos: Vector3) -> void:
 	_ages[slot] = 0.0
 	_durations[slot] = _rng.randf_range(0.30, 0.44)
 	_arc_heights[slot] = _rng.randf_range(1.25, 1.85)
-	_base_scales[slot] = _rng.randf_range(0.95, 1.35)
+	_base_scales[slot] = _rng.randf_range(0.68, 0.98)
 	_colors[slot] = Color(0.96, 0.99, 1.0, 1.0)
 	_active_count += 1
 
