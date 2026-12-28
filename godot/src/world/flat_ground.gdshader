@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_back, ambient_light_disabled;
+render_mode blend_mix, depth_draw_opaque, cull_back;
 
 uniform float dusk_factor = 0.0;
 
@@ -27,29 +27,20 @@ void vertex() {
 }
 
 void fragment() {
-	// Stylized painterly Dragonspine slate-indigo ground with crisp frost patches
-	float n1 = vnoise(v_world_pos.xz * 0.55);
-	float n2 = vnoise(v_world_pos.xz * 2.2);
-	float band = smoothstep(0.32, 0.66, n1 * 0.65 + n2 * 0.35);
-	float frost = smoothstep(0.66, 0.78, n1 * 0.55 + n2 * 0.45);
+	float n1 = vnoise(v_world_pos.xz * 0.9);
+	float n2 = vnoise(v_world_pos.xz * 3.8);
+	float n3 = vnoise(v_world_pos.xz * 12.0);
+	float frost = smoothstep(0.58, 0.86, n1 * 0.6 + n2 * 0.4);
 
-	vec3 slate_dark = mix(vec3(0.34, 0.42, 0.56), vec3(0.12, 0.16, 0.26), dusk_factor);
-	vec3 slate_mid = mix(vec3(0.48, 0.56, 0.72), vec3(0.18, 0.24, 0.36), dusk_factor);
-	vec3 frost_col = mix(vec3(0.66, 0.78, 0.94), vec3(0.38, 0.52, 0.72), dusk_factor);
+	vec3 stone_dark = mix(vec3(0.20, 0.24, 0.30), vec3(0.11, 0.15, 0.21), dusk_factor);
+	vec3 stone_light = mix(vec3(0.31, 0.36, 0.44), vec3(0.18, 0.23, 0.31), dusk_factor);
+	vec3 frost_col = mix(vec3(0.62, 0.72, 0.84), vec3(0.38, 0.50, 0.66), dusk_factor);
 
-	vec3 col = mix(slate_dark, slate_mid, band);
-	col = mix(col, frost_col, frost * 0.45);
+	vec3 col = mix(stone_dark, stone_light, n2 * 0.65 + n3 * 0.35);
+	col = mix(col, frost_col, frost * 0.42);
 
 	ALBEDO = col;
-	ROUGHNESS = 1.0;
+	ROUGHNESS = mix(0.88, 0.52, frost);
 	METALLIC = 0.0;
-	SPECULAR = 0.0;
-	vec3 sh = mix(vec3(0.56, 0.66, 0.88), vec3(0.26, 0.36, 0.56), dusk_factor);
-	EMISSION = col * sh * 0.62;
-}
-
-void light() {
-	float ndl = dot(NORMAL, LIGHT);
-	float cel = smoothstep(-0.05, 0.25, ndl * mix(0.55, 1.0, ATTENUATION));
-	DIFFUSE_LIGHT += ALBEDO * min(LIGHT_COLOR, vec3(1.08)) * cel * 0.44;
+	SPECULAR = mix(0.18, 0.45, frost);
 }
