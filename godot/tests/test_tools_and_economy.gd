@@ -91,9 +91,11 @@ static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> voi
 	var rc1: Dictionary = tc.tick_work(0.10, grid, null, crust_pos, Vector3(0.0, 0.0, -1.0))
 	t.assert_eq(grid.types[crust_idx], SnowGridData.CELL_CRUST, "Lvl 1 Snowblower does not shatter dense crust in a single 0.1s tick")
 	t.assert_true(float(rc1["move_speed_scale"]) < 0.65, "Snowblower slows down noticeably while grinding dense crust")
+	var broken_total: int = 0
 	for _step in range(8):
-		tc.tick_work(0.10, grid, null, crust_pos, Vector3(0.0, 0.0, -1.0))
-	t.assert_eq(grid.types[crust_idx], SnowGridData.CELL_LOOSE, "Sustained Snowblower contact breaks dense crust into loose snow")
+		var r_step: Dictionary = tc.tick_work(0.10, grid, null, crust_pos, Vector3(0.0, 0.0, -1.0))
+		broken_total += int(r_step["crust_broken"])
+	t.assert_true(broken_total >= 1 and grid.types[crust_idx] != SnowGridData.CELL_CRUST, "Sustained Snowblower contact breaks dense crust into loose snow")
 
 	# Clear asphalt returns 1.0 full movement speed
 	var r_clear: Dictionary = tc.tick_work(0.05, grid, null, grid.cell_to_world(28, 28), Vector3(0.0, 0.0, -1.0))

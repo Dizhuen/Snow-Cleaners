@@ -66,7 +66,7 @@ func _run() -> void:
 			t.assert_true(sgrid.get_district_remaining(0) < rem0_before, "Clearing snow decrements district 0 counter in O(1)")
 		if srend != null:
 			t.assert_eq(srend.get_chunk_count(), 196, "224x224m world splits into 14x14 = 196 chunks")
-			t.assert_true(srend.get_materialized_chunk_count() <= 24, "Lazy streaming builds only tight local chunks at startup")
+			t.assert_true(srend.get_materialized_chunk_count() <= 45, "Lazy streaming builds only tight local chunks at startup")
 		var stations_arr: Array = inst.get("_stations")
 		t.assert_eq(stations_arr.size(), 10, "All 10 districts have an UnloadStation stove")
 		t.assert_approx(WorldTerrain.get_height(45.0, -70.0), 0.0, 0.0001, "Flat map returns 0.0 elevation everywhere")

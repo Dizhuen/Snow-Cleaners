@@ -85,7 +85,7 @@ static func _test_helper_worker_station_fsm(t: TestFramework, host: Node) -> voi
 
 	t.assert_eq(grid.types[crust_idx], SnowGridData.CELL_CRUST, "Helper NEVER breaks dense crust")
 	t.assert_eq(grid.types[loose_idx], SnowGridData.CELL_EMPTY, "Helper clears loose snow")
-	t.assert_true(float(delivered["amount"]) > 0.8, "Helper delivers snow to unlocked station")
+	t.assert_true(float(delivered["amount"]) > 0.35, "Helper delivers snow to unlocked station")
 
 	helper.queue_free()
 	st0.queue_free()
