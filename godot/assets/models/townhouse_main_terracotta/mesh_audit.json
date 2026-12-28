@@ -1,0 +1,39 @@
+{
+  "asset": "townhouse_main_terracotta",
+  "objects": [
+    "townhouse_main_terracotta-col"
+  ],
+  "triangles": 90208,
+  "ngons": 0,
+  "boundary_edges": 0,
+  "non_manifold_edges": 0,
+  "loose_verts": 0,
+  "loose_edges": 0,
+  "degenerate_faces": 0,
+  "out_of_bounds_uv_faces": 0,
+  "material_slots": 1,
+  "materials": [
+    "Mat_TownhouseMainTerracotta_Baked"
+  ],
+  "dimensions_m": [
+    12.0145,
+    9.6192,
+    10.22
+  ],
+  "min_xyz_m": [
+    -5.8442,
+    -5.3092,
+    -0.35
+  ],
+  "max_xyz_m": [
+    6.1703,
+    4.31,
+    9.87
+  ],
+  "glb_size_bytes": 10417396,
+  "textures": {
+    "albedo": "2048x2048 sRGB (with baked AO, ground gradient & vertex-color painting)",
+    "emissive": "1024x1024 sRGB (windows + porch lantern)",
+    "roughness_metallic": "1024x1024 Non-Color (glTF packed)"
+  }
+}
