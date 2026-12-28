@@ -7,10 +7,12 @@ extends Node3D
 ## - Automatic zero-cost hiding of completely cleared or out-of-range chunks
 
 const SHADER_PATH: String = "res://src/snow/snow_blanket.gdshader"
+const DISTANT_SHADER_PATH: String = "res://src/snow/distant_snow.gdshader"
 const CHUNK_CELLS: int = SnowGridData.CHUNK_SIZE_CELLS
-const MESH_SUBDIV_HI: int = 28
-const MESH_SUBDIV_LOD: int = 12
-const MAX_CHUNKS_BUILT_PER_TICK: int = 1
+const MESH_SUBDIV_HI: int = 36
+const MESH_SUBDIV_LOD: int = 14
+const MAX_CHUNKS_BUILT_PER_TICK: int = 3
+const MACRO_TEX_SIZE: int = 112
 
 
 class SnowChunk extends RefCounted:
@@ -48,6 +50,12 @@ var _dusk_factor: float = 0.0
 var _use_terrain_height: bool = false
 var _sync_count: int = 0
 var _last_updated_chunks: int = 0
+var _distant_mesh: MeshInstance3D = null
+var _distant_material: ShaderMaterial = null
+var _macro_image: Image = null
+var _macro_texture: ImageTexture = null
+var _macro_bytes: PackedByteArray = PackedByteArray()
+var _macro_dirty: bool = false
 
 
 func build(
@@ -112,6 +120,7 @@ func build(
 					_update_chunk_visibility(chunk)
 					built_now += 1
 
+	_build_distant_horizon(initial_focus, active_radius)
 	_grid.clear_dirty()
 	_sync_count = 1
 	_last_updated_chunks = built_now
@@ -172,6 +181,7 @@ func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool
 				_write_chunk_texture(chunk)
 		chunk.texture.update(chunk.image)
 		chunk.needs_upload = false
+		_update_macro_region_for_chunk(chunk)
 		_update_chunk_visibility(chunk)
 		if max_chunks > 0:
 			_grid.clear_dirty_chunk(chunk.coord)
@@ -180,6 +190,10 @@ func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool
 	if max_chunks <= 0:
 		_grid.clear_dirty()
 
+	if _macro_dirty and _macro_texture != null and _macro_image != null:
+		_macro_image.set_data(MACRO_TEX_SIZE, MACRO_TEX_SIZE, false, Image.FORMAT_RGB8, _macro_bytes)
+		_macro_texture.update(_macro_image)
+		_macro_dirty = false
 	_last_updated_chunks = updated_count
 	if updated_count > 0:
 		_sync_count += 1
@@ -189,6 +203,9 @@ func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool
 
 func update_streaming_focus(focus_pos: Vector3, active_radius: float = 48.0, lod_radius: float = 24.0) -> void:
 	## Open-world distance culling, throttled lazy chunk materialization, and LOD switching.
+	if _distant_material != null:
+		_distant_material.set_shader_parameter("focus_world_pos", focus_pos)
+		_distant_material.set_shader_parameter("active_radius", active_radius)
 	if _chunk_list.is_empty():
 		return
 	var active_sq: float = active_radius * active_radius
@@ -448,6 +465,14 @@ func _clear_chunks() -> void:
 	for chunk in _chunk_list:
 		if chunk.mesh_instance != null and is_instance_valid(chunk.mesh_instance):
 			chunk.mesh_instance.queue_free()
+	if _distant_mesh != null and is_instance_valid(_distant_mesh):
+		_distant_mesh.queue_free()
+	_distant_mesh = null
+	_distant_material = null
+	_macro_image = null
+	_macro_texture = null
+	_macro_bytes = PackedByteArray()
+	_macro_dirty = false
 	_chunks.clear()
 	_chunk_list.clear()
 	_shared_mesh_hi = null
@@ -459,6 +484,136 @@ func set_dusk_factor(dusk: float) -> void:
 	if absf(_dusk_factor - d) < 0.005:
 		return
 	_dusk_factor = d
+	if _distant_material != null:
+		_distant_material.set_shader_parameter("dusk_factor", d)
 	for chunk in _chunk_list:
 		if chunk.material != null:
 			chunk.material.set_shader_parameter("dusk_factor", d)
+
+
+func _build_distant_horizon(initial_focus: Vector3, active_radius: float) -> void:
+	## Single-draw-call seamless far-field snow horizon so snow never pops in against bare ground.
+	if _grid == null:
+		return
+	var d_shader: Shader = load(DISTANT_SHADER_PATH) as Shader
+	if d_shader == null:
+		return
+
+	_macro_bytes = PackedByteArray()
+	_macro_bytes.resize(MACRO_TEX_SIZE * MACRO_TEX_SIZE * 3)
+	_rebuild_macro_snow_map()
+	_macro_image = Image.create_from_data(MACRO_TEX_SIZE, MACRO_TEX_SIZE, false, Image.FORMAT_RGB8, _macro_bytes)
+	_macro_texture = ImageTexture.create_from_image(_macro_image)
+
+	var wsize: Vector2 = _grid.get_world_size()
+	var worig: Vector2 = _grid.get_origin_offset()
+	var wcenter: Vector2 = worig + wsize * 0.5
+
+	var mat := ShaderMaterial.new()
+	mat.shader = d_shader
+	mat.set_shader_parameter("macro_snow_map", _macro_texture)
+	mat.set_shader_parameter("world_origin", worig)
+	mat.set_shader_parameter("world_size", wsize)
+	mat.set_shader_parameter("focus_world_pos", initial_focus)
+	mat.set_shader_parameter("active_radius", active_radius)
+	mat.set_shader_parameter("max_snow_height", _grid.config.max_height)
+	mat.set_shader_parameter("dusk_factor", _dusk_factor)
+	_distant_material = mat
+
+	var plane := PlaneMesh.new()
+	var horizon_span: float = maxf(maxf(wsize.x, wsize.y) + 180.0, 380.0)
+	plane.size = Vector2(horizon_span, horizon_span)
+	plane.subdivide_width = 48
+	plane.subdivide_depth = 48
+
+	var mi := MeshInstance3D.new()
+	mi.name = "DistantSnowHorizon"
+	mi.mesh = plane
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Vector3(wcenter.x, 0.0, wcenter.y)
+	add_child(mi)
+	_distant_mesh = mi
+
+
+func _rebuild_macro_snow_map() -> void:
+	if _grid == null or _macro_bytes.is_empty():
+		return
+	var gw: int = _grid.width
+	var gh: int = _grid.height
+	var types: PackedByteArray = _grid.types
+	var heights: PackedFloat32Array = _grid.heights
+	for mz in range(MACRO_TEX_SIZE):
+		var gz0: int = int(float(mz) * float(gh) / float(MACRO_TEX_SIZE))
+		var gz1: int = clampi(int(float(mz + 1) * float(gh) / float(MACRO_TEX_SIZE)), gz0 + 1, gh)
+		var step_z: int = maxi((gz1 - gz0) / 3, 1)
+		for mx in range(MACRO_TEX_SIZE):
+			var gx0: int = int(float(mx) * float(gw) / float(MACRO_TEX_SIZE))
+			var gx1: int = clampi(int(float(mx + 1) * float(gw) / float(MACRO_TEX_SIZE)), gx0 + 1, gw)
+			var step_x: int = maxi((gx1 - gx0) / 3, 1)
+			var loose_sum: float = 0.0
+			var crust_sum: float = 0.0
+			var samples: int = 0
+			var gz: int = gz0
+			while gz < gz1:
+				var row_off: int = gz * gw
+				var gx: int = gx0
+				while gx < gx1:
+					var idx: int = row_off + gx
+					var t: int = types[idx]
+					if t == SnowGridData.CELL_LOOSE:
+						loose_sum += clampf(heights[idx], 0.0, 1.0)
+					elif t == SnowGridData.CELL_CRUST:
+						crust_sum += clampf(heights[idx], 0.0, 1.0)
+					samples += 1
+					gx += step_x
+				gz += step_z
+			var inv_s: float = 1.0 / float(maxi(samples, 1))
+			var off: int = (mz * MACRO_TEX_SIZE + mx) * 3
+			_macro_bytes[off] = int(clampf(loose_sum * inv_s * 255.0, 0.0, 255.0))
+			_macro_bytes[off + 1] = int(clampf(crust_sum * inv_s * 255.0, 0.0, 255.0))
+			_macro_bytes[off + 2] = 0
+
+
+func _update_macro_region_for_chunk(chunk: SnowChunk) -> void:
+	if _grid == null or _macro_bytes.is_empty():
+		return
+	var gw: int = _grid.width
+	var gh: int = _grid.height
+	var types: PackedByteArray = _grid.types
+	var heights: PackedFloat32Array = _grid.heights
+	var mx0: int = clampi(int(floor(float(chunk.start_x) * float(MACRO_TEX_SIZE) / float(gw))), 0, MACRO_TEX_SIZE - 1)
+	var mx1: int = clampi(int(ceil(float(chunk.start_x + chunk.cells_w) * float(MACRO_TEX_SIZE) / float(gw))), mx0, MACRO_TEX_SIZE - 1)
+	var mz0: int = clampi(int(floor(float(chunk.start_z) * float(MACRO_TEX_SIZE) / float(gh))), 0, MACRO_TEX_SIZE - 1)
+	var mz1: int = clampi(int(ceil(float(chunk.start_z + chunk.cells_h) * float(MACRO_TEX_SIZE) / float(gh))), mz0, MACRO_TEX_SIZE - 1)
+	for mz in range(mz0, mz1 + 1):
+		var gz0: int = int(float(mz) * float(gh) / float(MACRO_TEX_SIZE))
+		var gz1: int = clampi(int(float(mz + 1) * float(gh) / float(MACRO_TEX_SIZE)), gz0 + 1, gh)
+		var step_z: int = maxi((gz1 - gz0) / 3, 1)
+		for mx in range(mx0, mx1 + 1):
+			var gx0: int = int(float(mx) * float(gw) / float(MACRO_TEX_SIZE))
+			var gx1: int = clampi(int(float(mx + 1) * float(gw) / float(MACRO_TEX_SIZE)), gx0 + 1, gw)
+			var step_x: int = maxi((gx1 - gx0) / 3, 1)
+			var loose_sum: float = 0.0
+			var crust_sum: float = 0.0
+			var samples: int = 0
+			var gz: int = gz0
+			while gz < gz1:
+				var row_off: int = gz * gw
+				var gx: int = gx0
+				while gx < gx1:
+					var idx: int = row_off + gx
+					var t: int = types[idx]
+					if t == SnowGridData.CELL_LOOSE:
+						loose_sum += clampf(heights[idx], 0.0, 1.0)
+					elif t == SnowGridData.CELL_CRUST:
+						crust_sum += clampf(heights[idx], 0.0, 1.0)
+					samples += 1
+					gx += step_x
+				gz += step_z
+			var inv_s: float = 1.0 / float(maxi(samples, 1))
+			var off: int = (mz * MACRO_TEX_SIZE + mx) * 3
+			_macro_bytes[off] = int(clampf(loose_sum * inv_s * 255.0, 0.0, 255.0))
+			_macro_bytes[off + 1] = int(clampf(crust_sum * inv_s * 255.0, 0.0, 255.0))
+			_macro_bytes[off + 2] = 0
+	_macro_dirty = true
