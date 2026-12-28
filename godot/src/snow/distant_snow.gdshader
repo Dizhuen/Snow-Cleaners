@@ -36,12 +36,13 @@ float snow_drift_height(vec2 wp) {
 	return d1 + d2;
 }
 
-uniform float psx_color_levels = 31.0;
-uniform float psx_dither_strength : hint_range(0.0, 1.0) = 0.78;
+uniform float psx_color_levels = 11.0;
+uniform float psx_dither_strength : hint_range(0.0, 1.0) = 1.0;
 
 float bayer4x4(vec2 frag_xy) {
-	int x = int(mod(floor(frag_xy.x), 4.0));
-	int y = int(mod(floor(frag_xy.y), 4.0));
+	vec2 bp = floor(frag_xy * 0.5);
+	int x = int(mod(bp.x, 4.0));
+	int y = int(mod(bp.y, 4.0));
 	int idx = y * 4 + x;
 	const float m[16] = float[16](
 		0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
@@ -93,9 +94,10 @@ void fragment() {
 	}
 
 	float eps = 0.28;
-	float drift_c = snow_drift_height(v_world_pos.xz);
-	float drift_x = snow_drift_height(v_world_pos.xz + vec2(eps, 0.0));
-	float drift_z = snow_drift_height(v_world_pos.xz + vec2(0.0, eps));
+	vec2 dpxz = (floor(v_world_pos.xz * 2.2) + 0.5) / 2.2;
+	float drift_c = snow_drift_height(dpxz);
+	float drift_x = snow_drift_height(dpxz + vec2(eps, 0.0));
+	float drift_z = snow_drift_height(dpxz + vec2(0.0, eps));
 	vec2 drift_grad = vec2(drift_c - drift_x, drift_c - drift_z) / eps;
 
 	vec3 world_n = normalize(vec3(drift_grad.x * 0.26, 1.0, drift_grad.y * 0.26));
@@ -118,4 +120,10 @@ void fragment() {
 	ROUGHNESS = mix(0.78, 0.24, crust_mask);
 	METALLIC = 0.0;
 	SPECULAR = mix(0.30, 0.80, crust_mask);
+}
+
+void light() {
+	float ndl = max(dot(NORMAL, LIGHT), 0.0);
+	vec3 lit = ALBEDO * LIGHT_COLOR * (ndl * ATTENUATION / PI);
+	DIFFUSE_LIGHT += psx_quantize_dither(lit * 1.85, FRAGCOORD.xy) / 1.85;
 }

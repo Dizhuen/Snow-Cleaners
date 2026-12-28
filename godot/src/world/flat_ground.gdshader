@@ -22,12 +22,13 @@ float vnoise(vec2 p) {
 	);
 }
 
-uniform float psx_color_levels = 31.0;
-uniform float psx_dither_strength : hint_range(0.0, 1.0) = 0.80;
+uniform float psx_color_levels = 10.0;
+uniform float psx_dither_strength : hint_range(0.0, 1.0) = 1.0;
 
 float bayer4x4(vec2 frag_xy) {
-	int x = int(mod(floor(frag_xy.x), 4.0));
-	int y = int(mod(floor(frag_xy.y), 4.0));
+	vec2 bp = floor(frag_xy * 0.5);
+	int x = int(mod(bp.x, 4.0));
+	int y = int(mod(bp.y, 4.0));
 	int idx = y * 4 + x;
 	const float m[16] = float[16](
 		0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
@@ -49,7 +50,7 @@ void vertex() {
 
 void fragment() {
 	float cam_dist = length(CAMERA_POSITION_WORLD - v_world_pos);
-	float gdens = mix(14.0, 6.0, smoothstep(5.0, 26.0, cam_dist));
+	float gdens = mix(8.0, 3.2, smoothstep(4.5, 22.0, cam_dist));
 	vec2 pxz = (floor(v_world_pos.xz * gdens) + 0.5) / gdens;
 	float n1 = vnoise(pxz * 0.9);
 	float n2 = vnoise(pxz * 3.8);
@@ -67,4 +68,10 @@ void fragment() {
 	ROUGHNESS = mix(0.88, 0.52, frost);
 	METALLIC = 0.0;
 	SPECULAR = mix(0.18, 0.45, frost);
+}
+
+void light() {
+	float ndl = max(dot(NORMAL, LIGHT), 0.0);
+	vec3 lit = ALBEDO * LIGHT_COLOR * (ndl * ATTENUATION / PI);
+	DIFFUSE_LIGHT += psx_quantize_dither(lit * 1.9, FRAGCOORD.xy) / 1.9;
 }

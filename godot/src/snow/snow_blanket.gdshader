@@ -80,13 +80,14 @@ vec2 crust_voronoi(vec2 p) {
 	return vec2(sqrt(md1), sqrt(md2) - sqrt(md1));
 }
 
-uniform vec2 psx_vertex_snap = vec2(320.0, 180.0);
-uniform float psx_color_levels = 31.0;
-uniform float psx_dither_strength : hint_range(0.0, 1.0) = 0.78;
+uniform vec2 psx_vertex_snap = vec2(220.0, 124.0);
+uniform float psx_color_levels = 11.0;
+uniform float psx_dither_strength : hint_range(0.0, 1.0) = 1.0;
 
 float bayer4x4(vec2 frag_xy) {
-	int x = int(mod(floor(frag_xy.x), 4.0));
-	int y = int(mod(floor(frag_xy.y), 4.0));
+	vec2 bp = floor(frag_xy * 0.5);
+	int x = int(mod(bp.x, 4.0));
+	int y = int(mod(bp.y, 4.0));
 	int idx = y * 4 + x;
 	const float m[16] = float[16](
 		0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
@@ -152,7 +153,7 @@ void fragment() {
 	// Adaptive PS1 world-space texel density: crisp 16 texels/m up close, stepping to 7 texels/m at mid-range
 	float cam_dist = length(CAMERA_POSITION_WORLD - v_world_pos);
 	float detail_fade = 1.0 - smoothstep(14.0, 52.0, cam_dist);
-	float texel_density = mix(16.0, 7.0, smoothstep(5.0, 26.0, cam_dist));
+	float texel_density = mix(8.5, 3.6, smoothstep(4.5, 22.0, cam_dist));
 	vec2 psx_xz = (floor(v_world_pos.xz * texel_density) + 0.5) / texel_density;
 
 	// Procedural wind-sculpted sastrugi ripples & fine snow grain normals on adaptive PS1 texel grid
@@ -248,4 +249,10 @@ void fragment() {
 	METALLIC = 0.0;
 	SPECULAR = mix(0.32, 0.88, crust_mask);
 	EMISSION = psx_quantize_dither(emission_col, FRAGCOORD.xy);
+}
+
+void light() {
+	float ndl = max(dot(NORMAL, LIGHT), 0.0);
+	vec3 lit = ALBEDO * LIGHT_COLOR * (ndl * ATTENUATION / PI);
+	DIFFUSE_LIGHT += psx_quantize_dither(lit * 1.85, FRAGCOORD.xy) / 1.85;
 }

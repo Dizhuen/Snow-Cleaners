@@ -296,7 +296,7 @@ func _build_visuals() -> void:
 		if model != null:
 			model.name = "StationModel"
 			_visual_root.add_child(model)
-			PsxRetro.apply_to_node(model, 224.0, 0.30, Vector2(320.0, 180.0), PackedStringArray(["Firebox_Embers"]))
+			PsxRetro.apply_to_node(model, 72.0, 0.42, Vector2(220.0, 124.0), PackedStringArray(["Firebox_Embers"]))
 			_furnace_body = model.find_child("Furnace_Body", true, false) as Node3D
 			_embers_mesh = model.find_child("Firebox_Embers", true, false) as MeshInstance3D
 			_chimney_cap = model.find_child("Chimney_Cap", true, false) as Node3D

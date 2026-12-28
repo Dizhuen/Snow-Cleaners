@@ -571,7 +571,7 @@ func _build_visuals() -> void:
 			model.name = "HelperModel"
 			model.scale = Vector3(1.38, 1.38, 1.38)
 			add_child(model)
-			PsxRetro.apply_to_node(model, 144.0, 0.28, Vector2(320.0, 180.0), PackedStringArray(["Status_Beacon"]))
+			PsxRetro.apply_to_node(model, 56.0, 0.40, Vector2(220.0, 124.0), PackedStringArray(["Status_Beacon"]))
 			_robot_body = model.find_child("Robot_Body", true, false) as Node3D
 			_brush_l = model.find_child("Brush_L", true, false) as Node3D
 			_brush_r = model.find_child("Brush_R", true, false) as Node3D

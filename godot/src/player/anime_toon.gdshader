@@ -19,21 +19,22 @@ uniform vec3 rim_color : source_color = vec3(0.95, 0.98, 1.0);
 uniform float rim_power : hint_range(1.0, 8.0) = 3.2;
 uniform float rim_strength : hint_range(0.0, 1.0) = 0.32;
 
-// Adaptive PS1 character parameters (high close-up density so every detail stays sharp!)
-uniform float psx_texel_res = 224.0;
-uniform float psx_close_boost = 1.65;
-uniform vec2 psx_vertex_snap = vec2(360.0, 202.0);
-uniform float psx_affine_blend : hint_range(0.0, 1.0) = 0.20;
-uniform float psx_color_levels = 31.0;
-uniform float psx_dither_strength : hint_range(0.0, 1.0) = 0.68;
+// Adaptive PS1 character parameters (bold retro pixels while preserving readable detail up close)
+uniform float psx_texel_res = 64.0;
+uniform float psx_close_boost = 1.45;
+uniform vec2 psx_vertex_snap = vec2(240.0, 135.0);
+uniform float psx_affine_blend : hint_range(0.0, 1.0) = 0.32;
+uniform float psx_color_levels = 12.0;
+uniform float psx_dither_strength : hint_range(0.0, 1.0) = 1.0;
 
 varying vec2 v_affine_uv;
 varying float v_clip_w;
 varying vec3 v_world_pos;
 
 float bayer4x4(vec2 frag_xy) {
-	int x = int(mod(floor(frag_xy.x), 4.0));
-	int y = int(mod(floor(frag_xy.y), 4.0));
+	vec2 p = floor(frag_xy * 0.5);
+	int x = int(mod(p.x, 4.0));
+	int y = int(mod(p.y, 4.0));
 	int idx = y * 4 + x;
 	const float m[16] = float[16](
 		0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
@@ -63,8 +64,8 @@ void vertex() {
 
 void fragment() {
 	float cam_dist = length(CAMERA_POSITION_WORLD - v_world_pos);
-	float close_factor = mix(psx_close_boost, 0.70, smoothstep(2.6, 18.0, cam_dist));
-	float eff_res = max(psx_texel_res * close_factor, 64.0);
+	float close_factor = mix(psx_close_boost, 0.62, smoothstep(2.4, 16.0, cam_dist));
+	float eff_res = max(psx_texel_res * close_factor, 28.0);
 
 	vec2 affine_uv = v_affine_uv / max(v_clip_w, 0.001);
 	vec2 blended_uv = mix(UV, affine_uv, psx_affine_blend);
@@ -92,9 +93,10 @@ void light() {
 	float cel = smoothstep(cel_threshold - cel_smoothness, cel_threshold + cel_smoothness, nl);
 	float term_band = smoothstep(cel_threshold - 0.10, cel_threshold, nl) * (1.0 - cel);
 	vec3 light_col = min(LIGHT_COLOR, vec3(1.08));
-	DIFFUSE_LIGHT += ALBEDO * light_col * (cel * light_gain + term_band * 0.14 * terminator_tint);
+	vec3 contrib = ALBEDO * light_col * (cel * light_gain + term_band * 0.14 * terminator_tint);
 
 	float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	float dir_rim = smoothstep(0.48, 0.86, pow(1.0 - ndv, rim_power)) * smoothstep(-0.1, 0.4, ndl) * rim_strength;
-	DIFFUSE_LIGHT += rim_color * light_col * dir_rim * 0.45;
+	contrib += rim_color * light_col * dir_rim * 0.45;
+	DIFFUSE_LIGHT += psx_quantize_dither(contrib * 2.0, FRAGCOORD.xy) / 2.0;
 }

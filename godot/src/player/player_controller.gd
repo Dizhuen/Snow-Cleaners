@@ -56,8 +56,8 @@ func _ready() -> void:
 	_stop_embedded_animations()
 	_bind_tool_parts()
 	_apply_anime_toon_shader()
-	PsxRetro.apply_to_node(shovel_blade_mesh, 160.0, 0.26, Vector2(320.0, 180.0))
-	PsxRetro.apply_to_node(blower_body_mesh, 176.0, 0.26, Vector2(320.0, 180.0))
+	PsxRetro.apply_to_node(shovel_blade_mesh, 52.0, 0.42, Vector2(220.0, 124.0))
+	PsxRetro.apply_to_node(blower_body_mesh, 64.0, 0.42, Vector2(220.0, 124.0))
 	if tool_controller != null:
 		tool_controller.active_tool_changed.connect(_on_active_tool_changed)
 		tool_controller.backpack_changed.connect(_on_backpack_changed)
@@ -228,7 +228,7 @@ func _apply_anime_toon_shader() -> void:
 				smat.set_shader_parameter("light_gain", 0.32)
 				smat.set_shader_parameter("shadow_map_soften", 0.88)
 				smat.set_shader_parameter("rim_strength", 0.12)
-				smat.set_shader_parameter("psx_texel_res", 256.0)
+				smat.set_shader_parameter("psx_texel_res", 76.0)
 			else:
 				smat.set_shader_parameter("shadow_tint", Color(0.84, 0.70, 0.82))
 				smat.set_shader_parameter("cel_threshold", 0.08)
@@ -237,7 +237,7 @@ func _apply_anime_toon_shader() -> void:
 				smat.set_shader_parameter("light_gain", 0.36)
 				smat.set_shader_parameter("shadow_map_soften", 0.65)
 				smat.set_shader_parameter("rim_strength", 0.26)
-				smat.set_shader_parameter("psx_texel_res", 192.0)
+				smat.set_shader_parameter("psx_texel_res", 56.0)
 			mi.set_surface_override_material(s, smat)
 
 
