@@ -167,9 +167,10 @@ func get_blower_loose_rate(level: int) -> float:
 	return blower_loose_rate[idx]
 
 
-func get_blower_slowdown_scale(level: int) -> float:
+func get_blower_slowdown_scale(level: int, hit_crust: bool = false) -> float:
+	var base: float = (blower_snow_slowdown - 0.06) if hit_crust else blower_snow_slowdown
 	var bonus: float = float(maxi(level - 1, 0)) * 0.012
-	return clampf(blower_snow_slowdown + bonus, 0.78, 0.99)
+	return clampf(base + bonus, 0.75, 0.99)
 
 
 func get_backpack_capacity(level: int) -> float:

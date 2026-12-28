@@ -69,8 +69,13 @@ func _run() -> void:
 			t.assert_true(srend.get_materialized_chunk_count() <= 24, "Lazy streaming builds only tight local chunks at startup")
 		var stations_arr: Array = inst.get("_stations")
 		t.assert_eq(stations_arr.size(), 10, "All 10 districts have an UnloadStation stove")
-		var buildings_arr: Array = inst.get("_building_occluders")
-		t.assert_true(buildings_arr.size() > 10, "Tall buildings registered for exact LOS transparency fade")
+		t.assert_approx(WorldTerrain.get_height(45.0, -70.0), 0.0, 0.0001, "Flat map returns 0.0 elevation everywhere")
+		var ld: WinterLookdev = inst.get("lookdev") as WinterLookdev
+		t.assert_ne(ld, null, "WinterLookdev day/night controller is mounted")
+		if ld != null:
+			var t0: float = ld.time_of_day
+			ld._process(10.0)
+			t.assert_true(ld.time_of_day > t0, "Day/night cycle advances time_of_day smoothly")
 
 		var p_node: PlayerController = inst.get("player") as PlayerController
 		t.assert_ne(p_node, null, "main.tscn has PlayerController")
@@ -101,14 +106,6 @@ func _run() -> void:
 			p_node.orbit_camera.handle_input(t_drag, Callable(), 0, joy_rect)
 			p_node._physics_process(0.1)
 			t.assert_approx(float(p_node.orbit_camera.get("_target_yaw")), yaw_before, 0.0001, "Joystick touch drag never triggers camera orbit")
-		if buildings_arr.size() > 0:
-			var b0: Dictionary = buildings_arr[0] as Dictionary
-			inst.call("_apply_building_fade", b0, 0.74)
-			var bmi: MeshInstance3D = b0["mesh"] as MeshInstance3D
-			t.assert_ne(bmi.get_surface_override_material(0), null, "Occluded building gets GL-Compat TRANSPARENCY_ALPHA override")
-			inst.call("_apply_building_fade", b0, 0.0)
-			t.assert_eq(bmi.get_surface_override_material(0), null, "Unoccluded building restores null opaque override")
-
 		if SaveManager != null and sgrid != null:
 			SaveManager.set_base_dir("user://saves_main_test_tmp")
 			inst.set("coins", 777)

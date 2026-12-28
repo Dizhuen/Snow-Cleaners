@@ -4,19 +4,22 @@ extends Control
 
 signal sound_toggled(enabled: bool)
 signal haptics_toggled(enabled: bool)
-signal dusk_toggled(is_dusk: bool)
+signal cycle_toggled(enabled: bool)
+signal phase_advanced()
 signal reset_progress_confirmed()
 signal closed()
 
 var _sound_enabled: bool = true
 var _haptics_enabled: bool = true
-var _dusk_enabled: bool = false
+var _cycle_enabled: bool = true
+var _phase_label: String = "День"
 
 var _main_card: PanelContainer = null
 var _confirm_card: PanelContainer = null
 var _sound_btn: Button = null
 var _haptics_btn: Button = null
-var _lookdev_btn: Button = null
+var _cycle_btn: Button = null
+var _phase_btn: Button = null
 
 
 func _ready() -> void:
@@ -26,10 +29,16 @@ func _ready() -> void:
 	_build_ui()
 
 
-func open_modal(sound_on: bool, haptics_on: bool, dusk_on: bool = false) -> void:
+func open_modal(sound_on: bool, haptics_on: bool, cycle_on: bool = true, phase_name: String = "День") -> void:
 	_sound_enabled = sound_on
 	_haptics_enabled = haptics_on
-	_dusk_enabled = dusk_on
+	_cycle_enabled = cycle_on
+	_phase_label = phase_name
+	_sync_toggle_buttons()
+
+
+func set_phase_name(phase_name: String) -> void:
+	_phase_label = phase_name
 	_sync_toggle_buttons()
 	if _main_card != null:
 		_main_card.visible = true
@@ -95,10 +104,15 @@ func _build_ui() -> void:
 	_haptics_btn.pressed.connect(_on_haptics_pressed)
 	vbox.add_child(_haptics_btn)
 
-	_lookdev_btn = Button.new()
-	_lookdev_btn.custom_minimum_size = Vector2(0.0, 48.0)
-	_lookdev_btn.pressed.connect(_on_lookdev_pressed)
-	vbox.add_child(_lookdev_btn)
+	_cycle_btn = Button.new()
+	_cycle_btn.custom_minimum_size = Vector2(0.0, 48.0)
+	_cycle_btn.pressed.connect(_on_cycle_pressed)
+	vbox.add_child(_cycle_btn)
+
+	_phase_btn = Button.new()
+	_phase_btn.custom_minimum_size = Vector2(0.0, 48.0)
+	_phase_btn.pressed.connect(_on_phase_pressed)
+	vbox.add_child(_phase_btn)
 
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0.0, 6.0)
@@ -172,9 +186,12 @@ func _sync_toggle_buttons() -> void:
 	if _haptics_btn != null:
 		_haptics_btn.text = "📳 Вибрация: ВКЛ" if _haptics_enabled else "📳 Вибрация: ВЫКЛ"
 		UiTheme.style_button(_haptics_btn, "mint" if _haptics_enabled else "glass", 14, 17)
-	if _lookdev_btn != null:
-		_lookdev_btn.text = "☾ Освещение: Сумерки" if _dusk_enabled else "☀ Освещение: День"
-		UiTheme.style_button(_lookdev_btn, "glass", 14, 17)
+	if _cycle_btn != null:
+		_cycle_btn.text = "🕒 Цикл дня/ночи: ВКЛ" if _cycle_enabled else "⏸ Цикл дня/ночи: ПАУЗА"
+		UiTheme.style_button(_cycle_btn, "cyan" if _cycle_enabled else "glass", 14, 17)
+	if _phase_btn != null:
+		_phase_btn.text = "☀ Время суток: %s (сменить)" % _phase_label
+		UiTheme.style_button(_phase_btn, "glass", 14, 17)
 
 
 func _on_sound_pressed() -> void:
@@ -189,10 +206,14 @@ func _on_haptics_pressed() -> void:
 	haptics_toggled.emit(_haptics_enabled)
 
 
-func _on_lookdev_pressed() -> void:
-	_dusk_enabled = not _dusk_enabled
+func _on_cycle_pressed() -> void:
+	_cycle_enabled = not _cycle_enabled
 	_sync_toggle_buttons()
-	dusk_toggled.emit(_dusk_enabled)
+	cycle_toggled.emit(_cycle_enabled)
+
+
+func _on_phase_pressed() -> void:
+	phase_advanced.emit()
 
 
 func _on_reset_requested() -> void:

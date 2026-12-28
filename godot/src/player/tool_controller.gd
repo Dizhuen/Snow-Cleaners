@@ -216,7 +216,8 @@ func tick_work(
 	if auto_tool_select:
 		_update_auto_tool(delta, grid, player_pos, flat_facing)
 
-	var is_shovel: bool = (active_tool == ToolType.SHOVEL) or not is_blower_unlocked()
+	var is_blower: bool = (active_tool == ToolType.BLOWER) and is_blower_unlocked()
+	var is_shovel: bool = not is_blower
 	var work_center: Vector3 = player_pos + flat_facing * get_active_tool_forward_offset()
 	var half_extents: Vector2 = get_active_tool_half_extents()
 	var free_space: float = get_backpack_free_space()
@@ -224,8 +225,8 @@ func tick_work(
 		empty_result["backpack_full"] = true
 		empty_result["work_center"] = work_center
 		return empty_result
-	# Instant snow collection on blade/auger contact (capped strictly by remaining backpack space)
-	var crust_damage: float = (10.0 * (1.0 + float(shovel_level - 1) * 0.25)) if is_shovel else 0.0
+	# Instant snow collection on blade/auger contact; Snowblower breaks dense crust, Shovel clears loose snow
+	var crust_damage: float = (10.0 * (1.0 + float(maxi(blower_level - 1, 0)) * 0.25)) if is_blower else 0.0
 	var loose_budget: float = free_space
 
 	var res: Dictionary = grid.work_obb_budgeted(
@@ -235,7 +236,7 @@ func tick_work(
 		half_extents.y,
 		crust_damage,
 		loose_budget,
-		is_shovel
+		is_blower
 	)
 
 	var collected: float = float(res["collected"])
@@ -261,9 +262,9 @@ func tick_work(
 	var move_speed_scale: float = 1.0
 	if did_work:
 		if is_shovel:
-			move_speed_scale = config.get_shovel_slowdown_scale(shovel_level, hit_crust or crust_broken > 0)
+			move_speed_scale = config.get_shovel_slowdown_scale(shovel_level, false)
 		else:
-			move_speed_scale = config.get_blower_slowdown_scale(blower_level)
+			move_speed_scale = config.get_blower_slowdown_scale(blower_level, hit_crust or crust_broken > 0)
 
 	return {
 		"collected": collected,
@@ -298,9 +299,7 @@ func _update_auto_tool(delta: float, grid: SnowGridData, player_pos: Vector3, fl
 	var has_loose: bool = grid.has_cell_type_in_obb(scan_center, flat_facing, scan_hw, scan_hd, SnowGridData.CELL_LOOSE)
 
 	var desired: int = active_tool
-	if has_crust:
-		desired = ToolType.SHOVEL
-	elif has_loose:
+	if has_crust or has_loose:
 		desired = ToolType.BLOWER
 
 	if desired == active_tool:

@@ -400,7 +400,7 @@ func mark_all_dirty() -> void:
 	_dirty_max_z = maxi(height - 1, 0)
 
 
-func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary:
+func damage_cell(cx: int, cz: int, amount: float, can_break_crust: bool) -> Dictionary:
 	var result: Dictionary = {
 		"collected": 0.0,
 		"crust_broken": false,
@@ -419,7 +419,7 @@ func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary
 		return result
 
 	if cell_type == CELL_CRUST:
-		if not is_shovel:
+		if not can_break_crust:
 			return result
 		var next_h: float = heights[idx] - amount
 		var ch_coord := Vector2i(cx / CHUNK_SIZE_CELLS, cz / CHUNK_SIZE_CELLS)
@@ -464,7 +464,7 @@ func damage_cell(cx: int, cz: int, amount: float, is_shovel: bool) -> Dictionary
 	return result
 
 
-func clear_radius(world_pos: Vector3, radius: float, amount: float, is_shovel: bool) -> Dictionary:
+func clear_radius(world_pos: Vector3, radius: float, amount: float, can_break_crust: bool) -> Dictionary:
 	var summary: Dictionary = {
 		"collected": 0.0,
 		"crust_broken": 0,
@@ -494,7 +494,7 @@ func clear_radius(world_pos: Vector3, radius: float, amount: float, is_shovel: b
 			if dsq <= radius_sq:
 				var dist_norm: float = sqrt(dsq) / maxf(radius, 0.01)
 				var falloff: float = 1.0 if dist_norm <= 0.72 else lerpf(1.0, 0.32, (dist_norm - 0.72) / 0.28)
-				var r: Dictionary = damage_cell(cx, cz, amount * falloff, is_shovel)
+				var r: Dictionary = damage_cell(cx, cz, amount * falloff, can_break_crust)
 				var got: float = float(r["collected"])
 				summary["collected"] = float(summary["collected"]) + got
 				total_displaced += got
@@ -514,7 +514,7 @@ func work_radius_budgeted(
 	radius: float,
 	crust_damage: float,
 	loose_budget: float,
-	is_shovel: bool
+	can_break_crust: bool
 ) -> Dictionary:
 	var summary: Dictionary = {
 		"collected": 0.0,
@@ -554,7 +554,7 @@ func work_radius_budgeted(
 				_mark_cell_dirty(cx, cz)
 			var ctype: int = types[idx]
 			if ctype == CELL_CRUST:
-				if is_shovel and crust_damage > 0.0:
+				if can_break_crust and crust_damage > 0.0:
 					summary["hit_crust"] = true
 					var rc: Dictionary = damage_cell(cx, cz, crust_damage, true)
 					if bool(rc["crust_broken"]):
@@ -566,7 +566,7 @@ func work_radius_budgeted(
 				var take_h: float = minf(max_h_from_budget, heights[idx] * falloff)
 				if take_h <= 0.0001:
 					take_h = minf(max_h_from_budget, heights[idx])
-				var rl: Dictionary = damage_cell(cx, cz, take_h, is_shovel)
+				var rl: Dictionary = damage_cell(cx, cz, take_h, can_break_crust)
 				var got: float = float(rl["collected"])
 				if got > 0.0:
 					summary["hit_loose"] = true
@@ -589,7 +589,7 @@ func work_obb_budgeted(
 	half_depth: float,
 	crust_damage: float,
 	loose_budget: float,
-	is_shovel: bool
+	can_break_crust: bool
 ) -> Dictionary:
 	var summary: Dictionary = {
 		"collected": 0.0,
@@ -644,7 +644,7 @@ func work_obb_budgeted(
 
 			var ctype: int = types[idx]
 			if ctype == CELL_CRUST:
-				if is_shovel and crust_damage > 0.0:
+				if can_break_crust and crust_damage > 0.0:
 					summary["hit_crust"] = true
 					var rc: Dictionary = damage_cell(cx, cz, crust_damage, true)
 					if bool(rc["crust_broken"]):
@@ -652,7 +652,7 @@ func work_obb_budgeted(
 			elif ctype == CELL_LOOSE and remaining_loose_budget > 0.0001:
 				var max_h_from_budget: float = remaining_loose_budget / vol_scale
 				var take_h: float = minf(max_h_from_budget, heights[idx])
-				var rl: Dictionary = damage_cell(cx, cz, take_h, is_shovel)
+				var rl: Dictionary = damage_cell(cx, cz, take_h, can_break_crust)
 				var got: float = float(rl["collected"])
 				if got > 0.0:
 					summary["hit_loose"] = true

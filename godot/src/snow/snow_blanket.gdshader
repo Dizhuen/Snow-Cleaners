@@ -23,38 +23,6 @@ float height_fast(vec4 s) {
 	return s.r * (1.5 * max_snow_height) + s.g * (max_snow_height * 1.15) + s.b * berm_height;
 }
 
-float terrain_height_world(float wx, float wz) {
-	float by = -wz;
-	float h = 0.0;
-	if (by > 54.0 && wx < 24.0) {
-		float ty = clamp((by - 54.0) / 52.0, 0.0, 1.0);
-		float tx = clamp((24.0 - wx) / 48.0, 0.0, 1.0);
-		h += 7.5 * (ty * ty * (3.0 - 2.0 * ty)) * (tx * tx * (3.0 - 2.0 * tx));
-	}
-	if (by > 58.0 && wx > 14.0) {
-		float ty2 = clamp((by - 58.0) / 54.0, 0.0, 1.0);
-		float tx2 = clamp((wx - 14.0) / 40.0, 0.0, 1.0);
-		h += 6.0 * (ty2 * ty2 * (3.0 - 2.0 * ty2)) * (tx2 * tx2 * (3.0 - 2.0 * tx2));
-	}
-	if (wx > 48.0 && by > -58.0 && by < 62.0) {
-		float tx3 = clamp((wx - 48.0) / 46.0, 0.0, 1.0);
-		h += 3.2 * (tx3 * tx3 * (3.0 - 2.0 * tx3));
-	}
-	float dpx = (wx + 38.0) / 13.0;
-	float dpy = (by - 6.0) / 17.0;
-	float dp = sqrt(dpx * dpx + dpy * dpy);
-	if (dp < 1.0) {
-		h -= 0.35 * (1.0 - dp * dp);
-	} else if (wx > -70.0 && wx < -14.0 && by > -42.0 && by < 52.0) {
-		h += 0.32 * max(0.0, sin(wx * 0.09) * cos(by * 0.08));
-	}
-	if (wx < -68.0 && by > -48.0 && by < 58.0) {
-		float tx4 = clamp((-68.0 - wx) / 36.0, 0.0, 1.0);
-		h += 2.0 * tx4 + 0.55 * sin(wx * 0.07) * cos(by * 0.09) * tx4;
-	}
-	return h;
-}
-
 void vertex() {
 	vec2 tex_uv = UV * uv_remap.xy + uv_remap.zw;
 	v_tex_uv = tex_uv;
@@ -63,7 +31,7 @@ void vertex() {
 	float base_h = height_fast(texture(snow_map, tex_uv));
 
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float terr_y = use_terrain_height > 0.5 ? terrain_height_world(wp.x, wp.z) : 0.0;
+	float terr_y = 0.0;
 	float undulation = sin(wp.x * 1.35 + wp.z * 0.85) * 0.018;
 	float disp_y = terr_y + max(base_h + undulation * smoothstep(0.02, 0.20, base_h), 0.0);
 	VERTEX.y += disp_y;

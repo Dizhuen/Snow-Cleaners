@@ -130,18 +130,6 @@ func _draw() -> void:
 	if _frame_sb != null:
 		draw_style_box(_frame_sb, map_rect)
 
-	# Subtle main road guides
-	var p_n: Vector2 = _world_to_map(10.5, -68.0)
-	var p_s: Vector2 = _world_to_map(10.5, 72.0)
-	draw_line(p_n, p_s, Color(0.65, 0.78, 0.92, 0.24), 2.0, true)
-	var p_w: Vector2 = _world_to_map(-76.0, 14.0)
-	var p_e: Vector2 = _world_to_map(68.0, 14.0)
-	draw_line(p_w, p_e, Color(0.65, 0.78, 0.92, 0.24), 2.0, true)
-
-	# D2 Frozen Pond landmark
-	var pond_p: Vector2 = _world_to_map(-38.0, -6.0)
-	draw_circle(pond_p, 8.2, Color(0.42, 0.80, 0.98, 0.42))
-
 	# Stations
 	var pulse: float = 0.5 + 0.5 * sin(_pulse_time * 5.0)
 	for st in _stations:

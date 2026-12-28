@@ -283,7 +283,7 @@ func _format_branch_stat(branch_id: StringName, cur_lvl: int, max_lvl: int) -> S
 			return "Ширина: %.2f м%s" % [_config.get_shovel_width(cur_lvl), "" if is_max else " → %.2f м" % _config.get_shovel_width(nxt)]
 		UpgradeConfig.BRANCH_BLOWER:
 			if cur_lvl == 0:
-				return "Автосбор рыхлого снега (%.2f м)" % _config.get_blower_width(1)
+				return "Убирает наст и рыхлый снег (%.2f м)" % _config.get_blower_width(1)
 			return "Ширина: %.2f м%s" % [_config.get_blower_width(cur_lvl), "" if is_max else " → %.2f м" % _config.get_blower_width(nxt)]
 		UpgradeConfig.BRANCH_BACKPACK:
 			return "Вместимость: %d%s" % [int(round(_config.get_backpack_capacity(cur_lvl))), "" if is_max else " → %d" % int(round(_config.get_backpack_capacity(nxt)))]

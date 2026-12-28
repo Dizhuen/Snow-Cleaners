@@ -39,12 +39,12 @@ static func _test_crust_and_shovel_vs_blower(t: TestFramework) -> void:
 	grid.types[idx] = SnowGridData.CELL_CRUST
 	grid.heights[idx] = 1.0
 
-	var blower_res: Dictionary = grid.damage_cell(4, 4, 2.0, false)
-	t.assert_eq(grid.types[idx], SnowGridData.CELL_CRUST, "Snowblower cannot break dense crust")
-	t.assert_approx(float(blower_res["collected"]), 0.0, 0.0001, "Snowblower collects 0 from crust")
+	var shovel_res: Dictionary = grid.damage_cell(4, 4, 2.0, false)
+	t.assert_eq(grid.types[idx], SnowGridData.CELL_CRUST, "Shovel cannot break dense crust")
+	t.assert_approx(float(shovel_res["collected"]), 0.0, 0.0001, "Shovel collects 0 from crust")
 
-	var shovel_res: Dictionary = grid.damage_cell(4, 4, 1.0, true)
-	t.assert_true(bool(shovel_res["crust_broken"]), "Shovel breaks dense crust")
+	var blower_res: Dictionary = grid.damage_cell(4, 4, 1.0, true)
+	t.assert_true(bool(blower_res["crust_broken"]), "Snowblower breaks dense crust")
 	t.assert_eq(grid.types[idx], SnowGridData.CELL_LOOSE, "Broken crust converts to loose snow")
 	t.assert_approx(grid.heights[idx], cfg.crust_to_loose_ratio, 0.001, "Broken crust yields 1.5x loose snow")
 

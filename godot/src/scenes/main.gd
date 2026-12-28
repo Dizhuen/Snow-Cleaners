@@ -1,9 +1,9 @@
 extends Node3D
 ## Complete playable 2.5D Open-World gameplay loop for Snow Cleaners (Godot 4.8 Mobile):
-## - Full 224x224 m WinterWorld (.glb) with mobile culling, shadow budget, & Day/Dusk Lookdev
-## - Lazy-streamed 896x896 (224x224 m) deformable SnowGridData + lean 5-tap terrain-following SnowBlanketRenderer
+## - Flat 224x224 m snowfield with continuous 24h Day/Night cycle (Dawn/Day/Sunset/Night)
+## - Lazy-streamed 896x896 (224x224 m) deformable SnowGridData + lean 5-tap SnowBlanketRenderer
 ## - 10 unlockable UnloadStation stoves + up to 6 autonomous HelperWorker robots
-## - FreeOrbitCamera (360-deg free orbit, pitch tilt, pinch/wheel zoom) + exact building-only LOS fade
+## - FreeOrbitCamera (360-deg free orbit, pitch tilt, pinch/wheel zoom)
 ## - 7-branch open-world progression + Nordic Frosted-Glass HUD + Minimap + Zero-lag WAV/OGG Audio + SCV2 Auto-Save & Reset
 
 const SNOW_CONFIG_RES: SnowConfig = preload("res://src/snow/snow_config.tres")
@@ -21,13 +21,11 @@ const PLAYER_SPAWN_XZ := Vector2(0.25, 1.75)
 
 const MAX_HELPERS: int = 6
 const PRESTIGE_STEP: float = 1.25
-const BUILDING_FADE_TRANSPARENCY: float = 0.74
 const DISTRICT_COMPLETE_THRESHOLD: float = 0.95
 const AUTOSAVE_INTERVAL_SEC: float = 20.0
 const SAVE_SLOT_ID: String = "main_world"
 
 @onready var lookdev: WinterLookdev = $WinterLookdev
-@onready var winter_world: Node3D = $WinterWorld
 @onready var player: PlayerController = $Player
 @onready var hud: CanvasLayer = $GameHUD
 
@@ -40,10 +38,6 @@ var _atmosphere_fx: WinterAtmosphereFX = null
 
 var _stations: Array[UnloadStation] = []
 var _helpers: Array[HelperWorker] = []
-
-# Tall buildings only (never benches, lamps, cars, fences) for exact camera->player LOS fade
-var _building_occluders: Array[Dictionary] = []
-var _occluder_check_accum: float = 0.0
 
 # Economy & progression state (1-based starter branches, 0-based unlockables)
 var coins: int = 0
@@ -86,7 +80,6 @@ var _replay_btn: Button = null
 func _ready() -> void:
 	_setup_audio()
 	_setup_snow_and_vfx()
-	_optimize_world_and_mask_snow()
 	_setup_stations()
 	if _snow_grid != null:
 		_snow_grid.rebuild_district_stats()
@@ -113,7 +106,7 @@ func _setup_atmosphere_fx() -> void:
 	_atmosphere_fx = WinterAtmosphereFX.new()
 	_atmosphere_fx.name = "WinterAtmosphereFX"
 	add_child(_atmosphere_fx)
-	_atmosphere_fx.setup(player, winter_world, _stations)
+	_atmosphere_fx.setup(player, null, _stations)
 	if lookdev != null:
 		var df: float = lookdev.get_blend_factor()
 		_atmosphere_fx.set_dusk_factor(df)
@@ -139,7 +132,6 @@ func _setup_snow_and_vfx() -> void:
 
 	var spawn_pos: Vector3 = player.global_position if player != null else Vector3(PLAYER_SPAWN_XZ.x, 0.0, PLAYER_SPAWN_XZ.y)
 	_snow_grid.clear_spawn_area(spawn_pos, 2.2)
-	_snow_grid.block_ellipse_xz(-38.0, -6.0, 12.4, 16.2)
 
 	_snow_renderer = SnowBlanketRenderer.new()
 	_snow_renderer.name = "SnowBlanketRenderer"
@@ -150,7 +142,7 @@ func _setup_snow_and_vfx() -> void:
 		spawn_pos,
 		SNOW_STREAM_ACTIVE_RADIUS,
 		SNOW_STREAM_LOD_RADIUS,
-		true
+		false
 	)
 
 	_particle_pool = SnowParticlePool.new()
@@ -160,205 +152,6 @@ func _setup_snow_and_vfx() -> void:
 	_clump_pool = SnowClumpPool.new()
 	_clump_pool.name = "SnowClumpPool"
 	add_child(_clump_pool)
-
-
-func _optimize_world_and_mask_snow() -> void:
-	if winter_world == null:
-		return
-	_building_occluders.clear()
-	var bld_groups: Dictionary = {}
-	_process_world_node_recursive(winter_world, "", bld_groups)
-	for g_key in bld_groups.keys():
-		_building_occluders.append(bld_groups[g_key])
-	if _snow_renderer != null:
-		_snow_renderer.sync_dirty()
-
-
-func _process_world_node_recursive(node: Node, active_building_key: String, bld_groups: Dictionary) -> void:
-	var node_low: String = node.name.to_lower()
-	var node_is_building: bool = (
-		"townhouse" in node_low or "house" in node_low or "shop" in node_low
-		or "townhall" in node_low or "clocktower" in node_low or "chalet" in node_low
-		or "depot" in node_low or "saltdome" in node_low or "gondola" in node_low
-		or "skilodge" in node_low or "observatory" in node_low or "lighthouse" in node_low
-		or "ranger_cabin" in node_low
-	)
-	var cur_bld_key: String = active_building_key
-	if cur_bld_key.is_empty() and node_is_building:
-		cur_bld_key = str(node.get_instance_id())
-	if node is MeshInstance3D:
-		var mi: MeshInstance3D = node as MeshInstance3D
-		var nlow: String = mi.name.to_lower()
-		var is_ground: bool = (
-			"terrain" in nlow or "road_" in nlow or "plaza_" in nlow
-			or "apron_" in nlow or "pond" in nlow or "puddle" in nlow
-			or "curb" in nlow or "hatch" in nlow
-		)
-		var is_small_prop: bool = (
-			"icicle" in nlow or "mailbox" in nlow or "woodshed" in nlow
-			or "bush" in nlow or "streetsign" in nlow or "bench" in nlow
-			or "snowbank" in nlow or "garland" in nlow or "hatch" in nlow
-		)
-		var is_med_prop: bool = (
-			"lamp" in nlow or "pole" in nlow or "wire" in nlow
-			or "car_" in nlow or "stall" in nlow or "fence" in nlow
-			or "stonewall" in nlow or "pylon" in nlow
-		)
-		var is_tree: bool = "pine" in nlow or "tree" in nlow
-		var is_building: bool = (
-			"townhouse" in nlow or "house" in nlow or "shop" in nlow
-			or "townhall" in nlow or "clocktower" in nlow or "chalet" in nlow
-			or "depot" in nlow or "saltdome" in nlow or "gondola" in nlow
-			or "skilodge" in nlow or "observatory" in nlow or "lighthouse" in nlow
-			or "ranger_cabin" in nlow
-		)
-
-		if is_ground:
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		elif is_small_prop:
-			mi.visibility_range_end = 36.0
-			mi.visibility_range_end_margin = 4.0
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		elif is_med_prop:
-			mi.visibility_range_end = 56.0
-			mi.visibility_range_end_margin = 5.0
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		elif is_tree:
-			mi.visibility_range_end = 78.0
-			mi.visibility_range_end_margin = 6.0
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		elif is_building:
-			mi.visibility_range_end = 130.0
-			mi.visibility_range_end_margin = 8.0
-
-		if _snow_grid != null and (is_building or "car_" in nlow or "stall" in nlow or "woodshed" in nlow):
-			var local_aabb: AABB = mi.get_aabb()
-			if local_aabb.size.x > 0.5 and local_aabb.size.z > 0.5:
-				var world_aabb: AABB = mi.global_transform * local_aabb
-				var pad: float = 0.35 if is_building else 0.18
-				_snow_grid.block_aabb_xz(
-					world_aabb.position.x + pad,
-					world_aabb.end.x - pad,
-					world_aabb.position.z + pad,
-					world_aabb.end.z - pad
-				)
-		var belongs_to_building: bool = is_building or not cur_bld_key.is_empty()
-		if belongs_to_building:
-			var b_key: String = cur_bld_key if not cur_bld_key.is_empty() else str(mi.get_instance_id())
-			var mi_aabb: AABB = mi.global_transform * mi.get_aabb()
-			if not bld_groups.has(b_key):
-				bld_groups[b_key] = {
-					"aabb": mi_aabb.grow(0.25),
-					"mesh": mi,
-					"meshes": [mi],
-					"fade": 0.0,
-					"occluded": false,
-					"fade_mats_per_mesh": {},
-					"overrides_applied": false,
-				}
-			else:
-				var grp: Dictionary = bld_groups[b_key] as Dictionary
-				grp["aabb"] = (grp["aabb"] as AABB).merge(mi_aabb.grow(0.25))
-				(grp["meshes"] as Array).append(mi)
-
-	for child in node.get_children():
-		_process_world_node_recursive(child, cur_bld_key, bld_groups)
-
-
-func _update_building_occlusion(delta: float) -> void:
-	if _building_occluders.is_empty() or player == null or player.camera_3d == null:
-		return
-
-	_occluder_check_accum += delta
-	if _occluder_check_accum >= 0.06:
-		_occluder_check_accum = 0.0
-		var cam: Camera3D = player.camera_3d
-		var cam_pos: Vector3 = cam.global_position
-		var cam_right: Vector3 = cam.global_transform.basis.x
-		cam_right.y = 0.0
-		cam_right = cam_right.normalized() if cam_right.length_squared() > 0.001 else Vector3.RIGHT
-		var cam_fwd: Vector3 = -cam.global_transform.basis.z
-		cam_fwd.y = 0.0
-		cam_fwd = cam_fwd.normalized() if cam_fwd.length_squared() > 0.001 else Vector3.FORWARD
-
-		var p_head: Vector3 = player.global_position + Vector3(0.0, 0.90, 0.0)
-		var p_feet: Vector3 = player.global_position + Vector3(0.0, 0.20, 0.0)
-		var p_left: Vector3 = player.global_position - cam_right * 1.8 + Vector3(0.0, 0.30, 0.0)
-		var p_right: Vector3 = player.global_position + cam_right * 1.8 + Vector3(0.0, 0.30, 0.0)
-		var p_back: Vector3 = player.global_position + cam_fwd * 1.8 + Vector3(0.0, 0.30, 0.0)
-
-		for entry in _building_occluders:
-			var aabb: AABB = entry["aabb"] as AABB
-			var blocked: bool = (
-				aabb.intersects_segment(cam_pos, p_head)
-				or aabb.intersects_segment(cam_pos, p_feet)
-				or aabb.intersects_segment(cam_pos, p_left)
-				or aabb.intersects_segment(cam_pos, p_right)
-				or aabb.intersects_segment(cam_pos, p_back)
-			)
-			entry["occluded"] = blocked
-
-	var fade_step: float = minf(12.0 * delta, 1.0)
-	for entry in _building_occluders:
-		var cur_f: float = float(entry["fade"])
-		var target_f: float = BUILDING_FADE_TRANSPARENCY if bool(entry["occluded"]) else 0.0
-		if absf(cur_f - target_f) <= 0.005:
-			continue
-		cur_f = lerpf(cur_f, target_f, fade_step)
-		if cur_f < 0.015 and target_f == 0.0:
-			cur_f = 0.0
-		entry["fade"] = cur_f
-		_apply_building_fade(entry, cur_f)
-
-
-func _apply_building_fade(entry: Dictionary, fade_amount: float) -> void:
-	var meshes: Array = entry.get("meshes", []) as Array
-	if meshes.is_empty():
-		return
-	if fade_amount <= 0.001:
-		if bool(entry["overrides_applied"]):
-			for m_v in meshes:
-				var mi: MeshInstance3D = m_v as MeshInstance3D
-				if mi != null and mi.mesh != null:
-					for s in range(mi.mesh.get_surface_count()):
-						mi.set_surface_override_material(s, null)
-			entry["overrides_applied"] = false
-		return
-
-	var mats_map: Dictionary = entry["fade_mats_per_mesh"] as Dictionary
-	var alpha_val: float = clampf(1.0 - fade_amount, 0.18, 1.0)
-	var need_apply: bool = not bool(entry["overrides_applied"])
-
-	for m_v in meshes:
-		var mi: MeshInstance3D = m_v as MeshInstance3D
-		if mi == null or mi.mesh == null:
-			continue
-		var mid: int = mi.get_instance_id()
-		var surf_cnt: int = mi.mesh.get_surface_count()
-		var fade_mats: Array = mats_map.get(mid, []) as Array
-		if fade_mats.is_empty():
-			for s in range(surf_cnt):
-				var src: Material = mi.mesh.surface_get_material(s)
-				var fm: StandardMaterial3D = null
-				if src is StandardMaterial3D:
-					fm = (src as StandardMaterial3D).duplicate() as StandardMaterial3D
-				else:
-					fm = StandardMaterial3D.new()
-				fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-				fm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-				fm.cull_mode = BaseMaterial3D.CULL_BACK
-				fm.set_meta("base_emission", fm.emission_energy_multiplier)
-				fade_mats.append(fm)
-			mats_map[mid] = fade_mats
-		for s in range(mini(surf_cnt, fade_mats.size())):
-			var fm: StandardMaterial3D = fade_mats[s] as StandardMaterial3D
-			if fm != null:
-				fm.albedo_color.a = alpha_val
-				if fm.emission_enabled:
-					fm.emission_energy_multiplier = float(fm.get_meta("base_emission", 1.0)) * alpha_val * alpha_val
-				if need_apply:
-					mi.set_surface_override_material(s, fm)
-	entry["overrides_applied"] = true
 
 
 func _setup_stations() -> void:
@@ -399,7 +192,7 @@ func _setup_stations() -> void:
 func _setup_player() -> void:
 	if player == null:
 		return
-	player.follow_world_terrain = true
+	player.follow_world_terrain = false
 	player.set_world_bounds(WORLD_MIN_XZ, WORLD_MAX_XZ, 1.0)
 	player.global_position = Vector3(
 		PLAYER_SPAWN_XZ.x,
@@ -496,7 +289,8 @@ func _setup_hud() -> void:
 	_settings_modal.name = "SettingsModal"
 	_settings_modal.sound_toggled.connect(_on_sound_toggled)
 	_settings_modal.haptics_toggled.connect(_on_haptics_toggled)
-	_settings_modal.dusk_toggled.connect(_on_dusk_toggled)
+	_settings_modal.cycle_toggled.connect(_on_cycle_toggled)
+	_settings_modal.phase_advanced.connect(_on_phase_advanced)
 	_settings_modal.reset_progress_confirmed.connect(reset_progress)
 	_settings_modal.closed.connect(_on_modal_closed)
 	root.add_child(_settings_modal)
@@ -581,8 +375,9 @@ func _on_settings_btn_pressed() -> void:
 		_sound_bank.play_ui_open()
 	var snd_on: bool = _sound_bank.sound_enabled if _sound_bank != null else true
 	var hap_on: bool = _sound_bank.haptics_enabled if _sound_bank != null else true
-	var dusk_on: bool = lookdev != null and lookdev.current_preset == WinterLookdev.LightingPreset.DUSK
-	_settings_modal.open_modal(snd_on, hap_on, dusk_on)
+	var cycle_on: bool = lookdev.cycle_enabled if lookdev != null else true
+	var phase_str: String = lookdev.get_phase_name() if lookdev != null else "День"
+	_settings_modal.open_modal(snd_on, hap_on, cycle_on, phase_str)
 
 
 func _on_modal_closed() -> void:
@@ -603,11 +398,20 @@ func _on_haptics_toggled(enabled: bool) -> void:
 		_sound_bank.play_ui_click()
 
 
-func _on_dusk_toggled(is_dusk: bool) -> void:
+func _on_cycle_toggled(enabled: bool) -> void:
 	if _sound_bank != null:
 		_sound_bank.play_ui_click()
-	set_lighting_preset(WinterLookdev.LightingPreset.DUSK if is_dusk else WinterLookdev.LightingPreset.DAY)
+	if lookdev != null:
+		lookdev.set_cycle_enabled(enabled)
 	_save_dirty = true
+
+
+func _on_phase_advanced() -> void:
+	if _sound_bank != null:
+		_sound_bank.play_ui_click()
+	toggle_day_dusk()
+	if _settings_modal != null and lookdev != null:
+		_settings_modal.set_phase_name(lookdev.get_phase_name())
 
 
 func _show_toast(msg: String, color: Color = UiTheme.COL_GOLD, duration: float = 3.2) -> void:
@@ -704,8 +508,6 @@ func _physics_process(delta: float) -> void:
 			if _sound_bank != null:
 				if not is_blower or broke_crust:
 					_sound_bank.play_snow_scoop(broke_crust)
-
-	_update_building_occlusion(delta)
 
 	var is_unloading_now: bool = _tick_stations(delta)
 
@@ -854,7 +656,7 @@ func _spawn_helper() -> void:
 	var sz: float = clampf(anchor.z + sin(angle) * 2.2, WORLD_MIN_XZ.y + 2.0, WORLD_MAX_XZ.y - 2.0)
 	helper.global_position = Vector3(sx, WorldTerrain.get_height(sx, sz), sz)
 	helper.rotation.y = angle
-	helper.follow_world_terrain = true
+	helper.follow_world_terrain = false
 	helper.set_world_bounds(WORLD_MIN_XZ, WORLD_MAX_XZ, 1.0)
 	var h_lv: int = maxi(int(_levels.get(UpgradeConfig.BRANCH_HELPER_UPGRADE, 1)), 1)
 	helper.setup(_snow_grid, _stations, BALANCE_CONFIG_RES, _particle_pool, h_lv, _clump_pool)
@@ -978,7 +780,8 @@ func save_progress(slot: String = SAVE_SLOT_ID) -> Error:
 		"completed_districts": completed_arr,
 		"player_pos": [player.global_position.x, player.global_position.z] if player != null else [PLAYER_SPAWN_XZ.x, PLAYER_SPAWN_XZ.y],
 		"backpack_snow": player.tool_controller.backpack_snow if (player != null and player.tool_controller != null) else 0.0,
-		"dusk_mode": lookdev != null and lookdev.current_preset == WinterLookdev.LightingPreset.DUSK,
+		"time_of_day": lookdev.time_of_day if lookdev != null else 9.5,
+		"day_cycle_enabled": lookdev.cycle_enabled if lookdev != null else true,
 		"sound_enabled": _sound_bank.sound_enabled if _sound_bank != null else true,
 		"haptics_enabled": _sound_bank.haptics_enabled if _sound_bank != null else true,
 	}
@@ -1048,8 +851,12 @@ func load_progress(slot: String = SAVE_SLOT_ID) -> bool:
 	while _helpers.size() < helper_target:
 		_spawn_helper()
 
-	if bool(manifest.get("dusk_mode", false)):
-		set_lighting_preset(WinterLookdev.LightingPreset.DUSK)
+	if lookdev != null:
+		if manifest.has("time_of_day"):
+			lookdev.set_time_of_day(float(manifest.get("time_of_day", 9.5)))
+		elif bool(manifest.get("dusk_mode", false)):
+			set_lighting_preset(WinterLookdev.LightingPreset.DUSK)
+		lookdev.set_cycle_enabled(bool(manifest.get("day_cycle_enabled", true)))
 
 	var chunks_v: Variant = data.get("chunks", {})
 	if typeof(chunks_v) == TYPE_DICTIONARY:
@@ -1110,8 +917,6 @@ func reset_progress(slot: String = SAVE_SLOT_ID) -> void:
 		_snow_grid.populate_test_field(0.18)
 		var spawn_pos := Vector3(PLAYER_SPAWN_XZ.x, 0.0, PLAYER_SPAWN_XZ.y)
 		_snow_grid.clear_spawn_area(spawn_pos, 2.2)
-		_snow_grid.block_ellipse_xz(-38.0, -6.0, 12.4, 16.2)
-		_optimize_world_and_mask_snow()
 		for st in _stations:
 			_snow_grid.clear_spawn_area(st.global_position, 2.4)
 		_snow_grid.rebuild_district_stats()
@@ -1124,7 +929,9 @@ func reset_progress(slot: String = SAVE_SLOT_ID) -> void:
 		_completion_overlay.visible = false
 	if _upgrade_panel != null:
 		_upgrade_panel.visible = false
-	set_lighting_preset(WinterLookdev.LightingPreset.DAY)
+	if lookdev != null:
+		lookdev.set_time_of_day(lookdev.initial_hour)
+		lookdev.set_cycle_enabled(true)
 
 	if _sound_bank != null:
 		_sound_bank.play_ui_click()
@@ -1146,8 +953,6 @@ func _on_replay_pressed() -> void:
 		_snow_grid.populate_test_field(0.20)
 		var spawn_pos: Vector3 = player.global_position if player != null else Vector3(PLAYER_SPAWN_XZ.x, 0.0, PLAYER_SPAWN_XZ.y)
 		_snow_grid.clear_spawn_area(spawn_pos, 2.2)
-		_snow_grid.block_ellipse_xz(-38.0, -6.0, 12.4, 16.2)
-		_optimize_world_and_mask_snow()
 		for st in _stations:
 			_snow_grid.clear_spawn_area(st.global_position, 2.4)
 		_snow_grid.rebuild_district_stats()

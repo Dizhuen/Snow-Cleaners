@@ -61,6 +61,11 @@ static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> voi
 	t.assert_true(not tc.is_blower_unlocked(), "Snowblower locked initially")
 	t.assert_true(not tc.set_manual_tool(ToolController.ToolType.BLOWER), "Cannot manually select locked Snowblower")
 
+	# Shovel cannot break crust before Snowblower is unlocked
+	var crust_pos: Vector3 = grid.cell_to_world(20, 20) - Vector3(0.0, 0.0, -0.68)
+	tc.tick_work(0.10, grid, null, crust_pos, Vector3(0.0, 0.0, -1.0))
+	t.assert_eq(grid.types[crust_idx], SnowGridData.CELL_CRUST, "Shovel does not break dense crust")
+
 	# Unlock Snowblower and verify instant contact collection + gentle slowdown + hysteresis switch while moving forward
 	tc.apply_upgrade(UpgradeConfig.BRANCH_BLOWER, 1)
 	t.assert_true(tc.is_blower_unlocked(), "Snowblower unlocks at level 1")
@@ -76,6 +81,10 @@ static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> voi
 	tc.tick_work(0.20, grid, null, pos_step2, Vector3(0.0, 0.0, -1.0))
 	t.assert_eq(tc.active_tool, ToolController.ToolType.BLOWER, "Auto-select switches to Snowblower after hysteresis")
 	t.assert_eq(grid.types[behind_idx], SnowGridData.CELL_LOOSE, "Snow behind player is untouched by forward blade OBB")
+
+	# Snowblower breaks dense crust
+	tc.tick_work(0.10, grid, null, crust_pos, Vector3(0.0, 0.0, -1.0))
+	t.assert_eq(grid.types[crust_idx], SnowGridData.CELL_LOOSE, "Snowblower breaks dense crust into loose snow")
 
 	# Clear asphalt returns 1.0 full movement speed
 	var r_clear: Dictionary = tc.tick_work(0.05, grid, null, grid.cell_to_world(28, 28), Vector3(0.0, 0.0, -1.0))
