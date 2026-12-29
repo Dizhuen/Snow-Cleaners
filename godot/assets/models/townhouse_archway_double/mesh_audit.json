@@ -1,0 +1,52 @@
+{
+  "asset": "townhouse_archway_double",
+  "object_name": "townhouse_archway_double-col",
+  "collision_tag": "-col",
+  "pivot": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "blender_version": "5.3.1",
+  "material": "Mat_TownhouseArchwayDouble_Baked",
+  "draw_calls": 1,
+  "textures": {
+    "albedo": "2048x2048 sRGB (with Cycles AO + vertical gradient)",
+    "emissive": "1024x1024 sRGB",
+    "roughness": "1024x1024 Non-Color",
+    "metallic": "1024x1024 Non-Color"
+  },
+  "geometry": {
+    "triangles": 241208,
+    "vertices": 130964,
+    "polygons": 143188,
+    "ngons": 0,
+    "oob_uv_loops": 0
+  },
+  "bounds_m": {
+    "x": [
+      -9.132,
+      8.672
+    ],
+    "y": [
+      -5.27,
+      4.437
+    ],
+    "z": [
+      -0.35,
+      13.74
+    ],
+    "size_xyz": [
+      17.804,
+      9.707,
+      14.09
+    ]
+  },
+  "archway_clearance_m": {
+    "clear_width": 4.16,
+    "clear_crown_height": 4.13,
+    "requirement": ">= 3.80 m width, >= 3.60 m height",
+    "pass": true
+  },
+  "glb_size_bytes": 22694772
+}
