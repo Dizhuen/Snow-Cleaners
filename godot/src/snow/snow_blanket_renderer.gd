@@ -94,7 +94,10 @@ func build(
 	_active_material = mat
 
 	var plane := PlaneMesh.new()
-	plane.size = _win_world_size
+	if not _covers_full_grid and _win_w > 2 and _win_h > 2:
+		plane.size = Vector2(float(_win_w - 2) * cell_sz, float(_win_h - 2) * cell_sz)
+	else:
+		plane.size = _win_world_size
 	plane.subdivide_width = 0
 	plane.subdivide_depth = 0
 
@@ -157,15 +160,15 @@ func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool
 		var ch: int = mini(SnowGridData.CHUNK_SIZE_CELLS, _grid.height - start_z)
 
 		var drect: Rect2i = _grid.get_dirty_chunk_rect(coord)
-		var gx0: int = start_x
-		var gz0: int = start_z
-		var gx1: int = start_x + cw - 1
-		var gz1: int = start_z + ch - 1
+		var gx0: int = maxi(start_x - 1, 0)
+		var gz0: int = maxi(start_z - 1, 0)
+		var gx1: int = mini(start_x + cw, _grid.width - 1)
+		var gz1: int = mini(start_z + ch, _grid.height - 1)
 		if drect.size.x > 0 and drect.size.y > 0:
-			gx0 = clampi(start_x + drect.position.x - 1, 0, _grid.width - 1)
-			gz0 = clampi(start_z + drect.position.y - 1, 0, _grid.height - 1)
-			gx1 = clampi(start_x + drect.position.x + drect.size.x - 2, gx0, _grid.width - 1)
-			gz1 = clampi(start_z + drect.position.y + drect.size.y - 2, gz0, _grid.height - 1)
+			gx0 = clampi(start_x + drect.position.x - 2, 0, _grid.width - 1)
+			gz0 = clampi(start_z + drect.position.y - 2, 0, _grid.height - 1)
+			gx1 = clampi(start_x + drect.position.x + drect.size.x - 1, gx0, _grid.width - 1)
+			gz1 = clampi(start_z + drect.position.y + drect.size.y - 1, gz0, _grid.height - 1)
 
 		if _write_toroidal_rect(gx0, gz0, gx1, gz1) > 0:
 			window_touched = true
@@ -269,12 +272,15 @@ func _apply_toroidal_uv_offset(mat: StandardMaterial3D) -> void:
 	if mat == null or _grid == null:
 		return
 	if _covers_full_grid:
+		mat.uv1_scale = Vector3.ONE
 		mat.uv1_offset = Vector3.ZERO
 		return
-	var orig: Vector2 = _grid.get_origin_offset()
-	var uv_x: float = (_win_world_origin.x - orig.x) / maxf(_win_world_size.x, 0.001)
-	var uv_z: float = (_win_world_origin.y - orig.y) / maxf(_win_world_size.y, 0.001)
-	mat.uv1_offset = Vector3(uv_x, uv_z, 0.0)
+	if _win_w > 2 and _win_h > 2:
+		mat.uv1_scale = Vector3(float(_win_w - 2) / float(_win_w), float(_win_h - 2) / float(_win_h), 1.0)
+		mat.uv1_offset = Vector3(float(_win_origin_x + 1) / float(_win_w), float(_win_origin_z + 1) / float(_win_h), 0.0)
+	else:
+		mat.uv1_scale = Vector3.ONE
+		mat.uv1_offset = Vector3(float(_win_origin_x) / float(maxi(_win_w, 1)), float(_win_origin_z) / float(maxi(_win_h, 1)), 0.0)
 
 
 func get_sync_count() -> int:
@@ -383,8 +389,8 @@ func _write_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 			var ct0: int = types[g_idx]
 			var h0: float = heights[g_idx]
 			var b0: float = berms[g_idx]
-			var s0: float = 1.0 if ((ct0 == SnowGridData.CELL_LOOSE or ct0 == SnowGridData.CELL_CRUST) and h0 > 0.01) else 0.0
-			var c0: float = 1.0 if (ct0 == SnowGridData.CELL_CRUST and h0 > 0.01) else 0.0
+			var s0: float = clampf(h0 * 4.0, 0.0, 1.0) if (ct0 == SnowGridData.CELL_LOOSE or ct0 == SnowGridData.CELL_CRUST) else 0.0
+			var c0: float = s0 if ct0 == SnowGridData.CELL_CRUST else 0.0
 
 			var tx_base: int = ((gx % ww) if use_wrap else gx) * TEXELS_PER_CELL
 			for sz in range(2):
@@ -399,29 +405,35 @@ func _write_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 					var t10: int = types[i10]
 					var t01: int = types[i01]
 					var t11: int = types[i11]
-					var s10: float = 1.0 if ((t10 == SnowGridData.CELL_LOOSE or t10 == SnowGridData.CELL_CRUST) and heights[i10] > 0.01) else 0.0
-					var s01: float = 1.0 if ((t01 == SnowGridData.CELL_LOOSE or t01 == SnowGridData.CELL_CRUST) and heights[i01] > 0.01) else 0.0
-					var s11: float = 1.0 if ((t11 == SnowGridData.CELL_LOOSE or t11 == SnowGridData.CELL_CRUST) and heights[i11] > 0.01) else 0.0
+					var h10: float = heights[i10]
+					var h01: float = heights[i01]
+					var h11: float = heights[i11]
+					var s10: float = clampf(h10 * 4.0, 0.0, 1.0) if (t10 == SnowGridData.CELL_LOOSE or t10 == SnowGridData.CELL_CRUST) else 0.0
+					var s01: float = clampf(h01 * 4.0, 0.0, 1.0) if (t01 == SnowGridData.CELL_LOOSE or t01 == SnowGridData.CELL_CRUST) else 0.0
+					var s11: float = clampf(h11 * 4.0, 0.0, 1.0) if (t11 == SnowGridData.CELL_LOOSE or t11 == SnowGridData.CELL_CRUST) else 0.0
 					var s_cov: float = s0 * 0.5625 + (s10 + s01) * 0.1875 + s11 * 0.0625
 
-					var c10: float = 1.0 if (t10 == SnowGridData.CELL_CRUST and heights[i10] > 0.01) else 0.0
-					var c01: float = 1.0 if (t01 == SnowGridData.CELL_CRUST and heights[i01] > 0.01) else 0.0
-					var c11: float = 1.0 if (t11 == SnowGridData.CELL_CRUST and heights[i11] > 0.01) else 0.0
+					var c10: float = s10 if t10 == SnowGridData.CELL_CRUST else 0.0
+					var c01: float = s01 if t01 == SnowGridData.CELL_CRUST else 0.0
+					var c11: float = s11 if t11 == SnowGridData.CELL_CRUST else 0.0
 					var c_cov: float = c0 * 0.5625 + (c10 + c01) * 0.1875 + c11 * 0.0625
 
+					var h_avg: float = h0 * 0.5625 + (h10 + h01) * 0.1875 + h11 * 0.0625
 					var berm_avg: float = b0 * 0.5625 + (berms[i10] + berms[i01]) * 0.1875 + berms[i11] * 0.0625
-					var snow_t: float = clampf((s_cov - 0.30) / 0.38, 0.0, 1.0)
-					var crust_t: float = clampf((c_cov - 0.34) / 0.36, 0.0, 1.0)
 
-					var sf: float = clampf(0.80 + 0.20 * h0, 0.80, 1.0)
+					var snow_t: float = clampf(s_cov, 0.0, 1.0)
+					var crust_t: float = clampf(c_cov / maxf(s_cov, 0.001), 0.0, 1.0)
+
+					var sf: float = clampf(0.84 + 0.16 * h_avg, 0.84, 1.0)
 					var sr: float = lerpf(float(COL_LOOSE.r8) * sf, float(COL_CRUST.r8) * sf, crust_t)
 					var sg: float = lerpf(float(COL_LOOSE.g8) * sf, float(COL_CRUST.g8) * sf, crust_t)
 					var sb: float = lerpf(float(COL_LOOSE.b8) * sf, float(COL_CRUST.b8) * sf, crust_t)
 					if berm_avg > 0.02:
-						var bt: float = clampf(berm_avg * 2.4, 0.0, 1.0)
+						var bt: float = clampf(berm_avg * 2.2, 0.0, 1.0)
 						sr = lerpf(sr, float(COL_BERM.r8), bt)
 						sg = lerpf(sg, float(COL_BERM.g8), bt)
 						sb = lerpf(sb, float(COL_BERM.b8), bt)
+						snow_t = maxf(snow_t, bt)
 
 					var p_off: int = (w_row + tx_base + sx) * 4
 					bytes[p_off] = int(lerpf(float(COL_GROUND.r8), sr, snow_t))
