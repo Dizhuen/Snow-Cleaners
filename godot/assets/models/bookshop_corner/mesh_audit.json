@@ -1,0 +1,46 @@
+{
+  "asset": "bookshop_corner",
+  "object_name": "bookshop_corner-col",
+  "collision_tag": "-col",
+  "pivot": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "blender_version": "5.3.1",
+  "material": "Mat_BookshopCorner_Baked",
+  "draw_calls": 1,
+  "textures": {
+    "albedo": "2048x2048 sRGB (with Cycles AO)",
+    "emissive": "1024x1024 sRGB",
+    "roughness": "1024x1024 Non-Color",
+    "metallic": "1024x1024 Non-Color"
+  },
+  "geometry": {
+    "triangles": 169612,
+    "vertices": 93954,
+    "polygons": 115264,
+    "ngons": 0,
+    "oob_uv_loops": 0
+  },
+  "bounds_m": {
+    "x": [
+      -6.47,
+      5.64
+    ],
+    "y": [
+      -5.058,
+      4.14
+    ],
+    "z": [
+      -0.35,
+      12.35
+    ],
+    "size_xyz": [
+      12.11,
+      9.198,
+      12.7
+    ]
+  },
+  "glb_size_bytes": 17305032
+}
