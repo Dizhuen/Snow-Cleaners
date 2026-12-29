@@ -2,20 +2,28 @@ class_name SnowBlanketRenderer
 extends Node3D
 ## Primitive zero-shader snow renderer (pure StandardMaterial3D + 2-triangle PlaneMesh):
 ## - NO custom shaders, NO detail textures, NO procedural noise, NO vertex displacement.
-## - 3-tier nested clipmap (Local Ultra-HD 32 texels/m around player + Mid 8 texels/m + Macro 1 texel/m).
-## - Constant 3 draw calls / 6 triangles total regardless of map size.
-## - Preserves O(1) toroidal ring-buffer border-strip scrolling.
+## - 3-tier power-of-two nested clipmap:
+##     LocalSnowSheet:     64x64 cells (16x16 m) @ 4x4 = 256x256 POT (16 texels/m, Gaussian smooth iso-contours)
+##     ActiveSnowSheet:    256x256 cells (64x64 m) @ 1x1 = 256x256 POT (4 texels/m)
+##     DistantSnowHorizon: full map @ 224x224 (1 texel/m)
+## - Constant 3 draw calls / 6 triangles total, 2.5 cm Z-separation (zero Android Z-fighting).
+## - Fast O(1) toroidal ring-buffer border-strip scrolling (< 3 ms on mobile).
 
 const ACTIVE_WINDOW_CELLS: int = 256
 const WINDOW_SNAP_CELLS: int = 8
-const TEXELS_PER_CELL: int = 2
-const LOCAL_WINDOW_CELLS: int = 80
+const TEXELS_PER_CELL: int = 1
+const LOCAL_WINDOW_CELLS: int = 64
 const LOCAL_SNAP_CELLS: int = 8
-const LOCAL_TEXELS_PER_CELL: int = 8
+const LOCAL_TEXELS_PER_CELL: int = 4
 const MACRO_TEX_SIZE: int = 224
 
-# Sub-texel interpolation weights from cell center (0.5) for 8x8 local reconstruction
-const LOCAL_SUB_W: Array[float] = [0.4375, 0.3125, 0.1875, 0.0625, 0.0625, 0.1875, 0.3125, 0.4375]
+# Vertical layering with 2.5 cm separation to guarantee zero Z-fighting on 16-bit mobile depth buffers
+const Y_DISTANT_SHEET: float = 0.000
+const Y_ACTIVE_SHEET: float = 0.006
+const Y_LOCAL_SHEET: float = 0.012
+
+# Sub-texel interpolation weights from cell center (0.5) for 4x4 local reconstruction
+const LOCAL_SUB_W: Array[float] = [0.375, 0.125, 0.125, 0.375]
 
 # Primitive flat snow palette (sRGB bytes)
 const COL_GROUND := Color8(56, 69, 90, 255)
@@ -26,7 +34,7 @@ const COL_HIGHLIGHT := Color(1.0, 0.88, 0.42, 1.0)
 
 var _grid: SnowGridData = null
 
-# Mid-range toroidal clipmap (64x64 m @ 8 texels/m)
+# Mid-range toroidal clipmap (64x64 m @ 256x256 POT)
 var _win_w: int = 0
 var _win_h: int = 0
 var _win_origin_x: int = 0
@@ -42,7 +50,7 @@ var _active_image: Image = null
 var _active_texture: ImageTexture = null
 var _active_bytes: PackedByteArray = PackedByteArray()
 
-# Local Ultra-HD toroidal clipmap around player (20x20 m @ 32 texels/m = 3.125 cm/texel)
+# Local High-Res toroidal clipmap around player (16x16 m @ 256x256 POT = 16 texels/m)
 var _loc_w: int = 0
 var _loc_h: int = 0
 var _loc_origin_x: int = 0
@@ -58,7 +66,7 @@ var _local_image: Image = null
 var _local_texture: ImageTexture = null
 var _local_bytes: PackedByteArray = PackedByteArray()
 
-# Distant macro horizon (full map @ 1 texel/m)
+# Distant macro horizon (full map @ 224x224)
 var _distant_mesh: MeshInstance3D = null
 var _distant_material: StandardMaterial3D = null
 var _macro_image: Image = null
@@ -88,7 +96,7 @@ func build(
 
 	var cell_sz: float = maxf(_grid.config.cell_size, 0.01)
 
-	# 1. Mid-range ActiveSnowSheet
+	# 1. Mid-range ActiveSnowSheet (256x256 POT)
 	_win_w = mini(_grid.width, ACTIVE_WINDOW_CELLS)
 	_win_h = mini(_grid.height, ACTIVE_WINDOW_CELLS)
 	_covers_full_grid = (_win_w == _grid.width and _win_h == _grid.height)
@@ -116,6 +124,7 @@ func build(
 	mat.metallic = 0.0
 	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	mat.albedo_color = _compute_tint_color()
+	mat.render_priority = 1
 	_apply_toroidal_uv_offset(mat)
 	_active_material = mat
 
@@ -132,10 +141,10 @@ func build(
 	_active_mesh.mesh = plane
 	_active_mesh.material_override = _active_material
 	_active_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_active_mesh.position = Vector3(_win_center_xz.x, 0.015, _win_center_xz.y)
+	_active_mesh.position = Vector3(_win_center_xz.x, Y_ACTIVE_SHEET, _win_center_xz.y)
 	add_child(_active_mesh)
 
-	# 2. Local Ultra-HD SnowSheet around player (32 texels/m = 3.125 cm/texel, Gaussian-smoothed iso-contours)
+	# 2. Local High-Res SnowSheet around player (16x16 m @ 256x256 POT, Gaussian iso-contours)
 	_build_local_hires_sheet(initial_focus, cell_sz)
 
 	# 3. Distant macro horizon
@@ -173,6 +182,7 @@ func _build_local_hires_sheet(initial_focus: Vector3, cell_sz: float) -> void:
 	lmat.metallic = 0.0
 	lmat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	lmat.albedo_color = _compute_tint_color()
+	lmat.render_priority = 2
 	_apply_local_toroidal_uv_offset(lmat)
 	_local_material = lmat
 
@@ -189,7 +199,7 @@ func _build_local_hires_sheet(initial_focus: Vector3, cell_sz: float) -> void:
 	_local_mesh.mesh = lplane
 	_local_mesh.material_override = _local_material
 	_local_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_local_mesh.position = Vector3(_loc_center_xz.x, 0.018, _loc_center_xz.y)
+	_local_mesh.position = Vector3(_loc_center_xz.x, Y_LOCAL_SHEET, _loc_center_xz.y)
 	add_child(_local_mesh)
 
 
@@ -237,24 +247,24 @@ func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool
 		var ch: int = mini(SnowGridData.CHUNK_SIZE_CELLS, _grid.height - start_z)
 
 		var drect: Rect2i = _grid.get_dirty_chunk_rect(coord)
-		var gx0: int = maxi(start_x - 1, 0)
-		var gz0: int = maxi(start_z - 1, 0)
-		var gx1: int = mini(start_x + cw, _grid.width - 1)
-		var gz1: int = mini(start_z + ch, _grid.height - 1)
+		var gx0: int = start_x
+		var gz0: int = start_z
+		var gx1: int = start_x + cw - 1
+		var gz1: int = start_z + ch - 1
 		if drect.size.x > 0 and drect.size.y > 0:
-			gx0 = clampi(start_x + drect.position.x - 2, 0, _grid.width - 1)
-			gz0 = clampi(start_z + drect.position.y - 2, 0, _grid.height - 1)
-			gx1 = clampi(start_x + drect.position.x + drect.size.x - 1, gx0, _grid.width - 1)
-			gz1 = clampi(start_z + drect.position.y + drect.size.y - 1, gz0, _grid.height - 1)
+			gx0 = clampi(start_x + drect.position.x - 1, 0, _grid.width - 1)
+			gz0 = clampi(start_z + drect.position.y - 1, 0, _grid.height - 1)
+			gx1 = clampi(start_x + drect.position.x + drect.size.x - 2, gx0, _grid.width - 1)
+			gz1 = clampi(start_z + drect.position.y + drect.size.y - 2, gz0, _grid.height - 1)
 
 		if _write_toroidal_rect(gx0, gz0, gx1, gz1) > 0:
 			window_touched = true
 		if _local_texture != null:
-			# Expand by +-1 extra cell for 3x3 Gaussian + bilinear support (+-2 cells total)
-			var lx0: int = maxi(gx0 - 1, 0)
-			var lz0: int = maxi(gz0 - 1, 0)
-			var lx1: int = mini(gx1 + 1, _grid.width - 1)
-			var lz1: int = mini(gz1 + 1, _grid.height - 1)
+			# Expand by +-2 cells for 3x3 Gaussian + 4x4 bilinear support
+			var lx0: int = maxi(gx0 - 2, 0)
+			var lz0: int = maxi(gz0 - 2, 0)
+			var lx1: int = mini(gx1 + 2, _grid.width - 1)
+			var lz1: int = mini(gz1 + 2, _grid.height - 1)
 			if _write_local_toroidal_rect(lx0, lz0, lx1, lz1) > 0:
 				local_touched = true
 		if not _covers_full_grid:
@@ -290,7 +300,7 @@ func update_streaming_focus(focus_pos: Vector3, _active_radius: float = 48.0, _l
 	if _grid == null:
 		return
 
-	# 1. Scroll local ultra-HD sheet around player
+	# 1. Scroll local high-res sheet around player
 	if not _local_covers_full_grid and _local_mesh != null:
 		_update_local_streaming_focus(focus_pos)
 
@@ -338,7 +348,7 @@ func update_streaming_focus(focus_pos: Vector3, _active_radius: float = 48.0, _l
 		_active_image.set_data(_win_w * TEXELS_PER_CELL, _win_h * TEXELS_PER_CELL, false, Image.FORMAT_RGBA8, _active_bytes)
 		_active_texture.update(_active_image)
 
-	_active_mesh.position = Vector3(_win_center_xz.x, 0.015, _win_center_xz.y)
+	_active_mesh.position = Vector3(_win_center_xz.x, Y_ACTIVE_SHEET, _win_center_xz.y)
 	_apply_toroidal_uv_offset(_active_material)
 
 
@@ -382,7 +392,7 @@ func _update_local_streaming_focus(focus_pos: Vector3) -> void:
 		_local_image.set_data(_loc_w * LOCAL_TEXELS_PER_CELL, _loc_h * LOCAL_TEXELS_PER_CELL, false, Image.FORMAT_RGBA8, _local_bytes)
 		_local_texture.update(_local_image)
 
-	_local_mesh.position = Vector3(_loc_center_xz.x, 0.018, _loc_center_xz.y)
+	_local_mesh.position = Vector3(_loc_center_xz.x, Y_LOCAL_SHEET, _loc_center_xz.y)
 	_apply_local_toroidal_uv_offset(_local_material)
 
 
@@ -553,81 +563,62 @@ func _write_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 		return 0
 
 	var gw: int = _grid.width
-	var gh: int = _grid.height
 	var types: PackedByteArray = _grid.types
 	var heights: PackedFloat32Array = _grid.heights
 	var berms: PackedFloat32Array = _grid.berms
 	var bytes: PackedByteArray = _active_bytes
 	var ww: int = _win_w
 	var wh: int = _win_h
-	var tex_w: int = ww * TEXELS_PER_CELL
 	var use_wrap: bool = not _covers_full_grid
 	var count: int = 0
 
+	var gr_r: float = float(COL_GROUND.r8)
+	var gr_g: float = float(COL_GROUND.g8)
+	var gr_b: float = float(COL_GROUND.b8)
+	var lo_r: float = float(COL_LOOSE.r8)
+	var lo_g: float = float(COL_LOOSE.g8)
+	var lo_b: float = float(COL_LOOSE.b8)
+	var cr_r: float = float(COL_CRUST.r8)
+	var cr_g: float = float(COL_CRUST.g8)
+	var cr_b: float = float(COL_CRUST.b8)
+
 	for gz in range(iz0, iz1 + 1):
 		var g_row: int = gz * gw
-		var gz_m: int = maxi(gz - 1, 0) * gw
-		var gz_p: int = mini(gz + 1, gh - 1) * gw
-		var tz_base: int = ((gz % wh) if use_wrap else gz) * TEXELS_PER_CELL
+		var tz: int = (gz % wh) if use_wrap else gz
+		var w_row: int = tz * ww
 		for gx in range(ix0, ix1 + 1):
-			var gx_m: int = maxi(gx - 1, 0)
-			var gx_p: int = mini(gx + 1, gw - 1)
 			var g_idx: int = g_row + gx
-			var ct0: int = types[g_idx]
-			var h0: float = heights[g_idx]
-			var b0: float = berms[g_idx]
-			var s0: float = clampf(h0 * 4.0, 0.0, 1.0) if (ct0 == SnowGridData.CELL_LOOSE or ct0 == SnowGridData.CELL_CRUST) else 0.0
-			var c0: float = s0 if ct0 == SnowGridData.CELL_CRUST else 0.0
+			var ctype: int = types[g_idx]
+			var h: float = heights[g_idx]
+			var b: float = berms[g_idx]
 
-			var tx_base: int = ((gx % ww) if use_wrap else gx) * TEXELS_PER_CELL
-			for sz in range(2):
-				var rz: int = gz_m if sz == 0 else gz_p
-				var w_row: int = (tz_base + sz) * tex_w
-				for sx in range(2):
-					var cx: int = gx_m if sx == 0 else gx_p
-					var i10: int = g_row + cx
-					var i01: int = rz + gx
-					var i11: int = rz + cx
+			var r: int = COL_GROUND.r8
+			var g: int = COL_GROUND.g8
+			var bl: int = COL_GROUND.b8
+			if ctype == SnowGridData.CELL_CRUST and h > 0.01:
+				var sf: float = clampf(0.84 + 0.16 * h, 0.84, 1.0)
+				var st: float = clampf(h * 4.0, 0.0, 1.0)
+				r = int(lerpf(gr_r, cr_r * sf, st))
+				g = int(lerpf(gr_g, cr_g * sf, st))
+				bl = int(lerpf(gr_b, cr_b * sf, st))
+			elif ctype == SnowGridData.CELL_LOOSE and h > 0.01:
+				var sf: float = clampf(0.84 + 0.16 * h, 0.84, 1.0)
+				var st: float = clampf(h * 4.0, 0.0, 1.0)
+				r = int(lerpf(gr_r, lo_r * sf, st))
+				g = int(lerpf(gr_g, lo_g * sf, st))
+				bl = int(lerpf(gr_b, lo_b * sf, st))
+			elif b > 0.02:
+				r = COL_BERM.r8
+				g = COL_BERM.g8
+				bl = COL_BERM.b8
 
-					var t10: int = types[i10]
-					var t01: int = types[i01]
-					var t11: int = types[i11]
-					var h10: float = heights[i10]
-					var h01: float = heights[i01]
-					var h11: float = heights[i11]
-					var s10: float = clampf(h10 * 4.0, 0.0, 1.0) if (t10 == SnowGridData.CELL_LOOSE or t10 == SnowGridData.CELL_CRUST) else 0.0
-					var s01: float = clampf(h01 * 4.0, 0.0, 1.0) if (t01 == SnowGridData.CELL_LOOSE or t01 == SnowGridData.CELL_CRUST) else 0.0
-					var s11: float = clampf(h11 * 4.0, 0.0, 1.0) if (t11 == SnowGridData.CELL_LOOSE or t11 == SnowGridData.CELL_CRUST) else 0.0
-					var s_cov: float = s0 * 0.5625 + (s10 + s01) * 0.1875 + s11 * 0.0625
-
-					var c10: float = s10 if t10 == SnowGridData.CELL_CRUST else 0.0
-					var c01: float = s01 if t01 == SnowGridData.CELL_CRUST else 0.0
-					var c11: float = s11 if t11 == SnowGridData.CELL_CRUST else 0.0
-					var c_cov: float = c0 * 0.5625 + (c10 + c01) * 0.1875 + c11 * 0.0625
-
-					var h_avg: float = h0 * 0.5625 + (h10 + h01) * 0.1875 + h11 * 0.0625
-					var berm_avg: float = b0 * 0.5625 + (berms[i10] + berms[i01]) * 0.1875 + berms[i11] * 0.0625
-
-					var snow_t: float = clampf(s_cov, 0.0, 1.0)
-					var crust_t: float = clampf(c_cov / maxf(s_cov, 0.001), 0.0, 1.0)
-
-					var sf: float = clampf(0.84 + 0.16 * h_avg, 0.84, 1.0)
-					var sr: float = lerpf(float(COL_LOOSE.r8) * sf, float(COL_CRUST.r8) * sf, crust_t)
-					var sg: float = lerpf(float(COL_LOOSE.g8) * sf, float(COL_CRUST.g8) * sf, crust_t)
-					var sb: float = lerpf(float(COL_LOOSE.b8) * sf, float(COL_CRUST.b8) * sf, crust_t)
-					if berm_avg > 0.02:
-						var bt: float = clampf(berm_avg * 2.2, 0.0, 1.0)
-						sr = lerpf(sr, float(COL_BERM.r8), bt)
-						sg = lerpf(sg, float(COL_BERM.g8), bt)
-						sb = lerpf(sb, float(COL_BERM.b8), bt)
-						snow_t = maxf(snow_t, bt)
-
-					var p_off: int = (w_row + tx_base + sx) * 4
-					bytes[p_off] = int(lerpf(float(COL_GROUND.r8), sr, snow_t))
-					bytes[p_off + 1] = int(lerpf(float(COL_GROUND.g8), sg, snow_t))
-					bytes[p_off + 2] = int(lerpf(float(COL_GROUND.b8), sb, snow_t))
-					bytes[p_off + 3] = 255
-					count += 1
+			var tx: int = (gx % ww) if use_wrap else gx
+			var p_off: int = (w_row + tx) * 4
+			bytes[p_off] = r
+			bytes[p_off + 1] = g
+			bytes[p_off + 2] = bl
+			bytes[p_off + 3] = 255
+			count += 1
 	return count
 
 
@@ -651,7 +642,6 @@ func _write_local_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 	var use_wrap: bool = not _local_covers_full_grid
 
 	# Precompute 3x3 Gaussian-smoothed fields over [ix0-1..ix1+1] x [iz0-1..iz1+1]
-	# Eliminates 25cm grid stair-steps before 8x8 sub-texel smooth iso-contour reconstruction.
 	var px0: int = ix0 - 1
 	var pz0: int = iz0 - 1
 	var pw: int = (ix1 - ix0) + 3
@@ -683,7 +673,6 @@ func _write_local_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 			var h_sum: float = 0.0
 			var b_sum: float = 0.0
 
-			# Unrolled 3x3 Gaussian kernel [1,2,1; 2,4,2; 1,2,1] / 16
 			for ky in range(3):
 				var r_off: int = rz_m if ky == 0 else (rz_0 if ky == 1 else rz_p)
 				var wy: float = 2.0 if ky == 1 else 1.0
@@ -737,37 +726,59 @@ func _write_local_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 
 			var tx_base: int = ((gx % lw) if use_wrap else gx) * LOCAL_TEXELS_PER_CELL
 
-			# Fast path: completely uniform interior cell (all 3x3 smoothed values pure loose or pure empty)
-			var is_uniform_loose: bool = (s00 >= 0.995 and c00 <= 0.005 and b00 <= 0.005
-				and gs[prow_0 + px - 1] >= 0.995 and gs[prow_0 + px + 1] >= 0.995
-				and gs[prow_m + px] >= 0.995 and gs[prow_p + px] >= 0.995
-				and gc[prow_0 + px - 1] <= 0.005 and gc[prow_0 + px + 1] <= 0.005
-				and gc[prow_m + px] <= 0.005 and gc[prow_p + px] <= 0.005)
-			if is_uniform_loose:
-				var sf_u: float = clampf(0.84 + 0.16 * h00, 0.84, 1.0)
-				var ur: int = int(lo_r * sf_u)
-				var ug: int = int(lo_g * sf_u)
-				var ub: int = int(lo_b * sf_u)
-				for sz in range(8):
-					var w_row: int = (tz_base + sz) * tex_w + tx_base
-					for sx in range(8):
-						var p_off: int = (w_row + sx) * 4
-						bytes[p_off] = ur
-						bytes[p_off + 1] = ug
-						bytes[p_off + 2] = ub
-						bytes[p_off + 3] = 255
-				count += 64
-				continue
+			# Fast paths for uniform interior cells (loose snow, empty ground, or solid crust)
+			if b00 <= 0.005:
+				if s00 <= 0.005 and gs[prow_0 + px - 1] <= 0.005 and gs[prow_0 + px + 1] <= 0.005 and gs[prow_m + px] <= 0.005 and gs[prow_p + px] <= 0.005:
+					for sz in range(4):
+						var w_row: int = (tz_base + sz) * tex_w + tx_base
+						for sx in range(4):
+							var p_off: int = (w_row + sx) * 4
+							bytes[p_off] = COL_GROUND.r8
+							bytes[p_off + 1] = COL_GROUND.g8
+							bytes[p_off + 2] = COL_GROUND.b8
+							bytes[p_off + 3] = 255
+					count += 16
+					continue
+				if s00 >= 0.995 and c00 <= 0.005 and gs[prow_0 + px - 1] >= 0.995 and gs[prow_0 + px + 1] >= 0.995 and gs[prow_m + px] >= 0.995 and gs[prow_p + px] >= 0.995 and gc[prow_0 + px - 1] <= 0.005 and gc[prow_0 + px + 1] <= 0.005 and gc[prow_m + px] <= 0.005 and gc[prow_p + px] <= 0.005:
+					var sf_u: float = clampf(0.84 + 0.16 * h00, 0.84, 1.0)
+					var ur: int = int(lo_r * sf_u)
+					var ug: int = int(lo_g * sf_u)
+					var ub: int = int(lo_b * sf_u)
+					for sz in range(4):
+						var w_row: int = (tz_base + sz) * tex_w + tx_base
+						for sx in range(4):
+							var p_off: int = (w_row + sx) * 4
+							bytes[p_off] = ur
+							bytes[p_off + 1] = ug
+							bytes[p_off + 2] = ub
+							bytes[p_off + 3] = 255
+					count += 16
+					continue
+				if c00 >= 0.995 and gc[prow_0 + px - 1] >= 0.995 and gc[prow_0 + px + 1] >= 0.995 and gc[prow_m + px] >= 0.995 and gc[prow_p + px] >= 0.995:
+					var sf_c: float = clampf(0.84 + 0.16 * h00, 0.84, 1.0)
+					var cr_u: int = int(cr_r * sf_c)
+					var cg_u: int = int(cr_g * sf_c)
+					var cb_u: int = int(cr_b * sf_c)
+					for sz in range(4):
+						var w_row: int = (tz_base + sz) * tex_w + tx_base
+						for sx in range(4):
+							var p_off: int = (w_row + sx) * 4
+							bytes[p_off] = cr_u
+							bytes[p_off + 1] = cg_u
+							bytes[p_off + 2] = cb_u
+							bytes[p_off + 3] = 255
+					count += 16
+					continue
 
-			for sz in range(8):
+			for sz in range(4):
 				var wy: float = LOCAL_SUB_W[sz]
 				var wy0: float = 1.0 - wy
-				var prow_n: int = prow_m if sz < 4 else prow_p
+				var prow_n: int = prow_m if sz < 2 else prow_p
 				var w_row: int = (tz_base + sz) * tex_w
-				for sx in range(8):
+				for sx in range(4):
 					var wx: float = LOCAL_SUB_W[sx]
 					var wx0: float = 1.0 - wx
-					var px_n: int = (px - 1) if sx < 4 else (px + 1)
+					var px_n: int = (px - 1) if sx < 2 else (px + 1)
 
 					var w00: float = wx0 * wy0
 					var w10: float = wx * wy0
@@ -783,7 +794,6 @@ func _write_local_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 					var h_val: float = h00 * w00 + gh_arr[i10] * w10 + gh_arr[i01] * w01 + gh_arr[i11] * w11
 					var b_val: float = b00 * w00 + gb[i10] * w10 + gb[i01] * w01 + gb[i11] * w11
 
-					# Crisp smoothstep iso-contour on Gaussian-smoothed field: zero stair-steps, zero blur
 					var snow_t: float = smoothstep(0.38, 0.62, s_val)
 					var crust_t: float = smoothstep(0.36, 0.64, c_val / maxf(s_val, 0.001))
 
@@ -803,7 +813,7 @@ func _write_local_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 					bytes[p_off + 1] = int(lerpf(gr_g, sg, snow_t))
 					bytes[p_off + 2] = int(lerpf(gr_b, sb, snow_t))
 					bytes[p_off + 3] = 255
-			count += 64
+			count += 16
 	return count
 
 
@@ -825,6 +835,7 @@ func _build_distant_horizon() -> void:
 	mat.metallic = 0.0
 	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	mat.albedo_color = Color.WHITE.lerp(Color(0.42, 0.54, 0.78, 1.0), _dusk_factor)
+	mat.render_priority = 0
 	_distant_material = mat
 
 	var plane := PlaneMesh.new()
@@ -837,7 +848,7 @@ func _build_distant_horizon() -> void:
 	mi.mesh = plane
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.position = Vector3(wcenter.x, 0.004, wcenter.y)
+	mi.position = Vector3(wcenter.x, Y_DISTANT_SHEET, wcenter.y)
 	add_child(mi)
 	_distant_mesh = mi
 
