@@ -1,0 +1,197 @@
+{
+  "schema_version": "1.0.0",
+  "blender_version": "5.3.1",
+  "asset": "cozy_tavern_cafe",
+  "timestamp_utc": "2026-12-29T14:59:00Z",
+  "overall_status": "FAIL",
+  "summary": {
+    "pass": 14,
+    "warn": 1,
+    "fail": 1
+  },
+  "metrics": {
+    "geometry": {
+      "object_count": 1,
+      "vertices": 163311,
+      "edges": 203501,
+      "faces": 81204,
+      "triangles": 81204,
+      "face_types": {
+        "quads": 0,
+        "tris": 81204,
+        "ngons": 0,
+        "quad_ratio": 0.0
+      }
+    },
+    "integrity": {
+      "non_manifold_edges": 0,
+      "boundary_edges": 163390,
+      "loose_vertices": 0,
+      "loose_edges": 0,
+      "interior_faces": 0,
+      "degenerate_zero_area_faces": 0,
+      "inverted_normal_objects": []
+    },
+    "transforms": {
+      "unapplied_scale_objects": [],
+      "unapplied_rotation_objects": [],
+      "negative_scale_objects": []
+    },
+    "spatial": {
+      "world_bbox_min_m": [
+        -5.5,
+        -5.89,
+        -0.35
+      ],
+      "world_bbox_max_m": [
+        6.27,
+        3.856,
+        11.07
+      ],
+      "dimensions_m": [
+        11.77,
+        9.746,
+        11.42
+      ],
+      "bottom_center_m": [
+        0.385,
+        -1.017,
+        -0.35
+      ],
+      "ground_z_error_m": 0.35,
+      "skirt_z_m": -0.35
+    },
+    "uvs": {
+      "objects_missing_uv": [],
+      "out_of_bounds_uv_faces": 0,
+      "zero_area_uv_faces": 13719
+    },
+    "materials": {
+      "slot_count": 1,
+      "names": [
+        "Mat_CozyTavernCafe_Baked"
+      ],
+      "empty_material_slots": [],
+      "unassigned_mesh_objects": [],
+      "missing_image_textures": []
+    },
+    "rigging": {
+      "is_rigged": false,
+      "armature_count": 0,
+      "bone_count": 0,
+      "unweighted_vertices": 0,
+      "orphan_armature_modifiers": []
+    }
+  },
+  "checks": [
+    {
+      "id": "mesh_objects_present",
+      "status": "PASS",
+      "value": 1,
+      "threshold": "> 0"
+    },
+    {
+      "id": "triangles",
+      "status": "PASS",
+      "value": 81204,
+      "threshold": "<= 2000000"
+    },
+    {
+      "id": "non_manifold_edges",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "boundary_edges",
+      "status": "WARN",
+      "value": 163390,
+      "threshold": "== 0 (closed)"
+    },
+    {
+      "id": "loose_vertices",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "loose_edges",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "interior_faces",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "degenerate_zero_area_faces",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "inverted_normal_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "negative_scale_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "unapplied_scale_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "ground_z_error_m",
+      "status": "FAIL",
+      "value": 0.35,
+      "threshold": "<= 0.005 m"
+    },
+    {
+      "id": "objects_missing_uv",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "out_of_bounds_uv_faces",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0 (in [0, 1])"
+    },
+    {
+      "id": "unassigned_mesh_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "missing_image_textures",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    }
+  ],
+  "export": {
+    "format": "glb",
+    "mesh_name": "cozy_tavern_cafe-col",
+    "material_name": "Mat_CozyTavernCafe_Baked",
+    "glb_size_bytes": 9670856,
+    "textures": {
+      "albedo": "2048x2048 (Diffuse + soft AO + vertical gradient)",
+      "emissive": "1024x1024 (warm honey-amber windows, 4 lanterns, glowing hearth fire)",
+      "orm": "1024x1024 (AO/Roughness/Metallic)"
+    },
+    "godot_target": "Godot 4.8 GL Compatibility",
+    "critic_verdict": "PASS"
+  }
+}
