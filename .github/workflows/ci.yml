@@ -94,7 +94,7 @@ jobs:
           python3 tools/asset_pipeline.py status
 
   export-builds:
-    name: Multi-Platform Export (Android APK, Linux & Web) + Release
+    name: Android APK Export + Release
     needs: validate-and-test
     runs-on: ubuntu-latest
     timeout-minutes: 18
@@ -197,38 +197,12 @@ jobs:
           echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
           echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
 
-      - name: Export Linux x86_64 build
-        run: |
-          mkdir -p build/linux
-          timeout 180 .godot-bin/godot --headless --path godot --export-release "Linux" ../build/linux/snow-cleaners.x86_64
-          ls -lh build/linux/
-
-      - name: Export Web HTML5 build
-        run: |
-          mkdir -p build/web
-          timeout 180 .godot-bin/godot --headless --path godot --export-release "Web" ../build/web/index.html
-          ls -lh build/web/
-
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: snow-cleaners-android-apk
           path: build/android/
           retention-days: 30
-
-      - name: Upload Linux build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: snow-cleaners-linux-x86_64
-          path: build/linux/
-          retention-days: 14
-
-      - name: Upload Web build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: snow-cleaners-web-html5
-          path: build/web/
-          retention-days: 14
 
       - name: Publish Android APK to GitHub Releases (every main revision)
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
