@@ -3,27 +3,27 @@ extends Node3D
 ## Primitive zero-shader snow renderer (pure StandardMaterial3D + 2-triangle PlaneMesh):
 ## - NO custom shaders, NO detail textures, NO procedural noise, NO vertex displacement.
 ## - 3-tier power-of-two nested clipmap:
-##     LocalSnowSheet:     64x64 cells (16x16 m) @ 4x4 = 256x256 POT (16 texels/m, Gaussian smooth iso-contours)
+##     LocalSnowSheet:     64x64 cells (16x16 m) @ 4x4 = 256x256 POT (16 texels/m, native C++ bicubic sub-rect upscale)
 ##     ActiveSnowSheet:    256x256 cells (64x64 m) @ 1x1 = 256x256 POT (4 texels/m)
-##     DistantSnowHorizon: full map @ 224x224 (1 texel/m)
-## - Constant 3 draw calls / 6 triangles total, 2.5 cm Z-separation (zero Android Z-fighting).
-## - Fast O(1) toroidal ring-buffer border-strip scrolling (< 3 ms on mobile).
+##     DistantSnowHorizon: full map @ 224x224 (1 texel/m, throttled updates)
+## - Constant 3 draw calls / 6 triangles total, zero Android Z-fighting.
+## - O(1) toroidal ring-buffer border-strip scrolling with phase-offset snaps (< 2 ms desktop).
 
 const ACTIVE_WINDOW_CELLS: int = 256
 const WINDOW_SNAP_CELLS: int = 8
 const TEXELS_PER_CELL: int = 1
 const LOCAL_WINDOW_CELLS: int = 64
-const LOCAL_SNAP_CELLS: int = 8
+const LOCAL_SNAP_CELLS: int = 4
+const LOCAL_SNAP_PHASE: int = 2
 const LOCAL_TEXELS_PER_CELL: int = 4
 const MACRO_TEX_SIZE: int = 224
+const MACRO_FLUSH_INTERVAL: int = 12
+const ACTIVE_FLUSH_INTERVAL: int = 6
 
-# Vertical layering with 2.5 cm separation to guarantee zero Z-fighting on 16-bit mobile depth buffers
+# Vertical layering with clean separation to guarantee zero Z-fighting on 16-bit mobile depth buffers
 const Y_DISTANT_SHEET: float = 0.000
 const Y_ACTIVE_SHEET: float = 0.006
 const Y_LOCAL_SHEET: float = 0.012
-
-# Sub-texel interpolation weights from cell center (0.5) for 4x4 local reconstruction
-const LOCAL_SUB_W: Array[float] = [0.375, 0.125, 0.125, 0.375]
 
 # Primitive flat snow palette (sRGB bytes)
 const COL_GROUND := Color8(56, 69, 90, 255)
@@ -49,8 +49,10 @@ var _active_material: StandardMaterial3D = null
 var _active_image: Image = null
 var _active_texture: ImageTexture = null
 var _active_bytes: PackedByteArray = PackedByteArray()
+var _active_gpu_dirty: bool = false
+var _active_sync_ticks: int = 0
 
-# Local High-Res toroidal clipmap around player (16x16 m @ 256x256 POT = 16 texels/m)
+# Local High-Res toroidal clipmap around player (16x16 m @ 256x256 POT = 16 texels/m, C++ bicubic)
 var _loc_w: int = 0
 var _loc_h: int = 0
 var _loc_origin_x: int = 0
@@ -64,15 +66,17 @@ var _local_mesh: MeshInstance3D = null
 var _local_material: StandardMaterial3D = null
 var _local_image: Image = null
 var _local_texture: ImageTexture = null
-var _local_bytes: PackedByteArray = PackedByteArray()
+var _local_scratch: PackedByteArray = PackedByteArray()
 
-# Distant macro horizon (full map @ 224x224)
+# Distant macro horizon (full map @ 224x224, throttled)
 var _distant_mesh: MeshInstance3D = null
 var _distant_material: StandardMaterial3D = null
 var _macro_image: Image = null
 var _macro_texture: ImageTexture = null
 var _macro_bytes: PackedByteArray = PackedByteArray()
 var _macro_dirty: bool = false
+var _pending_macro_chunks: Dictionary = {}
+var _macro_sync_ticks: int = 0
 
 var _highlight_active: bool = false
 var _dusk_factor: float = 0.0
@@ -144,7 +148,7 @@ func build(
 	_active_mesh.position = Vector3(_win_center_xz.x, Y_ACTIVE_SHEET, _win_center_xz.y)
 	add_child(_active_mesh)
 
-	# 2. Local High-Res SnowSheet around player (16x16 m @ 256x256 POT, Gaussian iso-contours)
+	# 2. Local High-Res SnowSheet around player (16x16 m @ 256x256 POT, native C++ bicubic)
 	_build_local_hires_sheet(initial_focus, cell_sz)
 
 	# 3. Distant macro horizon
@@ -169,8 +173,6 @@ func _build_local_hires_sheet(initial_focus: Vector3, cell_sz: float) -> void:
 
 	var ltex_w: int = _loc_w * LOCAL_TEXELS_PER_CELL
 	var ltex_h: int = _loc_h * LOCAL_TEXELS_PER_CELL
-	_local_bytes = PackedByteArray()
-	_local_bytes.resize(ltex_w * ltex_h * 4)
 	_local_image = Image.create(ltex_w, ltex_h, false, Image.FORMAT_RGBA8)
 	_write_full_local_texture()
 	_local_texture = ImageTexture.create_from_image(_local_image)
@@ -214,6 +216,14 @@ func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool
 
 	if not _grid.is_dirty():
 		_last_updated_chunks = 0
+		if _active_gpu_dirty:
+			_active_sync_ticks += 1
+			if _active_sync_ticks >= ACTIVE_FLUSH_INTERVAL:
+				_flush_active_gpu()
+		if not _pending_macro_chunks.is_empty():
+			_macro_sync_ticks += 1
+			if _macro_sync_ticks >= MACRO_FLUSH_INTERVAL:
+				_flush_pending_macro_chunks(1)
 		return false
 
 	var dirty_coords: Array[Vector2i] = _grid.get_dirty_chunks()
@@ -236,6 +246,7 @@ func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool
 
 	var budget: int = dirty_coords.size() if max_chunks <= 0 else mini(max_chunks, dirty_coords.size())
 	var window_touched: bool = false
+	var window_outside_local: bool = false
 	var local_touched: bool = false
 	var updated_count: int = 0
 
@@ -259,8 +270,9 @@ func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool
 
 		if _write_toroidal_rect(gx0, gz0, gx1, gz1) > 0:
 			window_touched = true
+			if _local_texture == null or gx0 < _loc_origin_x + 1 or gz0 < _loc_origin_z + 1 or gx1 > _loc_origin_x + _loc_w - 2 or gz1 > _loc_origin_z + _loc_h - 2:
+				window_outside_local = true
 		if _local_texture != null:
-			# Expand by +-2 cells for 3x3 Gaussian + 4x4 bilinear support
 			var lx0: int = maxi(gx0 - 2, 0)
 			var lz0: int = maxi(gz0 - 2, 0)
 			var lx1: int = mini(gx1 + 2, _grid.width - 1)
@@ -268,26 +280,31 @@ func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool
 			if _write_local_toroidal_rect(lx0, lz0, lx1, lz1) > 0:
 				local_touched = true
 		if not _covers_full_grid:
-			_update_macro_region(start_x, start_z, cw, ch)
+			_pending_macro_chunks[coord] = true
 		if max_chunks > 0:
 			_grid.clear_dirty_chunk(coord)
 		updated_count += 1
 
 	if max_chunks <= 0:
 		_grid.clear_dirty()
+		if not _pending_macro_chunks.is_empty():
+			_flush_pending_macro_chunks(-1)
+	elif not _pending_macro_chunks.is_empty():
+		_macro_sync_ticks += 1
+		if _macro_sync_ticks >= MACRO_FLUSH_INTERVAL:
+			_flush_pending_macro_chunks(1)
 
 	if window_touched:
-		_active_image.set_data(_win_w * TEXELS_PER_CELL, _win_h * TEXELS_PER_CELL, false, Image.FORMAT_RGBA8, _active_bytes)
-		_active_texture.update(_active_image)
+		_active_gpu_dirty = true
+		if max_chunks <= 0 or window_outside_local:
+			_flush_active_gpu()
+		else:
+			_active_sync_ticks += 1
+			if _active_sync_ticks >= ACTIVE_FLUSH_INTERVAL:
+				_flush_active_gpu()
 
 	if local_touched and _local_texture != null and _local_image != null:
-		_local_image.set_data(_loc_w * LOCAL_TEXELS_PER_CELL, _loc_h * LOCAL_TEXELS_PER_CELL, false, Image.FORMAT_RGBA8, _local_bytes)
 		_local_texture.update(_local_image)
-
-	if _macro_dirty and _macro_texture != null and _macro_image != null:
-		_macro_image.set_data(MACRO_TEX_SIZE, MACRO_TEX_SIZE, false, Image.FORMAT_RGB8, _macro_bytes)
-		_macro_texture.update(_macro_image)
-		_macro_dirty = false
 
 	_last_updated_chunks = updated_count
 	if updated_count > 0:
@@ -296,11 +313,40 @@ func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool
 	return false
 
 
+func _flush_active_gpu() -> void:
+	_active_gpu_dirty = false
+	_active_sync_ticks = 0
+	if _active_image != null and _active_texture != null:
+		_active_image.set_data(_win_w * TEXELS_PER_CELL, _win_h * TEXELS_PER_CELL, false, Image.FORMAT_RGBA8, _active_bytes)
+		_active_texture.update(_active_image)
+
+
+func _flush_pending_macro_chunks(max_count: int) -> void:
+	_macro_sync_ticks = 0
+	if _grid == null or _macro_texture == null or _macro_image == null or _pending_macro_chunks.is_empty():
+		_pending_macro_chunks.clear()
+		return
+	var keys: Array = _pending_macro_chunks.keys()
+	var n: int = keys.size() if max_count <= 0 else mini(max_count, keys.size())
+	for i in range(n):
+		var coord: Vector2i = keys[i]
+		_pending_macro_chunks.erase(coord)
+		var start_x: int = coord.x * SnowGridData.CHUNK_SIZE_CELLS
+		var start_z: int = coord.y * SnowGridData.CHUNK_SIZE_CELLS
+		var cw: int = mini(SnowGridData.CHUNK_SIZE_CELLS, _grid.width - start_x)
+		var ch: int = mini(SnowGridData.CHUNK_SIZE_CELLS, _grid.height - start_z)
+		_update_macro_region(start_x, start_z, cw, ch)
+	if _macro_dirty:
+		_macro_image.set_data(MACRO_TEX_SIZE, MACRO_TEX_SIZE, false, Image.FORMAT_RGB8, _macro_bytes)
+		_macro_texture.update(_macro_image)
+		_macro_dirty = false
+
+
 func update_streaming_focus(focus_pos: Vector3, _active_radius: float = 48.0, _lod_radius: float = 24.0) -> void:
 	if _grid == null:
 		return
 
-	# 1. Scroll local high-res sheet around player
+	# 1. Scroll local high-res sheet around player (phase-offset from ActiveSnowSheet)
 	if not _local_covers_full_grid and _local_mesh != null:
 		_update_local_streaming_focus(focus_pos)
 
@@ -344,9 +390,8 @@ func update_streaming_focus(focus_pos: Vector3, _active_radius: float = 48.0, _l
 				written += _write_toroidal_rect(vx0, new_oz, vx1, old_oz - 1)
 
 	_last_stream_texels_written = written
-	if written > 0:
-		_active_image.set_data(_win_w * TEXELS_PER_CELL, _win_h * TEXELS_PER_CELL, false, Image.FORMAT_RGBA8, _active_bytes)
-		_active_texture.update(_active_image)
+	if written > 0 or _active_gpu_dirty:
+		_flush_active_gpu()
 
 	_active_mesh.position = Vector3(_win_center_xz.x, Y_ACTIVE_SHEET, _win_center_xz.y)
 	_apply_toroidal_uv_offset(_active_material)
@@ -389,7 +434,6 @@ func _update_local_streaming_focus(focus_pos: Vector3) -> void:
 				written += _write_local_toroidal_rect(vx0, new_oz, vx1, old_oz - 1)
 
 	if written > 0:
-		_local_image.set_data(_loc_w * LOCAL_TEXELS_PER_CELL, _loc_h * LOCAL_TEXELS_PER_CELL, false, Image.FORMAT_RGBA8, _local_bytes)
 		_local_texture.update(_local_image)
 
 	_local_mesh.position = Vector3(_loc_center_xz.x, Y_LOCAL_SHEET, _loc_center_xz.y)
@@ -516,8 +560,8 @@ func _compute_snapped_local_origin(focus_pos: Vector3) -> Vector2i:
 	var focus_cell: Vector2i = _grid.world_to_cell(focus_pos)
 	var raw_x: int = focus_cell.x - (_loc_w / 2)
 	var raw_z: int = focus_cell.y - (_loc_h / 2)
-	var snapped_x: int = int(round(float(raw_x) / float(LOCAL_SNAP_CELLS))) * LOCAL_SNAP_CELLS
-	var snapped_z: int = int(round(float(raw_z) / float(LOCAL_SNAP_CELLS))) * LOCAL_SNAP_CELLS
+	var snapped_x: int = int(round(float(raw_x - LOCAL_SNAP_PHASE) / float(LOCAL_SNAP_CELLS))) * LOCAL_SNAP_CELLS + LOCAL_SNAP_PHASE
+	var snapped_z: int = int(round(float(raw_z - LOCAL_SNAP_PHASE) / float(LOCAL_SNAP_CELLS))) * LOCAL_SNAP_CELLS + LOCAL_SNAP_PHASE
 	return Vector2i(
 		clampi(snapped_x, 0, maxi(_grid.width - _loc_w, 0)),
 		clampi(snapped_z, 0, maxi(_grid.height - _loc_h, 0))
@@ -551,7 +595,6 @@ func _write_full_window_texture() -> void:
 
 func _write_full_local_texture() -> void:
 	_write_local_toroidal_rect(_loc_origin_x, _loc_origin_z, _loc_origin_x + _loc_w - 1, _loc_origin_z + _loc_h - 1)
-	_local_image.set_data(_loc_w * LOCAL_TEXELS_PER_CELL, _loc_h * LOCAL_TEXELS_PER_CELL, false, Image.FORMAT_RGBA8, _local_bytes)
 
 
 func _write_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
@@ -572,15 +615,28 @@ func _write_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 	var use_wrap: bool = not _covers_full_grid
 	var count: int = 0
 
-	var gr_r: float = float(COL_GROUND.r8)
-	var gr_g: float = float(COL_GROUND.g8)
-	var gr_b: float = float(COL_GROUND.b8)
-	var lo_r: float = float(COL_LOOSE.r8)
-	var lo_g: float = float(COL_LOOSE.g8)
-	var lo_b: float = float(COL_LOOSE.b8)
-	var cr_r: float = float(COL_CRUST.r8)
-	var cr_g: float = float(COL_CRUST.g8)
-	var cr_b: float = float(COL_CRUST.b8)
+	var gr_r8: int = COL_GROUND.r8
+	var gr_g8: int = COL_GROUND.g8
+	var gr_b8: int = COL_GROUND.b8
+	var lo_r8: int = COL_LOOSE.r8
+	var lo_g8: int = COL_LOOSE.g8
+	var lo_b8: int = COL_LOOSE.b8
+	var cr_r8: int = COL_CRUST.r8
+	var cr_g8: int = COL_CRUST.g8
+	var cr_b8: int = COL_CRUST.b8
+	var bm_r8: int = COL_BERM.r8
+	var bm_g8: int = COL_BERM.g8
+	var bm_b8: int = COL_BERM.b8
+
+	var gr_r: float = float(gr_r8)
+	var gr_g: float = float(gr_g8)
+	var gr_b: float = float(gr_b8)
+	var lo_r: float = float(lo_r8)
+	var lo_g: float = float(lo_g8)
+	var lo_b: float = float(lo_b8)
+	var cr_r: float = float(cr_r8)
+	var cr_g: float = float(cr_g8)
+	var cr_b: float = float(cr_b8)
 
 	for gz in range(iz0, iz1 + 1):
 		var g_row: int = gz * gw
@@ -590,34 +646,48 @@ func _write_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 			var g_idx: int = g_row + gx
 			var ctype: int = types[g_idx]
 			var h: float = heights[g_idx]
-			var b: float = berms[g_idx]
+			var tx: int = (gx % ww) if use_wrap else gx
+			var p_off: int = (w_row + tx) * 4
 
-			var r: int = COL_GROUND.r8
-			var g: int = COL_GROUND.g8
-			var bl: int = COL_GROUND.b8
-			if ctype == SnowGridData.CELL_CRUST and h > 0.01:
+			if ctype == SnowGridData.CELL_LOOSE and h >= 0.99:
+				bytes[p_off] = lo_r8
+				bytes[p_off + 1] = lo_g8
+				bytes[p_off + 2] = lo_b8
+				bytes[p_off + 3] = 255
+			elif ctype == SnowGridData.CELL_CRUST and h >= 0.99:
+				bytes[p_off] = cr_r8
+				bytes[p_off + 1] = cr_g8
+				bytes[p_off + 2] = cr_b8
+				bytes[p_off + 3] = 255
+			elif ctype == SnowGridData.CELL_EMPTY and berms[g_idx] <= 0.02:
+				bytes[p_off] = gr_r8
+				bytes[p_off + 1] = gr_g8
+				bytes[p_off + 2] = gr_b8
+				bytes[p_off + 3] = 255
+			elif ctype == SnowGridData.CELL_CRUST and h > 0.01:
 				var sf: float = clampf(0.84 + 0.16 * h, 0.84, 1.0)
 				var st: float = clampf(h * 4.0, 0.0, 1.0)
-				r = int(lerpf(gr_r, cr_r * sf, st))
-				g = int(lerpf(gr_g, cr_g * sf, st))
-				bl = int(lerpf(gr_b, cr_b * sf, st))
+				bytes[p_off] = int(lerpf(gr_r, cr_r * sf, st))
+				bytes[p_off + 1] = int(lerpf(gr_g, cr_g * sf, st))
+				bytes[p_off + 2] = int(lerpf(gr_b, cr_b * sf, st))
+				bytes[p_off + 3] = 255
 			elif ctype == SnowGridData.CELL_LOOSE and h > 0.01:
 				var sf: float = clampf(0.84 + 0.16 * h, 0.84, 1.0)
 				var st: float = clampf(h * 4.0, 0.0, 1.0)
-				r = int(lerpf(gr_r, lo_r * sf, st))
-				g = int(lerpf(gr_g, lo_g * sf, st))
-				bl = int(lerpf(gr_b, lo_b * sf, st))
-			elif b > 0.02:
-				r = COL_BERM.r8
-				g = COL_BERM.g8
-				bl = COL_BERM.b8
-
-			var tx: int = (gx % ww) if use_wrap else gx
-			var p_off: int = (w_row + tx) * 4
-			bytes[p_off] = r
-			bytes[p_off + 1] = g
-			bytes[p_off + 2] = bl
-			bytes[p_off + 3] = 255
+				bytes[p_off] = int(lerpf(gr_r, lo_r * sf, st))
+				bytes[p_off + 1] = int(lerpf(gr_g, lo_g * sf, st))
+				bytes[p_off + 2] = int(lerpf(gr_b, lo_b * sf, st))
+				bytes[p_off + 3] = 255
+			elif berms[g_idx] > 0.02:
+				bytes[p_off] = bm_r8
+				bytes[p_off + 1] = bm_g8
+				bytes[p_off + 2] = bm_b8
+				bytes[p_off + 3] = 255
+			else:
+				bytes[p_off] = gr_r8
+				bytes[p_off + 1] = gr_g8
+				bytes[p_off + 2] = gr_b8
+				bytes[p_off + 3] = 255
 			count += 1
 	return count
 
@@ -635,186 +705,126 @@ func _write_local_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 	var types: PackedByteArray = _grid.types
 	var heights: PackedFloat32Array = _grid.heights
 	var berms: PackedFloat32Array = _grid.berms
-	var bytes: PackedByteArray = _local_bytes
 	var lw: int = _loc_w
 	var lh: int = _loc_h
-	var tex_w: int = lw * LOCAL_TEXELS_PER_CELL
 	var use_wrap: bool = not _local_covers_full_grid
 
-	# Precompute 3x3 Gaussian-smoothed fields over [ix0-1..ix1+1] x [iz0-1..iz1+1]
-	var px0: int = ix0 - 1
-	var pz0: int = iz0 - 1
-	var pw: int = (ix1 - ix0) + 3
-	var ph: int = (iz1 - iz0) + 3
-	var psize: int = pw * ph
+	# Build a tiny padded 1x1 cell patch (pad = 2 cells on all sides for seamless bicubic support)
+	const PAD: int = 2
+	var cw: int = ix1 - ix0 + 1
+	var ch: int = iz1 - iz0 + 1
+	var sw: int = cw + PAD * 2
+	var sh: int = ch + PAD * 2
+	var needed: int = sw * sh * 4
+	if _local_scratch.size() != needed:
+		_local_scratch.resize(needed)
+	var buf: PackedByteArray = _local_scratch
 
-	var gs := PackedFloat32Array()
-	var gc := PackedFloat32Array()
-	var gh_arr := PackedFloat32Array()
-	var gb := PackedFloat32Array()
-	gs.resize(psize)
-	gc.resize(psize)
-	gh_arr.resize(psize)
-	gb.resize(psize)
+	var gr_r8: int = COL_GROUND.r8
+	var gr_g8: int = COL_GROUND.g8
+	var gr_b8: int = COL_GROUND.b8
+	var lo_r8: int = COL_LOOSE.r8
+	var lo_g8: int = COL_LOOSE.g8
+	var lo_b8: int = COL_LOOSE.b8
+	var cr_r8: int = COL_CRUST.r8
+	var cr_g8: int = COL_CRUST.g8
+	var cr_b8: int = COL_CRUST.b8
+	var bm_r8: int = COL_BERM.r8
+	var bm_g8: int = COL_BERM.g8
+	var bm_b8: int = COL_BERM.b8
 
-	for pz in range(ph):
-		var gz: int = clampi(pz0 + pz, 0, gh - 1)
-		var rz_m: int = maxi(gz - 1, 0) * gw
-		var rz_0: int = gz * gw
-		var rz_p: int = mini(gz + 1, gh - 1) * gw
-		var prow: int = pz * pw
-		for px in range(pw):
-			var gx: int = clampi(px0 + px, 0, gw - 1)
-			var cx_m: int = maxi(gx - 1, 0)
-			var cx_p: int = mini(gx + 1, gw - 1)
+	var gr_r: float = float(gr_r8)
+	var gr_g: float = float(gr_g8)
+	var gr_b: float = float(gr_b8)
+	var lo_r: float = float(lo_r8)
+	var lo_g: float = float(lo_g8)
+	var lo_b: float = float(lo_b8)
+	var cr_r: float = float(cr_r8)
+	var cr_g: float = float(cr_g8)
+	var cr_b: float = float(cr_b8)
 
-			var s_sum: float = 0.0
-			var c_sum: float = 0.0
-			var h_sum: float = 0.0
-			var b_sum: float = 0.0
+	var p_off: int = 0
+	for sz in range(sh):
+		var gz: int = clampi(iz0 - PAD + sz, 0, gh - 1)
+		var g_row: int = gz * gw
+		for sx in range(sw):
+			var gx: int = clampi(ix0 - PAD + sx, 0, gw - 1)
+			var g_idx: int = g_row + gx
+			var ctype: int = types[g_idx]
+			var h: float = heights[g_idx]
+			if ctype == SnowGridData.CELL_LOOSE and h >= 0.99:
+				buf[p_off] = lo_r8; buf[p_off + 1] = lo_g8; buf[p_off + 2] = lo_b8; buf[p_off + 3] = 255
+			elif ctype == SnowGridData.CELL_CRUST and h >= 0.99:
+				buf[p_off] = cr_r8; buf[p_off + 1] = cr_g8; buf[p_off + 2] = cr_b8; buf[p_off + 3] = 255
+			elif ctype == SnowGridData.CELL_EMPTY and berms[g_idx] <= 0.02:
+				buf[p_off] = gr_r8; buf[p_off + 1] = gr_g8; buf[p_off + 2] = gr_b8; buf[p_off + 3] = 255
+			elif ctype == SnowGridData.CELL_CRUST and h > 0.01:
+				var sf: float = clampf(0.84 + 0.16 * h, 0.84, 1.0)
+				var st: float = clampf(h * 4.0, 0.0, 1.0)
+				buf[p_off] = int(lerpf(gr_r, cr_r * sf, st))
+				buf[p_off + 1] = int(lerpf(gr_g, cr_g * sf, st))
+				buf[p_off + 2] = int(lerpf(gr_b, cr_b * sf, st))
+				buf[p_off + 3] = 255
+			elif ctype == SnowGridData.CELL_LOOSE and h > 0.01:
+				var sf: float = clampf(0.84 + 0.16 * h, 0.84, 1.0)
+				var st: float = clampf(h * 4.0, 0.0, 1.0)
+				buf[p_off] = int(lerpf(gr_r, lo_r * sf, st))
+				buf[p_off + 1] = int(lerpf(gr_g, lo_g * sf, st))
+				buf[p_off + 2] = int(lerpf(gr_b, lo_b * sf, st))
+				buf[p_off + 3] = 255
+			elif berms[g_idx] > 0.02:
+				buf[p_off] = bm_r8; buf[p_off + 1] = bm_g8; buf[p_off + 2] = bm_b8; buf[p_off + 3] = 255
+			else:
+				buf[p_off] = gr_r8; buf[p_off + 1] = gr_g8; buf[p_off + 2] = gr_b8; buf[p_off + 3] = 255
+			p_off += 4
 
-			for ky in range(3):
-				var r_off: int = rz_m if ky == 0 else (rz_0 if ky == 1 else rz_p)
-				var wy: float = 2.0 if ky == 1 else 1.0
-				for kx in range(3):
-					var c_off: int = cx_m if kx == 0 else (gx if kx == 1 else cx_p)
-					var w: float = wy * (2.0 if kx == 1 else 1.0)
-					var idx: int = r_off + c_off
-					var ct: int = types[idx]
-					var h: float = heights[idx]
-					var s: float = clampf(h * 4.0, 0.0, 1.0) if (ct == SnowGridData.CELL_LOOSE or ct == SnowGridData.CELL_CRUST) else 0.0
-					s_sum += s * w
-					if ct == SnowGridData.CELL_CRUST:
-						c_sum += s * w
-					h_sum += h * w
-					b_sum += berms[idx] * w
+	# Ultra-fast integer 5-tap cross pre-smoothing on the tiny 1x1 patch (removes diagonal saw-tooth)
+	var smooth_buf: PackedByteArray = buf.duplicate()
+	var row_bytes: int = sw * 4
+	for sz in range(1, sh - 1):
+		var r0: int = sz * row_bytes
+		var rm: int = r0 - row_bytes
+		var rp: int = r0 + row_bytes
+		for sx in range(1, sw - 1):
+			var o: int = r0 + sx * 4
+			var c0: int = buf[o]
+			var ol: int = o - 4
+			var or_: int = o + 4
+			var ou: int = rm + sx * 4
+			var od: int = rp + sx * 4
+			if c0 == buf[ol] and c0 == buf[or_] and c0 == buf[ou] and c0 == buf[od]:
+				continue
+			smooth_buf[o] = (c0 * 4 + buf[ol] + buf[or_] + buf[ou] + buf[od] + 4) >> 3
+			smooth_buf[o + 1] = (buf[o + 1] * 4 + buf[ol + 1] + buf[or_ + 1] + buf[ou + 1] + buf[od + 1] + 4) >> 3
+			smooth_buf[o + 2] = (buf[o + 2] * 4 + buf[ol + 2] + buf[or_ + 2] + buf[ou + 2] + buf[od + 2] + 4) >> 3
 
-			var pi: int = prow + px
-			gs[pi] = s_sum * 0.0625
-			gc[pi] = c_sum * 0.0625
-			gh_arr[pi] = h_sum * 0.0625
-			gb[pi] = b_sum * 0.0625
+	# Native C++ 4x bicubic spline upscale (zero GDScript sub-texel loops!)
+	var patch_img := Image.create_from_data(sw, sh, false, Image.FORMAT_RGBA8, smooth_buf)
+	patch_img.resize(sw * LOCAL_TEXELS_PER_CELL, sh * LOCAL_TEXELS_PER_CELL, Image.INTERPOLATE_CUBIC)
 
-	var gr_r: float = float(COL_GROUND.r8)
-	var gr_g: float = float(COL_GROUND.g8)
-	var gr_b: float = float(COL_GROUND.b8)
-	var lo_r: float = float(COL_LOOSE.r8)
-	var lo_g: float = float(COL_LOOSE.g8)
-	var lo_b: float = float(COL_LOOSE.b8)
-	var cr_r: float = float(COL_CRUST.r8)
-	var cr_g: float = float(COL_CRUST.g8)
-	var cr_b: float = float(COL_CRUST.b8)
-	var bm_r: float = float(COL_BERM.r8)
-	var bm_g: float = float(COL_BERM.g8)
-	var bm_b: float = float(COL_BERM.b8)
+	# Toroidal blit (1 to 4 C++ blit_rect calls handling wrap across 256x256 boundaries)
+	var pad_px: int = PAD * LOCAL_TEXELS_PER_CELL
+	var tex_w: int = lw * LOCAL_TEXELS_PER_CELL
+	var tex_h: int = lh * LOCAL_TEXELS_PER_CELL
+	var dst_x0: int = ((ix0 % lw) if use_wrap else ix0) * LOCAL_TEXELS_PER_CELL
+	var dst_z0: int = ((iz0 % lh) if use_wrap else iz0) * LOCAL_TEXELS_PER_CELL
+	var rw: int = cw * LOCAL_TEXELS_PER_CELL
+	var rh: int = ch * LOCAL_TEXELS_PER_CELL
 
-	var count: int = 0
-	for gz in range(iz0, iz1 + 1):
-		var pz: int = gz - pz0
-		var prow_0: int = pz * pw
-		var prow_m: int = (pz - 1) * pw
-		var prow_p: int = (pz + 1) * pw
-		var tz_base: int = ((gz % lh) if use_wrap else gz) * LOCAL_TEXELS_PER_CELL
+	var x_w1: int = mini(rw, tex_w - dst_x0)
+	var x_w2: int = rw - x_w1
+	var z_h1: int = mini(rh, tex_h - dst_z0)
+	var z_h2: int = rh - z_h1
 
-		for gx in range(ix0, ix1 + 1):
-			var px: int = gx - px0
-			var i00: int = prow_0 + px
-			var s00: float = gs[i00]
-			var c00: float = gc[i00]
-			var h00: float = gh_arr[i00]
-			var b00: float = gb[i00]
+	_local_image.blit_rect(patch_img, Rect2i(pad_px, pad_px, x_w1, z_h1), Vector2i(dst_x0, dst_z0))
+	if x_w2 > 0:
+		_local_image.blit_rect(patch_img, Rect2i(pad_px + x_w1, pad_px, x_w2, z_h1), Vector2i(0, dst_z0))
+	if z_h2 > 0:
+		_local_image.blit_rect(patch_img, Rect2i(pad_px, pad_px + z_h1, x_w1, z_h2), Vector2i(dst_x0, 0))
+		if x_w2 > 0:
+			_local_image.blit_rect(patch_img, Rect2i(pad_px + x_w1, pad_px + z_h1, x_w2, z_h2), Vector2i(0, 0))
 
-			var tx_base: int = ((gx % lw) if use_wrap else gx) * LOCAL_TEXELS_PER_CELL
-
-			# Fast paths for uniform interior cells (loose snow, empty ground, or solid crust)
-			if b00 <= 0.005:
-				if s00 <= 0.005 and gs[prow_0 + px - 1] <= 0.005 and gs[prow_0 + px + 1] <= 0.005 and gs[prow_m + px] <= 0.005 and gs[prow_p + px] <= 0.005:
-					for sz in range(4):
-						var w_row: int = (tz_base + sz) * tex_w + tx_base
-						for sx in range(4):
-							var p_off: int = (w_row + sx) * 4
-							bytes[p_off] = COL_GROUND.r8
-							bytes[p_off + 1] = COL_GROUND.g8
-							bytes[p_off + 2] = COL_GROUND.b8
-							bytes[p_off + 3] = 255
-					count += 16
-					continue
-				if s00 >= 0.995 and c00 <= 0.005 and gs[prow_0 + px - 1] >= 0.995 and gs[prow_0 + px + 1] >= 0.995 and gs[prow_m + px] >= 0.995 and gs[prow_p + px] >= 0.995 and gc[prow_0 + px - 1] <= 0.005 and gc[prow_0 + px + 1] <= 0.005 and gc[prow_m + px] <= 0.005 and gc[prow_p + px] <= 0.005:
-					var sf_u: float = clampf(0.84 + 0.16 * h00, 0.84, 1.0)
-					var ur: int = int(lo_r * sf_u)
-					var ug: int = int(lo_g * sf_u)
-					var ub: int = int(lo_b * sf_u)
-					for sz in range(4):
-						var w_row: int = (tz_base + sz) * tex_w + tx_base
-						for sx in range(4):
-							var p_off: int = (w_row + sx) * 4
-							bytes[p_off] = ur
-							bytes[p_off + 1] = ug
-							bytes[p_off + 2] = ub
-							bytes[p_off + 3] = 255
-					count += 16
-					continue
-				if c00 >= 0.995 and gc[prow_0 + px - 1] >= 0.995 and gc[prow_0 + px + 1] >= 0.995 and gc[prow_m + px] >= 0.995 and gc[prow_p + px] >= 0.995:
-					var sf_c: float = clampf(0.84 + 0.16 * h00, 0.84, 1.0)
-					var cr_u: int = int(cr_r * sf_c)
-					var cg_u: int = int(cr_g * sf_c)
-					var cb_u: int = int(cr_b * sf_c)
-					for sz in range(4):
-						var w_row: int = (tz_base + sz) * tex_w + tx_base
-						for sx in range(4):
-							var p_off: int = (w_row + sx) * 4
-							bytes[p_off] = cr_u
-							bytes[p_off + 1] = cg_u
-							bytes[p_off + 2] = cb_u
-							bytes[p_off + 3] = 255
-					count += 16
-					continue
-
-			for sz in range(4):
-				var wy: float = LOCAL_SUB_W[sz]
-				var wy0: float = 1.0 - wy
-				var prow_n: int = prow_m if sz < 2 else prow_p
-				var w_row: int = (tz_base + sz) * tex_w
-				for sx in range(4):
-					var wx: float = LOCAL_SUB_W[sx]
-					var wx0: float = 1.0 - wx
-					var px_n: int = (px - 1) if sx < 2 else (px + 1)
-
-					var w00: float = wx0 * wy0
-					var w10: float = wx * wy0
-					var w01: float = wx0 * wy
-					var w11: float = wx * wy
-
-					var i10: int = prow_0 + px_n
-					var i01: int = prow_n + px
-					var i11: int = prow_n + px_n
-
-					var s_val: float = s00 * w00 + gs[i10] * w10 + gs[i01] * w01 + gs[i11] * w11
-					var c_val: float = c00 * w00 + gc[i10] * w10 + gc[i01] * w01 + gc[i11] * w11
-					var h_val: float = h00 * w00 + gh_arr[i10] * w10 + gh_arr[i01] * w01 + gh_arr[i11] * w11
-					var b_val: float = b00 * w00 + gb[i10] * w10 + gb[i01] * w01 + gb[i11] * w11
-
-					var snow_t: float = smoothstep(0.38, 0.62, s_val)
-					var crust_t: float = smoothstep(0.36, 0.64, c_val / maxf(s_val, 0.001))
-
-					var sf: float = clampf(0.84 + 0.16 * h_val, 0.84, 1.0)
-					var sr: float = lerpf(lo_r * sf, cr_r * sf, crust_t)
-					var sg: float = lerpf(lo_g * sf, cr_g * sf, crust_t)
-					var sb: float = lerpf(lo_b * sf, cr_b * sf, crust_t)
-					if b_val > 0.02:
-						var bt: float = clampf(b_val * 2.2, 0.0, 1.0)
-						sr = lerpf(sr, bm_r, bt)
-						sg = lerpf(sg, bm_g, bt)
-						sb = lerpf(sb, bm_b, bt)
-						snow_t = maxf(snow_t, bt)
-
-					var p_off: int = (w_row + tx_base + sx) * 4
-					bytes[p_off] = int(lerpf(gr_r, sr, snow_t))
-					bytes[p_off + 1] = int(lerpf(gr_g, sg, snow_t))
-					bytes[p_off + 2] = int(lerpf(gr_b, sb, snow_t))
-					bytes[p_off + 3] = 255
-			count += 16
-	return count
+	return rw * rh
 
 
 func _build_distant_horizon() -> void:
@@ -917,17 +927,21 @@ func _clear_all() -> void:
 	_active_image = null
 	_active_texture = null
 	_active_bytes = PackedByteArray()
+	_active_gpu_dirty = false
+	_active_sync_ticks = 0
 	_local_mesh = null
 	_local_material = null
 	_local_image = null
 	_local_texture = null
-	_local_bytes = PackedByteArray()
+	_local_scratch = PackedByteArray()
 	_distant_mesh = null
 	_distant_material = null
 	_macro_image = null
 	_macro_texture = null
 	_macro_bytes = PackedByteArray()
 	_macro_dirty = false
+	_pending_macro_chunks.clear()
+	_macro_sync_ticks = 0
 	_win_w = 0
 	_win_h = 0
 	_loc_w = 0

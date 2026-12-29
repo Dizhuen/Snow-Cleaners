@@ -526,7 +526,7 @@ func _process(delta: float) -> void:
 		_snow_sync_accum = 0.0
 		_snow_renderer.sync_dirty(2, player.global_position)
 	_stream_accum += delta
-	if _stream_accum >= 0.25:
+	if _stream_accum >= 0.10:
 		_stream_accum = 0.0
 		_snow_renderer.update_streaming_focus(player.global_position, SNOW_STREAM_ACTIVE_RADIUS, SNOW_STREAM_LOD_RADIUS)
 	if _atmosphere_fx != null:
