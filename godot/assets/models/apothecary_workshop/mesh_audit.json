@@ -1,15 +1,30 @@
 {
   "asset": "apothecary_workshop",
-  "version": "3.0",
-  "snow_pipeline": "blender-real-snow-5 (Metaball + 3D FBM + Smooth + cool-shadow PBR)",
-  "collision_tagged": true,
-  "collision_verified_godot48": "StaticBody3D + ConcavePolygonShape3D",
+  "version": "4.2",
+  "engine_verified": "Godot 4.8-stable (GL Compatibility / opengl3, Mesa llvmpipe)",
+  "blender_version": "5.3.1",
+  "mesh_count": 1,
+  "vertices": 140237,
+  "triangles": 86422,
   "material_count": 1,
   "baked_maps": {
-    "albedo_ao": "2048x2048 sRGB",
-    "normal": "2048x2048 Non-Color",
-    "orm": "1024x1024 Non-Color (metallic<=0.56)",
-    "emissive": "1024x1024 sRGB"
+    "albedo_ao": "2048x2048",
+    "normal": "2048x2048",
+    "orm": "1024x1024",
+    "emissive": "1024x1024"
   },
-  "godot48_gl_verified": true
+  "aabb_min": [
+    -6.447316,
+    -0.35,
+    -3.762746
+  ],
+  "aabb_size": [
+    12.35966,
+    12.47,
+    9.982745
+  ],
+  "collision_ok": true,
+  "collision_type": "StaticBody3D + ConcavePolygonShape3D",
+  "snow_method": "continuous watertight vector-basis draped snow blankets sunk into roof surfaces",
+  "critic_verdict": "PASS"
 }
