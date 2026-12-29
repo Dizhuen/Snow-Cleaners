@@ -1,35 +1,15 @@
 {
   "asset": "apothecary_workshop",
-  "version": "2.0",
-  "object_count": 1,
+  "version": "3.0",
+  "snow_pipeline": "blender-real-snow-5 (Metaball + 3D FBM + Smooth + cool-shadow PBR)",
   "collision_tagged": true,
-  "materials": [
-    "apothecary_workshop_baked"
-  ],
+  "collision_verified_godot48": "StaticBody3D + ConcavePolygonShape3D",
   "material_count": 1,
-  "uv_layers": [
-    "UVMap"
-  ],
-  "vertices": 43373,
-  "polygons": 74340,
-  "triangles": 74340,
-  "ngons": 0,
-  "non_manifold_edges": 69,
-  "degenerate_faces": 0,
-  "bbox_min_m": [
-    -6.252,
-    -6.22,
-    -0.35
-  ],
-  "bbox_max_m": [
-    5.767,
-    3.754,
-    12.12
-  ],
-  "dimensions_m": [
-    12.019,
-    9.974,
-    12.47
-  ],
-  "skirt_z_m": -0.35
+  "baked_maps": {
+    "albedo_ao": "2048x2048 sRGB",
+    "normal": "2048x2048 Non-Color",
+    "orm": "1024x1024 Non-Color (metallic<=0.56)",
+    "emissive": "1024x1024 sRGB"
+  },
+  "godot48_gl_verified": true
 }
