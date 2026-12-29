@@ -269,13 +269,13 @@ static func _test_toroidal_large_map_scrolling(t: TestFramework, host: Node) -> 
 	t.assert_eq(renderer.get_active_window_size(), Vector2i(256, 256), "Large map allocates constant 256x256 clipmap window")
 	t.assert_ne(renderer.get_node_or_null("DistantSnowHorizon"), null, "Large map mounts DistantSnowHorizon for outer world")
 
-	# Move 2.0m (+8 cells on X): toroidal ring-buffer updates ONLY 8x256 = 2,048 border texels (32x less than 65,536)
+	# Move 2.0m (+8 cells on X): toroidal ring-buffer updates ONLY 8x256x4 = 8,192 border sub-texels (32x less than 262,144)
 	renderer.update_streaming_focus(Vector3(2.0, 0.0, 0.0))
-	t.assert_eq(renderer.get_last_stream_texels_written(), 2048, "2m X-scroll writes only 2,048 toroidal border texels")
+	t.assert_eq(renderer.get_last_stream_texels_written(), 8192, "2m X-scroll writes only 8,192 toroidal border sub-texels")
 
-	# Move another 2.0m on Z (+8 cells on Z): again only 2,048 border texels
+	# Move another 2.0m on Z (+8 cells on Z): again only 8,192 border sub-texels
 	renderer.update_streaming_focus(Vector3(2.0, 0.0, 2.0))
-	t.assert_eq(renderer.get_last_stream_texels_written(), 2048, "2m Z-scroll writes only 2,048 toroidal border texels")
+	t.assert_eq(renderer.get_last_stream_texels_written(), 8192, "2m Z-scroll writes only 8,192 toroidal border sub-texels")
 
 	# Sub-snap jitter (< 2m) writes 0 texels
 	renderer.update_streaming_focus(Vector3(2.5, 0.0, 2.4))
