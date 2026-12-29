@@ -54,7 +54,7 @@ light_energy = 1.35
 shadow_enabled = true
 shadow_bias = 0.04
 directional_shadow_mode = 0
-directional_shadow_max_distance = 32.0
+directional_shadow_max_distance = 22.0
 
 [node name="WinterLookdev" type="Node" parent="."]
 script = ExtResource("2_lookdev")
@@ -65,6 +65,7 @@ collision_layer = 1
 collision_mask = 0
 
 [node name="GroundMesh" type="MeshInstance3D" parent="FlatGround"]
+visible = false
 mesh = SubResource("Mesh_flat_ground")
 surface_material_override/0 = SubResource("Mat_flat_ground")
 cast_shadow = 0

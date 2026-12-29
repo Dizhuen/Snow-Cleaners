@@ -11,7 +11,10 @@ const SHADER_PATH: String = "res://src/snow/snow_blanket.gdshader"
 const DISTANT_SHADER_PATH: String = "res://src/snow/distant_snow.gdshader"
 const ACTIVE_WINDOW_CELLS: int = 256
 const WINDOW_SNAP_CELLS: int = 8
-const ACTIVE_MESH_SUBDIV: int = 96
+const ACTIVE_MESH_SUBDIV: int = 80
+const DETAIL_TEX_SIZE: int = 128
+
+static var _shared_detail_texture: ImageTexture = null
 const MACRO_TEX_SIZE: int = 112
 
 var _grid: SnowGridData = null
@@ -83,6 +86,7 @@ func build(
 	var mat := ShaderMaterial.new()
 	mat.shader = _shader
 	mat.set_shader_parameter("snow_map", _active_texture)
+	mat.set_shader_parameter("detail_tex", _get_or_build_detail_texture())
 	mat.set_shader_parameter("texel_size", Vector2(1.0 / float(_win_w), 1.0 / float(_win_h)))
 	mat.set_shader_parameter("grid_world_origin", _grid.get_origin_offset())
 	mat.set_shader_parameter("window_world_size", _win_world_size)
@@ -116,7 +120,7 @@ func build(
 	_active_mesh.mesh = plane
 	_active_mesh.material_override = _active_material
 	_active_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_active_mesh.position = Vector3(_win_center_xz.x, 0.02, _win_center_xz.y)
+	_active_mesh.position = Vector3(_win_center_xz.x, 0.006, _win_center_xz.y)
 	add_child(_active_mesh)
 
 	if not _covers_full_grid:
@@ -255,7 +259,7 @@ func update_streaming_focus(focus_pos: Vector3, _active_radius: float = 48.0, _l
 		_active_image.set_data(_win_w, _win_h, false, Image.FORMAT_RGBA8, _active_bytes)
 		_active_texture.update(_active_image)
 
-	_active_mesh.position = Vector3(_win_center_xz.x, 0.02, _win_center_xz.y)
+	_active_mesh.position = Vector3(_win_center_xz.x, 0.006, _win_center_xz.y)
 	if _active_material != null:
 		_active_material.set_shader_parameter("window_center_xz", _win_center_xz)
 	if _distant_material != null:
@@ -411,6 +415,7 @@ func _build_distant_horizon(fade_inner: float) -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = d_shader
 	mat.set_shader_parameter("macro_snow_map", _macro_texture)
+	mat.set_shader_parameter("detail_tex", _get_or_build_detail_texture())
 	mat.set_shader_parameter("world_origin", worig)
 	mat.set_shader_parameter("world_size", wsize)
 	mat.set_shader_parameter("window_center_xz", _win_center_xz)
@@ -423,15 +428,15 @@ func _build_distant_horizon(fade_inner: float) -> void:
 	var plane := PlaneMesh.new()
 	var horizon_span: float = maxf(maxf(wsize.x, wsize.y) + 180.0, 380.0)
 	plane.size = Vector2(horizon_span, horizon_span)
-	plane.subdivide_width = 48
-	plane.subdivide_depth = 48
+	plane.subdivide_width = 32
+	plane.subdivide_depth = 32
 
 	var mi := MeshInstance3D.new()
 	mi.name = "DistantSnowHorizon"
 	mi.mesh = plane
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.position = Vector3(wcenter.x, 0.0, wcenter.y)
+	mi.position = Vector3(wcenter.x, 0.002, wcenter.y)
 	add_child(mi)
 	_distant_mesh = mi
 
@@ -505,3 +510,102 @@ func _clear_all() -> void:
 	_macro_texture = null
 	_macro_bytes = PackedByteArray()
 	_macro_dirty = false
+
+
+static func _get_or_build_detail_texture() -> ImageTexture:
+	if _shared_detail_texture != null:
+		return _shared_detail_texture
+	var sz: int = DETAIL_TEX_SIZE
+	var bytes := PackedByteArray()
+	bytes.resize(sz * sz * 4)
+
+	# Precompute periodic Voronoi jitter points on a 6x6 torus grid
+	const V_CELLS: int = 6
+	var vx := PackedFloat32Array()
+	var vy := PackedFloat32Array()
+	vx.resize(V_CELLS * V_CELLS)
+	vy.resize(V_CELLS * V_CELLS)
+	for cy in range(V_CELLS):
+		for cx in range(V_CELLS):
+			var idx: int = cy * V_CELLS + cx
+			vx[idx] = _tile_hash(cx, cy, 11)
+			vy[idx] = _tile_hash(cx, cy, 37)
+
+	var inv_sz: float = 1.0 / float(sz)
+	for y in range(sz):
+		var fy: float = float(y) * inv_sz
+		var row_off: int = y * sz
+		for x in range(sz):
+			var fx: float = float(x) * inv_sz
+			# R: 3-octave periodic organic FBM wind-blown snowdrifts (C2 quintic smoothstep, zero seams)
+			var n1: float = _periodic_vnoise(fx, fy, 4, 3)
+			var n2: float = _periodic_vnoise(fx, fy, 8, 17)
+			var n3: float = _periodic_vnoise(fx, fy, 16, 43)
+			var fbm: float = n1 * 0.56 + n2 * 0.30 + n3 * 0.14
+
+			# G: Fine powdery snow micro-grain
+			var grain: float = _periodic_vnoise(fx, fy, 32, 71)
+
+			# B & A: Periodic Voronoi ice crust facets & crisp crack lines
+			var px: float = fx * float(V_CELLS)
+			var py: float = fy * float(V_CELLS)
+			var ix: int = int(floor(px))
+			var iy: int = int(floor(py))
+			var lx: float = px - float(ix)
+			var ly: float = py - float(iy)
+			var md1: float = 8.0
+			var md2: float = 8.0
+			for oy in range(-1, 2):
+				var ny: int = (iy + oy + V_CELLS) % V_CELLS
+				var ny_row: int = ny * V_CELLS
+				for ox in range(-1, 2):
+					var nx: int = (ix + ox + V_CELLS) % V_CELLS
+					var ci: int = ny_row + nx
+					var dx: float = float(ox) + vx[ci] - lx
+					var dy: float = float(oy) + vy[ci] - ly
+					var d: float = dx * dx + dy * dy
+					if d < md1:
+						md2 = md1
+						md1 = d
+					elif d < md2:
+						md2 = d
+			var d1: float = sqrt(md1)
+			var edge: float = sqrt(md2) - d1
+			var facet: float = clampf(d1 * 1.15, 0.0, 1.0)
+			var crack: float = 1.0 - clampf((edge - 0.02) / 0.09, 0.0, 1.0)
+
+			var off: int = (row_off + x) * 4
+			bytes[off] = int(clampf(fbm * 255.0, 0.0, 255.0))
+			bytes[off + 1] = int(clampf(grain * 255.0, 0.0, 255.0))
+			bytes[off + 2] = int(clampf(facet * 255.0, 0.0, 255.0))
+			bytes[off + 3] = int(clampf(crack * 255.0, 0.0, 255.0))
+
+	var img := Image.create_from_data(sz, sz, false, Image.FORMAT_RGBA8, bytes)
+	img.generate_mipmaps()
+	_shared_detail_texture = ImageTexture.create_from_image(img)
+	return _shared_detail_texture
+
+
+static func _tile_hash(ix: int, iy: int, seed_val: int) -> float:
+	var n: int = (ix * 374761393 + iy * 668265263 + seed_val * 1442695041) & 0x7fffffff
+	n = ((n ^ (n >> 13)) * 1274126177) & 0x7fffffff
+	return float((n ^ (n >> 16)) & 0xffff) / 65535.0
+
+
+static func _periodic_vnoise(fx: float, fy: float, period: int, seed_val: int) -> float:
+	var px: float = fx * float(period)
+	var py: float = fy * float(period)
+	var x0: int = int(floor(px)) % period
+	var y0: int = int(floor(py)) % period
+	var x1: int = (x0 + 1) % period
+	var y1: int = (y0 + 1) % period
+	var tx: float = px - floor(px)
+	var ty: float = py - floor(py)
+	# C2 quintic smoothstep -> zero derivative discontinuities on cell edges
+	var ux: float = tx * tx * tx * (tx * (tx * 6.0 - 15.0) + 10.0)
+	var uy: float = ty * ty * ty * (ty * (ty * 6.0 - 15.0) + 10.0)
+	var a: float = _tile_hash(x0, y0, seed_val)
+	var b: float = _tile_hash(x1, y0, seed_val)
+	var c: float = _tile_hash(x0, y1, seed_val)
+	var d: float = _tile_hash(x1, y1, seed_val)
+	return lerpf(lerpf(a, b, ux), lerpf(c, d, ux), uy)
