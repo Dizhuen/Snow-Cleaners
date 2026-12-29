@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode depth_draw_opaque, cull_back;
 
 uniform sampler2D snow_map : filter_linear, repeat_enable;
-uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_tex : filter_nearest, repeat_enable;
 uniform highp vec2 texel_size = vec2(0.00390625, 0.00390625);
 uniform highp vec2 grid_world_origin = vec2(-112.0, -126.0);
 uniform highp vec2 window_world_size = vec2(64.0, 64.0);
@@ -42,11 +42,9 @@ void vertex() {
 
 	vec4 s_c = texture(snow_map, suv);
 	float base_h = compute_snow_height(s_c);
-	// Subtle organic surface undulation from baked periodic FBM (zero sine-stripe artifacts)
 	float drift_h = textureLod(detail_tex, wp.xz * 0.045, 0.0).r;
 	float disp_y = max(base_h + (drift_h - 0.5) * 0.075 * smoothstep(0.04, 0.25, base_h), 0.0);
 
-	// Smoothly tuck outer rim down by 1.5cm to meet DistantSnowHorizon with zero seam
 	if (use_radial_fade > 0.5) {
 		float dist_win = length(wp.xz - window_center_xz);
 		float rim_t = smoothstep(window_fade_inner, window_fade_outer, dist_win);
@@ -58,7 +56,7 @@ void vertex() {
 }
 
 void fragment() {
-	// Fast 3-tap heightmap read (forward difference — saves 2 texture fetches per pixel vs 5-tap)
+	// Fast 3-tap heightmap read (forward difference — keeps carved snow edges smooth with zero flicker)
 	highp vec2 suv = world_to_snow_uv(v_world_pos.xz);
 	highp vec2 n_step = texel_size * 1.25;
 
@@ -71,9 +69,11 @@ void fragment() {
 	float h_r = compute_snow_height(s_r);
 	float h_d = compute_snow_height(s_d);
 
-	// 2-tap rotated periodic FBM detail lookup: organic wind-blown drifts + grain + baked Voronoi crust
-	// Zero procedural noise loops, zero hash21 mediump overflow, 100% seamless on all mobile GPUs
-	highp vec2 wp = v_world_pos.xz;
+	// Crisp adaptive PS1 world-space pixelation on detail texture (ZERO seams, ZERO lag, 100% Early-Z)
+	float cam_dist = length(CAMERA_POSITION_WORLD - v_world_pos);
+	float texel_density = mix(8.5, 3.2, smoothstep(4.5, 26.0, cam_dist));
+	highp vec2 wp = (floor(v_world_pos.xz * texel_density) + 0.5) / texel_density;
+
 	vec4 det1 = texture(detail_tex, wp * 0.058);
 	highp vec2 rot_wp = vec2(wp.x * 0.80 - wp.y * 0.60, wp.x * 0.60 + wp.y * 0.80);
 	vec4 det2 = texture(detail_tex, rot_wp * 0.125 + vec2(0.37, 0.61));
@@ -81,7 +81,7 @@ void fragment() {
 	float drift_tone = det1.r * 0.68 + det2.r * 0.32;
 	float grain = det2.g;
 
-	// Cleared winter slate ground blended smoothly in the SAME opaque pass (enables full Hardware Early-Z!)
+	// Cleared winter slate ground blended in the SAME opaque pass (Hardware Early-Z!)
 	float snow_alpha = smoothstep(0.015, 0.085, h_c);
 	vec3 stone_dark = mix(vec3(0.18, 0.23, 0.31), vec3(0.10, 0.14, 0.22), dusk_factor);
 	vec3 stone_light = mix(vec3(0.28, 0.35, 0.45), vec3(0.17, 0.22, 0.33), dusk_factor);
@@ -89,18 +89,16 @@ void fragment() {
 	float frost_vein = smoothstep(0.62, 0.86, drift_tone);
 	ground_col = mix(ground_col, mix(vec3(0.56, 0.68, 0.82), vec3(0.32, 0.44, 0.62), dusk_factor), frost_vein * 0.30);
 
-	// Macro slope normal from carved snow edges + subtle organic drift normal from texture contrast
 	vec2 step_world = window_world_size * n_step;
 	vec3 macro_n = normalize(vec3(
 		(h_c - h_r) / max(step_world.x, 0.01),
 		1.0,
 		(h_c - h_d) / max(step_world.y, 0.01)
 	));
-	vec3 drift_n = vec3((det1.r - det2.r) * 0.28, 0.0, (det2.g - det1.r) * 0.24);
+	vec3 drift_n = vec3((det1.r - det2.r) * 0.32, 0.0, (det2.g - det1.r) * 0.26);
 	vec3 world_n = normalize(mix(vec3(0.0, 1.0, 0.0), macro_n + drift_n * smoothstep(0.04, 0.16, h_c), snow_alpha));
 	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 
-	// Rich organic snow palette (compromise: natural soft blue troughs + crisp white ridges from old shader, zero seams)
 	float slope_shade = clamp(1.0 - macro_n.y, 0.0, 1.0);
 	float depth_ao = smoothstep(0.02, 0.30, h_c);
 	vec3 trough_col = mix(vec3(0.60, 0.74, 0.90), vec3(0.26, 0.38, 0.60), dusk_factor);
@@ -112,12 +110,10 @@ void fragment() {
 	base_snow = mix(base_snow, sss_blue, min(slope_shade * 0.70, 0.50));
 	base_snow = mix(base_snow, mix(vec3(0.96, 0.98, 1.0), vec3(0.68, 0.79, 0.94), dusk_factor), min(s_smooth.b * 0.55, 0.48));
 
-	// Channel-A surface modifier (melted / salted / wet snow)
 	float mod_mask = clamp(s_smooth.a, 0.0, 1.0);
 	vec3 wet_col = mix(vec3(0.54, 0.66, 0.80), vec3(0.26, 0.38, 0.54), dusk_factor);
 	base_snow = mix(base_snow, wet_col, mod_mask * 0.45);
 
-	// Baked Voronoi ice crust (B=facet shade, A=cracks — zero 9-tap Voronoi loop!)
 	float crust_mask = smoothstep(0.16, 0.56, s_smooth.g);
 	vec3 snow_col = base_snow;
 	if (crust_mask > 0.01) {
@@ -134,7 +130,6 @@ void fragment() {
 	vec3 col = mix(ground_col, snow_col, snow_alpha);
 	vec3 emission_col = col * mix(vec3(0.08, 0.10, 0.14), vec3(0.14, 0.18, 0.28), dusk_factor);
 
-	// Cheap crisp glint from already-sampled grain (zero extra hash/pow)
 	float glint_mask = smoothstep(0.84, 0.96, grain) * snow_alpha * (1.0 - dusk_factor * 0.45);
 	emission_col += vec3(0.95, 0.98, 1.0) * (glint_mask * mix(0.12, 0.26, crust_mask));
 
@@ -159,7 +154,6 @@ void light() {
 	vec3 light_tint = mix(shadow_col * 0.36, LIGHT_COLOR, wrap * att);
 	DIFFUSE_LIGHT += ALBEDO * light_tint * (0.86 / PI);
 
-	// Fast mobile specular (no expensive high-power pow)
 	vec3 half_vec = normalize(LIGHT + VIEW);
 	float ndh = max(dot(NORMAL, half_vec), 0.0);
 	float ndh2 = ndh * ndh;

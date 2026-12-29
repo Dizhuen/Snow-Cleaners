@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode depth_draw_opaque, cull_back;
 
 uniform sampler2D macro_snow_map : filter_linear, repeat_disable;
-uniform sampler2D detail_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_tex : filter_nearest, repeat_enable;
 uniform highp vec2 world_origin = vec2(-112.0, -126.0);
 uniform highp vec2 world_size = vec2(224.0, 224.0);
 uniform highp vec2 window_center_xz = vec2(0.0, 0.0);
@@ -21,7 +21,6 @@ void vertex() {
 	vec4 m = texture(macro_snow_map, clamp(uv_macro, vec2(0.002), vec2(0.998)));
 	float cov = mix(0.85, clamp(m.r * 1.45 + m.g * 1.12, 0.0, 1.2), inside);
 	float drift_h = textureLod(detail_tex, wp.xz * 0.045, 0.0).r;
-	// Sit 1.5cm below ActiveSnowSheet so Hardware Early-Z automatically rejects hidden horizon pixels with zero discard
 	float disp_y = max((max_snow_height * 0.92) * min(cov, 1.0) + (drift_h - 0.5) * 0.075 * min(cov, 1.0) - 0.015, 0.0);
 	VERTEX.y += disp_y;
 	v_world_pos = vec3(wp.x, wp.y + disp_y, wp.z);
@@ -35,7 +34,11 @@ void fragment() {
 	float crust_cov = mix(0.0, m.g, inside);
 	float snow_alpha = smoothstep(0.06, 0.30, clamp(loose_cov + crust_cov, 0.0, 1.0));
 
-	highp vec2 wp = v_world_pos.xz;
+	// Exact parity with snow_blanket.gdshader adaptive PS1 world-space pixelation
+	float cam_dist = length(CAMERA_POSITION_WORLD - v_world_pos);
+	float texel_density = mix(8.5, 3.2, smoothstep(4.5, 26.0, cam_dist));
+	highp vec2 wp = (floor(v_world_pos.xz * texel_density) + 0.5) / texel_density;
+
 	vec4 det1 = texture(detail_tex, wp * 0.058);
 	highp vec2 rot_wp = vec2(wp.x * 0.80 - wp.y * 0.60, wp.x * 0.60 + wp.y * 0.80);
 	vec4 det2 = texture(detail_tex, rot_wp * 0.125 + vec2(0.37, 0.61));
@@ -45,7 +48,6 @@ void fragment() {
 	vec3 stone_light = mix(vec3(0.28, 0.35, 0.45), vec3(0.17, 0.22, 0.33), dusk_factor);
 	vec3 ground_col = mix(stone_dark, stone_light, det2.r);
 
-	// Exact palette parity with snow_blanket.gdshader for a completely invisible horizon transition
 	vec3 trough_col = mix(vec3(0.60, 0.74, 0.90), vec3(0.26, 0.38, 0.60), dusk_factor);
 	vec3 ridge_col = mix(loose_color.rgb * 0.95, vec3(0.58, 0.71, 0.88), dusk_factor);
 	vec3 base_snow = mix(trough_col, ridge_col, smoothstep(0.22, 0.80, drift_tone));
@@ -58,7 +60,7 @@ void fragment() {
 	vec3 snow_col = mix(base_snow, icy_col, crust_mask);
 	vec3 col = mix(ground_col, snow_col, snow_alpha);
 
-	vec3 world_n = normalize(vec3((det1.r - det2.r) * 0.24 * snow_alpha, 1.0, (det2.g - det1.r) * 0.20 * snow_alpha));
+	vec3 world_n = normalize(vec3((det1.r - det2.r) * 0.28 * snow_alpha, 1.0, (det2.g - det1.r) * 0.22 * snow_alpha));
 	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 
 	ALBEDO = col;
