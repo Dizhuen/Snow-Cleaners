@@ -1,0 +1,32 @@
+{
+  "asset": "alpine_chalet_grand",
+  "object_name": "alpine_chalet_grand-col",
+  "material": "Mat_AlpineChaletGrand_Baked",
+  "triangles": 171464,
+  "vertices": 92364,
+  "ngons": 0,
+  "oob_uv_loops": 0,
+  "emissive_strength": 3.4,
+  "glb_size_mb": 18.13,
+  "bbox": {
+    "x": [
+      -6.21,
+      7.27
+    ],
+    "y": [
+      -6.663,
+      6.02
+    ],
+    "z": [
+      -0.35,
+      13.291
+    ]
+  },
+  "dimensions_m": [
+    13.48,
+    12.68,
+    13.64
+  ],
+  "godot_compatibility": "GL Compatibility (Godot 4.8-stable)",
+  "collision_tag": "-col (ConcavePolygonShape3D)"
+}
