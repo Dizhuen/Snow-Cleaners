@@ -36,7 +36,7 @@ static func _test_upgrade_config_math(t: TestFramework) -> void:
 	t.assert_true(cfg.get_blower_width(2) > cfg.get_blower_width(1), "Upgrading snowblower widens auger OBB")
 	t.assert_true(cfg.get_shovel_slowdown_scale(1, false) > 0.70 and cfg.get_shovel_slowdown_scale(1, false) < 1.0, "Shovel snow slowdown is gentle and unobtrusive")
 	t.assert_true(cfg.get_blower_slowdown_scale(1, false) > cfg.get_shovel_slowdown_scale(1, false), "Snowblower has lighter loose-snow slowdown than shovel")
-	t.assert_true(cfg.get_blower_slowdown_scale(1, true) < 0.65, "Snowblower feels tangible resistance on dense crust")
+	t.assert_true(cfg.get_blower_slowdown_scale(1, true) < 0.85, "Snowblower feels tangible resistance on dense crust")
 
 
 static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> void:
@@ -90,7 +90,7 @@ static func _test_tool_controller_mechanics(t: TestFramework, host: Node) -> voi
 	# Snowblower meets resistance on dense crust before breaking through
 	var rc1: Dictionary = tc.tick_work(0.10, grid, null, crust_pos, Vector3(0.0, 0.0, -1.0))
 	t.assert_eq(grid.types[crust_idx], SnowGridData.CELL_CRUST, "Lvl 1 Snowblower does not shatter dense crust in a single 0.1s tick")
-	t.assert_true(float(rc1["move_speed_scale"]) < 0.65, "Snowblower slows down noticeably while grinding dense crust")
+	t.assert_true(float(rc1["move_speed_scale"]) < 0.85, "Snowblower slows down noticeably while grinding dense crust")
 	var broken_total: int = 0
 	for _step in range(8):
 		var r_step: Dictionary = tc.tick_work(0.10, grid, null, crust_pos, Vector3(0.0, 0.0, -1.0))

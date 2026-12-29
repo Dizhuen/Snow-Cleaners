@@ -103,7 +103,7 @@ static func _convert_mesh_surfaces(
 					smat.set_shader_parameter("emission_color", std.emission)
 					smat.set_shader_parameter("emission_energy", minf(std.emission_energy_multiplier, 1.2))
 			smat.set_shader_parameter("psx_texel_res", texel_res)
-			smat.set_shader_parameter("psx_affine_blend", affine_blend)
-			smat.set_shader_parameter("psx_vertex_snap", vertex_snap)
+			smat.set_shader_parameter("psx_affine_blend", 0.0)
+			smat.set_shader_parameter("psx_vertex_snap", Vector2.ZERO)
 			cache[key] = smat
 		mi.set_surface_override_material(s, smat)

@@ -57,5 +57,16 @@ func _apply_defaults() -> void:
 	_config.set_value("audio", "ui_volume", 1.0)
 	_config.set_value("video", "vsync", true)
 	_config.set_value("video", "fullscreen", false)
+	_config.set_value("video", "resolution_scale_pct", 100)
 	_config.set_value("gameplay", "locale", "ru")
 	_config.set_value("gameplay", "haptics_enabled", true)
+
+
+func get_resolution_scale_pct() -> int:
+	return clampi(int(get_value("video", "resolution_scale_pct", 100)), 40, 100)
+
+
+func set_resolution_scale_pct(pct: int) -> int:
+	var clamped: int = clampi(pct, 40, 100)
+	set_value("video", "resolution_scale_pct", clamped, true)
+	return clamped

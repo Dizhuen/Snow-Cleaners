@@ -32,9 +32,9 @@ const BRANCH_HELPER_UPGRADE: StringName = &"helper_upgrade"
 @export var blower_depth: float = 0.72
 @export var blower_forward_offset: float = 0.82
 @export var blower_loose_rate: PackedFloat32Array = PackedFloat32Array([0.0, 28.0, 36.0, 46.0, 58.0, 72.0, 88.0, 104.0, 120.0, 134.0, 150.0])
-@export var blower_crust_dps: PackedFloat32Array = PackedFloat32Array([0.0, 1.4, 1.8, 2.3, 2.9, 3.6, 4.4, 5.4, 6.6, 8.0, 9.6])
-@export var blower_snow_slowdown: float = 0.88
-@export var blower_crust_slowdown: float = 0.52
+@export var blower_crust_dps: PackedFloat32Array = PackedFloat32Array([0.0, 5.5, 7.5, 10.0, 13.0, 16.5, 20.5, 25.0, 30.0, 36.0, 44.0])
+@export var blower_snow_slowdown: float = 0.90
+@export var blower_crust_slowdown: float = 0.76
 
 @export_group("Backpack (Lvl 1..10)")
 @export var backpack_costs: PackedInt32Array = PackedInt32Array([0, 55, 140, 320, 720, 1550, 3300, 6800, 14000, 28000])
@@ -171,8 +171,8 @@ func get_blower_crust_dps(level: int) -> float:
 
 func get_blower_slowdown_scale(level: int, hit_crust: bool = false) -> float:
 	if hit_crust:
-		var crust_bonus: float = float(maxi(level - 1, 0)) * 0.035
-		return clampf(blower_crust_slowdown + crust_bonus, 0.45, 0.88)
+		var crust_bonus: float = float(maxi(level - 1, 0)) * 0.025
+		return clampf(blower_crust_slowdown + crust_bonus, 0.65, 0.95)
 	var bonus: float = float(maxi(level - 1, 0)) * 0.012
 	return clampf(blower_snow_slowdown + bonus, 0.75, 0.99)
 

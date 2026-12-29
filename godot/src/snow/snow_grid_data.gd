@@ -15,6 +15,7 @@ var config: SnowConfig = null
 
 var heights: PackedFloat32Array = PackedFloat32Array()
 var berms: PackedFloat32Array = PackedFloat32Array()
+var modifiers: PackedFloat32Array = PackedFloat32Array() # Extensible 4th GPU channel: salted/melted/compacted/footprints
 var types: PackedByteArray = PackedByteArray()
 
 var _total_snow_cells: int = 0
@@ -49,9 +50,11 @@ func setup(grid_width: int, grid_height: int, snow_config: SnowConfig, world_cen
 	var total_cells: int = width * height
 	heights.resize(total_cells)
 	berms.resize(total_cells)
+	modifiers.resize(total_cells)
 	types.resize(total_cells)
 	heights.fill(0.0)
 	berms.fill(0.0)
+	modifiers.fill(0.0)
 	types.fill(CELL_EMPTY)
 
 	_origin_offset = Vector2(
@@ -123,6 +126,7 @@ func populate_test_field(crust_ratio: float = 0.22) -> void:
 		edge_x[cx] = absf(wx - center_x) * inv_half_w
 
 	berms.fill(0.0)
+	modifiers.fill(0.0)
 	var total: int = width * height
 	for cz in range(height):
 		var wz: float = oz + float(cz) * csize
@@ -1263,3 +1267,138 @@ func apply_chunk_deltas(deltas: Dictionary) -> void:
 			if c_idx_a >= 0 and c_idx_a < _chunk_snow_counts.size():
 				_chunk_snow_counts[c_idx_a] = chunk_snow
 				_chunk_loose_counts[c_idx_a] = chunk_loose
+
+
+# === Extensible Snow Mechanics API (Snow Engine v2) ===
+
+func add_snow_radius(world_pos: Vector3, radius: float, amount: float, as_crust: bool = false) -> int:
+	## Deposits fresh snow or icy crust in a soft radial mound (for snowfalls, blizzards, or snowplows).
+	if radius <= 0.0 or amount <= 0.0:
+		return 0
+	var center: Vector2i = world_to_cell(world_pos)
+	var cell_rad: int = int(ceil(radius / maxf(config.cell_size, 0.01)))
+	var min_x: int = maxi(center.x - cell_rad, 0)
+	var max_x: int = mini(center.x + cell_rad, width - 1)
+	var min_z: int = maxi(center.y - cell_rad, 0)
+	var max_z: int = mini(center.y + cell_rad, height - 1)
+	var r_sq: float = radius * radius
+	var affected: int = 0
+
+	for cz in range(min_z, max_z + 1):
+		for cx in range(min_x, max_x + 1):
+			var cpos: Vector3 = cell_to_world(cx, cz)
+			var dx: float = cpos.x - world_pos.x
+			var dz: float = cpos.z - world_pos.z
+			var dsq: float = dx * dx + dz * dz
+			if dsq > r_sq:
+				continue
+			var idx: int = cz * width + cx
+			if types[idx] == CELL_BLOCKED:
+				continue
+			var falloff: float = 1.0 - sqrt(dsq) / radius
+			var add_h: float = amount * (0.35 + 0.65 * falloff)
+			var prev_t: int = types[idx]
+			var c_idx: int = (cz / CHUNK_SIZE_CELLS) * _chunks_x + (cx / CHUNK_SIZE_CELLS)
+			if prev_t == CELL_EMPTY:
+				types[idx] = CELL_CRUST if as_crust else CELL_LOOSE
+				heights[idx] = clampf(add_h, 0.05, 1.0 if as_crust else 1.45)
+				_remaining_snow_cells += 1
+				_chunk_snow_counts[c_idx] += 1
+				if not as_crust:
+					_chunk_loose_counts[c_idx] += 1
+				if idx < _cell_districts.size():
+					var d_id: int = _cell_districts[idx]
+					if d_id < _district_remaining.size():
+						_district_remaining[d_id] += 1
+			else:
+				var max_cap: float = 1.0 if types[idx] == CELL_CRUST else 1.45
+				heights[idx] = clampf(heights[idx] + add_h, 0.0, max_cap)
+			modifiers[idx] = maxf(modifiers[idx] - falloff * 0.4, 0.0)
+			_mark_cell_dirty(cx, cz)
+			affected += 1
+	return affected
+
+
+func apply_heat_or_salt(world_pos: Vector3, radius: float, melt_amount: float, modifier_boost: float = 0.45) -> Dictionary:
+	## Melts snow/crust softly and marks wet/salted surface modifier in channel A (for heated roads, salt trucks, or stoves).
+	var result := {"melted": 0.0, "cells_cleared": 0, "cells_affected": 0}
+	if radius <= 0.0:
+		return result
+	var center: Vector2i = world_to_cell(world_pos)
+	var cell_rad: int = int(ceil(radius / maxf(config.cell_size, 0.01)))
+	var min_x: int = maxi(center.x - cell_rad, 0)
+	var max_x: int = mini(center.x + cell_rad, width - 1)
+	var min_z: int = maxi(center.y - cell_rad, 0)
+	var max_z: int = mini(center.y + cell_rad, height - 1)
+	var r_sq: float = radius * radius
+
+	for cz in range(min_z, max_z + 1):
+		for cx in range(min_x, max_x + 1):
+			var cpos: Vector3 = cell_to_world(cx, cz)
+			var dx: float = cpos.x - world_pos.x
+			var dz: float = cpos.z - world_pos.z
+			var dsq: float = dx * dx + dz * dz
+			if dsq > r_sq:
+				continue
+			var idx: int = cz * width + cx
+			var t: int = types[idx]
+			if t != CELL_LOOSE and t != CELL_CRUST:
+				continue
+			var falloff: float = 1.0 - sqrt(dsq) / radius
+			modifiers[idx] = clampf(modifiers[idx] + modifier_boost * falloff, 0.0, 1.0)
+			if melt_amount > 0.0:
+				var dmg: Dictionary = damage_cell(cx, cz, melt_amount * falloff, true)
+				result["melted"] = float(result["melted"]) + float(dmg["collected"])
+				if bool(dmg["cell_cleared"]):
+					result["cells_cleared"] = int(result["cells_cleared"]) + 1
+			else:
+				_mark_cell_dirty(cx, cz)
+			result["cells_affected"] = int(result["cells_affected"]) + 1
+	return result
+
+
+func stamp_modifier_radius(world_pos: Vector3, radius: float, modifier_value: float) -> int:
+	## Stamps channel-A surface modifier (footprints, tire tracks, compaction) without destroying snow cells.
+	if radius <= 0.0:
+		return 0
+	var center: Vector2i = world_to_cell(world_pos)
+	var cell_rad: int = int(ceil(radius / maxf(config.cell_size, 0.01)))
+	var min_x: int = maxi(center.x - cell_rad, 0)
+	var max_x: int = mini(center.x + cell_rad, width - 1)
+	var min_z: int = maxi(center.y - cell_rad, 0)
+	var max_z: int = mini(center.y + cell_rad, height - 1)
+	var r_sq: float = radius * radius
+	var stamped: int = 0
+	for cz in range(min_z, max_z + 1):
+		for cx in range(min_x, max_x + 1):
+			var cpos: Vector3 = cell_to_world(cx, cz)
+			var dx: float = cpos.x - world_pos.x
+			var dz: float = cpos.z - world_pos.z
+			var dsq: float = dx * dx + dz * dz
+			if dsq > r_sq:
+				continue
+			var idx: int = cz * width + cx
+			if types[idx] == CELL_LOOSE or types[idx] == CELL_CRUST:
+				var falloff: float = 1.0 - sqrt(dsq) / radius
+				modifiers[idx] = clampf(maxf(modifiers[idx], modifier_value * falloff), 0.0, 1.0)
+				_mark_cell_dirty(cx, cz)
+				stamped += 1
+	return stamped
+
+
+func apply_brush(brush: Dictionary) -> Dictionary:
+	## Unified extensible snow brush dispatcher for tools, weather, salt, heat, and future mechanics.
+	var mode: String = String(brush.get("mode", "clear"))
+	var pos: Vector3 = brush.get("pos", Vector3.ZERO) as Vector3
+	var radius: float = float(brush.get("radius", 1.0))
+	match mode:
+		"add_snow":
+			var added: int = add_snow_radius(pos, radius, float(brush.get("amount", 0.35)), bool(brush.get("as_crust", false)))
+			return {"cells_affected": added}
+		"melt":
+			return apply_heat_or_salt(pos, radius, float(brush.get("melt_amount", 0.4)), float(brush.get("modifier_boost", 0.45)))
+		"modifier":
+			var stamped: int = stamp_modifier_radius(pos, radius, float(brush.get("modifier_value", 0.6)))
+			return {"cells_affected": stamped}
+		_:
+			return clear_radius(pos, radius, float(brush.get("strength", 1.0)), bool(brush.get("can_break_crust", true)))

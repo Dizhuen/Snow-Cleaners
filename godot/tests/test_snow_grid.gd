@@ -12,6 +12,7 @@ static func run_all(t: TestFramework, host: Node) -> void:
 	_test_blanket_renderer_and_dirty_sync(t, host)
 	_test_clump_and_particle_pools(t, host)
 	_test_partial_dirty_rect_budget_and_chunk_search(t, host)
+	_test_extensible_snow_brushes_and_seamless_window(t, host)
 
 
 static func _test_grid_initialization_and_dirty_rect(t: TestFramework) -> void:
@@ -221,4 +222,32 @@ static func _test_partial_dirty_rect_budget_and_chunk_search(t: TestFramework, h
 	var d2: Dictionary = grid.export_chunk_deltas()
 	t.assert_eq(d2.size(), d1.size(), "Cached export_chunk_deltas preserves all modified chunks")
 
+	renderer.queue_free()
+
+
+static func _test_extensible_snow_brushes_and_seamless_window(t: TestFramework, host: Node) -> void:
+	var cfg := SnowConfig.new()
+	cfg.cell_size = 0.25
+	var grid := SnowGridData.new()
+	grid.setup(64, 64, cfg)
+	grid.populate_test_field(0.0)
+
+	var center: Vector3 = grid.cell_to_world(32, 32)
+	# Test melt / salt brush writes channel-A modifier and melts snow
+	var melt_res: Dictionary = grid.apply_brush({"mode": "melt", "pos": center, "radius": 1.0, "melt_amount": 0.4, "modifier_boost": 0.6})
+	t.assert_true(int(melt_res["cells_affected"]) > 0, "Melt/salt brush affects snow cells")
+	t.assert_true(grid.modifiers[grid.get_cell_index(32, 32)] > 0.1, "Melt/salt brush writes channel-A surface modifier")
+
+	# Test add_snow brush deposits fresh snow into cleared area
+	grid.clear_spawn_area(center, 1.0)
+	var before_rem: int = grid.get_remaining_snow_cells()
+	var add_res: Dictionary = grid.apply_brush({"mode": "add_snow", "pos": center, "radius": 0.8, "amount": 0.6, "as_crust": false})
+	t.assert_true(int(add_res["cells_affected"]) > 0, "add_snow brush deposits snow cells")
+	t.assert_true(grid.get_remaining_snow_cells() > before_rem, "add_snow increases remaining snow cell count")
+
+	# Verify SnowBlanketRenderer mounts single seamless ActiveSnowSheet
+	var renderer := SnowBlanketRenderer.new()
+	host.add_child(renderer)
+	renderer.build(grid)
+	t.assert_ne(renderer.get_node_or_null("ActiveSnowSheet"), null, "SnowBlanketRenderer mounts single seamless ActiveSnowSheet")
 	renderer.queue_free()

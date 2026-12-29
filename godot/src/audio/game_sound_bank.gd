@@ -81,7 +81,7 @@ func _load_streams() -> void:
 
 	_wind_loop = _load_stream("res://assets/audio/winter_wind_loop.ogg", true)
 	_blower_loop = _load_stream("res://assets/audio/blower_loop.ogg", true)
-	_hearth_loop = _load_stream("res://assets/audio/stove_hearth_loop.ogg", true)
+	_hearth_loop = null
 
 
 func _setup_loop_players() -> void:
@@ -138,7 +138,8 @@ func tick(delta: float, is_moving: bool, is_blowing: bool, is_unloading: bool, o
 		_play_one_shot(_snow_steps[idx], &"SFX", -14.0, _rng.randf_range(0.90, 1.12))
 
 	_update_continuous_loop(_blower_player, _blower_loop, is_blowing, -12.0, delta)
-	_update_continuous_loop(_hearth_player, _hearth_loop, is_unloading, -8.5, delta)
+	if _hearth_player != null and _hearth_player.playing:
+		_hearth_player.stop()
 
 
 func _update_continuous_loop(
@@ -202,8 +203,6 @@ func play_upgrade_buy() -> void:
 
 
 func play_station_unlock() -> void:
-	_play_one_shot(_station_latch, &"SFX", -4.0, 1.0)
-	_play_one_shot(_station_unlock, &"UI", -3.5, 1.0)
 	vibrate(28)
 
 

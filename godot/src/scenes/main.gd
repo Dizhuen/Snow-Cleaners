@@ -8,7 +8,6 @@ extends Node3D
 
 const SNOW_CONFIG_RES: SnowConfig = preload("res://src/snow/snow_config.tres")
 const BALANCE_CONFIG_RES: UpgradeConfig = preload("res://src/data/balance_default.tres")
-const WINTER_WORLD_SCENE: PackedScene = preload("res://assets/models/winter_world/winter_world.glb")
 
 # Full 224x224 m playable open world (896x896 cells @ 0.25 m = 14x14 lazy-streamed chunks)
 const SNOW_GRID_CELLS: int = 896
@@ -37,7 +36,6 @@ var _particle_pool: SnowParticlePool = null
 var _clump_pool: SnowClumpPool = null
 var _sound_bank: GameSoundBank = null
 var _atmosphere_fx: WinterAtmosphereFX = null
-var _winter_world: Node3D = null
 
 var _stations: Array[UnloadStation] = []
 var _helpers: Array[HelperWorker] = []
@@ -85,7 +83,6 @@ var _replay_btn: Button = null
 
 func _ready() -> void:
 	_setup_audio()
-	_setup_winter_world()
 	_setup_snow_and_vfx()
 	_setup_stations()
 	if _snow_grid != null:
@@ -94,6 +91,7 @@ func _ready() -> void:
 	if _snow_grid != null and player != null:
 		_snow_grid.clear_spawn_area(player.global_position, 2.2)
 	_setup_atmosphere_fx()
+	_apply_resolution_scale(_get_saved_resolution_pct())
 	_setup_hud()
 	if not _is_headless():
 		load_progress()
@@ -115,7 +113,7 @@ func _setup_atmosphere_fx() -> void:
 	_atmosphere_fx = WinterAtmosphereFX.new()
 	_atmosphere_fx.name = "WinterAtmosphereFX"
 	add_child(_atmosphere_fx)
-	_atmosphere_fx.setup(player, _winter_world, _stations)
+	_atmosphere_fx.setup(player, null, _stations)
 	var gm: MeshInstance3D = get_node_or_null("FlatGround/GroundMesh") as MeshInstance3D
 	if gm != null:
 		_flat_ground_mat = gm.get_surface_override_material(0) as ShaderMaterial
@@ -126,17 +124,6 @@ func _setup_atmosphere_fx() -> void:
 			_snow_renderer.set_dusk_factor(df)
 		if _flat_ground_mat != null:
 			_flat_ground_mat.set_shader_parameter("dusk_factor", df)
-
-
-func _setup_winter_world() -> void:
-	if _winter_world != null or WINTER_WORLD_SCENE == null:
-		return
-	_winter_world = WINTER_WORLD_SCENE.instantiate() as Node3D
-	if _winter_world == null:
-		return
-	_winter_world.name = "WinterWorld"
-	add_child(_winter_world)
-	PsxRetro.apply_world_psx(_winter_world)
 
 
 func _setup_audio() -> void:
@@ -321,6 +308,7 @@ func _setup_hud() -> void:
 	_settings_modal.haptics_toggled.connect(_on_haptics_toggled)
 	_settings_modal.cycle_toggled.connect(_on_cycle_toggled)
 	_settings_modal.phase_advanced.connect(_on_phase_advanced)
+	_settings_modal.resolution_scale_changed.connect(_on_resolution_scale_changed)
 	_settings_modal.reset_progress_confirmed.connect(reset_progress)
 	_settings_modal.closed.connect(_on_modal_closed)
 	root.add_child(_settings_modal)
@@ -421,7 +409,7 @@ func _on_settings_btn_pressed() -> void:
 	var hap_on: bool = _sound_bank.haptics_enabled if _sound_bank != null else true
 	var cycle_on: bool = lookdev.cycle_enabled if lookdev != null else true
 	var phase_str: String = lookdev.get_phase_name() if lookdev != null else "День"
-	_settings_modal.open_modal(snd_on, hap_on, cycle_on, phase_str)
+	_settings_modal.open_modal(snd_on, hap_on, cycle_on, phase_str, _get_saved_resolution_pct())
 
 
 func _on_modal_closed() -> void:
@@ -456,6 +444,29 @@ func _on_phase_advanced() -> void:
 	toggle_day_dusk()
 	if _settings_modal != null and lookdev != null:
 		_settings_modal.set_phase_name(lookdev.get_phase_name())
+
+
+func _get_saved_resolution_pct() -> int:
+	if SettingsManager != null and SettingsManager.has_method("get_resolution_scale_pct"):
+		return SettingsManager.get_resolution_scale_pct()
+	return 100
+
+
+func _apply_resolution_scale(pct: int) -> void:
+	var clamped: int = clampi(pct, 40, 100)
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = float(clamped) / 100.0
+
+
+func _on_resolution_scale_changed(pct: int) -> void:
+	if _sound_bank != null:
+		_sound_bank.play_ui_click()
+	var clamped: int = clampi(pct, 40, 100)
+	if SettingsManager != null and SettingsManager.has_method("set_resolution_scale_pct"):
+		SettingsManager.set_resolution_scale_pct(clamped)
+	_apply_resolution_scale(clamped)
 
 
 func _show_toast(msg: String, color: Color = UiTheme.COL_GOLD, duration: float = 3.2) -> void:

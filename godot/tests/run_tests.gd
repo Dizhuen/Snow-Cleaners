@@ -38,7 +38,7 @@ func _run() -> void:
 			t.assert_eq((sbank.get("_snow_steps") as Array).size(), 5, "GameSoundBank loads all 5 zero-decode snow step WAVs")
 			t.assert_eq((sbank.get("_snow_scoops") as Array).size(), 3, "GameSoundBank loads all 3 zero-decode snow scoop WAVs")
 			t.assert_ne(sbank.get("_wind_loop"), null, "GameSoundBank loads winter wind loop OGG")
-			t.assert_ne(sbank.get("_hearth_loop"), null, "GameSoundBank loads warm stove hearth loop OGG")
+			t.assert_eq(sbank.get("_hearth_loop"), null, "Stove hearth loop is disabled per user request")
 			t.assert_ne(sbank.get("_blower_loop"), null, "GameSoundBank loads snowblower loop OGG")
 		t.assert_ne(inst.get("_joystick"), null, "main.gd binds TouchJoystick")
 		t.assert_ne(inst.get("_minimap"), null, "main.gd mounts WorldMinimap in HUD")

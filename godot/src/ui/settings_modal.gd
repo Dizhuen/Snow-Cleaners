@@ -1,18 +1,26 @@
 class_name SettingsModal
 extends Control
-## Redesigned Nordic Frosted-Glass Settings & Reset Progress modal with 2-step reset confirmation.
+## Redesigned Nordic Frosted-Glass Settings & Reset Progress modal with 2-step reset confirmation
+## and native percentage-based resolution scale control (40% - 100% of max device resolution).
 
 signal sound_toggled(enabled: bool)
 signal haptics_toggled(enabled: bool)
 signal cycle_toggled(enabled: bool)
 signal phase_advanced()
+signal resolution_scale_changed(pct: int)
 signal reset_progress_confirmed()
 signal closed()
+
+const RES_MIN_PCT: int = 40
+const RES_MAX_PCT: int = 100
+const RES_STEP_PCT: int = 5
 
 var _sound_enabled: bool = true
 var _haptics_enabled: bool = true
 var _cycle_enabled: bool = true
 var _phase_label: String = "День"
+var _resolution_pct: int = 100
+var _suppress_slider_signal: bool = false
 
 var _main_card: PanelContainer = null
 var _confirm_card: PanelContainer = null
@@ -20,6 +28,8 @@ var _sound_btn: Button = null
 var _haptics_btn: Button = null
 var _cycle_btn: Button = null
 var _phase_btn: Button = null
+var _res_label: Label = null
+var _res_slider: HSlider = null
 
 
 func _ready() -> void:
@@ -29,11 +39,18 @@ func _ready() -> void:
 	_build_ui()
 
 
-func open_modal(sound_on: bool, haptics_on: bool, cycle_on: bool = true, phase_name: String = "День") -> void:
+func open_modal(
+	sound_on: bool,
+	haptics_on: bool,
+	cycle_on: bool = true,
+	phase_name: String = "День",
+	resolution_pct: int = 100
+) -> void:
 	_sound_enabled = sound_on
 	_haptics_enabled = haptics_on
 	_cycle_enabled = cycle_on
 	_phase_label = phase_name
+	_resolution_pct = clampi(resolution_pct, RES_MIN_PCT, RES_MAX_PCT)
 	_sync_toggle_buttons()
 	if _main_card != null:
 		_main_card.visible = true
@@ -45,6 +62,11 @@ func open_modal(sound_on: bool, haptics_on: bool, cycle_on: bool = true, phase_n
 func set_phase_name(phase_name: String) -> void:
 	_phase_label = phase_name
 	_sync_toggle_buttons()
+
+
+func set_resolution_pct(pct: int) -> void:
+	_resolution_pct = clampi(pct, RES_MIN_PCT, RES_MAX_PCT)
+	_sync_resolution_ui()
 
 
 func close_modal() -> void:
@@ -66,7 +88,7 @@ func _build_ui() -> void:
 
 	# --- Main Settings Card ---
 	_main_card = PanelContainer.new()
-	_main_card.custom_minimum_size = Vector2(400.0, 0.0)
+	_main_card.custom_minimum_size = Vector2(440.0, 0.0)
 	_main_card.add_theme_stylebox_override(
 		"panel",
 		UiTheme.make_glass_panel(22, Color(0.75, 0.90, 1.0, 0.45), Color(0.05, 0.10, 0.18, 0.95), 24.0, 20.0, 2)
@@ -74,7 +96,7 @@ func _build_ui() -> void:
 	center.add_child(_main_card)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
+	vbox.add_theme_constant_override("separation", 12)
 	_main_card.add_child(vbox)
 
 	var header := HBoxContainer.new()
@@ -95,33 +117,82 @@ func _build_ui() -> void:
 	header.add_child(close_btn)
 
 	_sound_btn = Button.new()
-	_sound_btn.custom_minimum_size = Vector2(0.0, 48.0)
+	_sound_btn.custom_minimum_size = Vector2(0.0, 46.0)
 	_sound_btn.pressed.connect(_on_sound_pressed)
 	vbox.add_child(_sound_btn)
 
 	_haptics_btn = Button.new()
-	_haptics_btn.custom_minimum_size = Vector2(0.0, 48.0)
+	_haptics_btn.custom_minimum_size = Vector2(0.0, 46.0)
 	_haptics_btn.pressed.connect(_on_haptics_pressed)
 	vbox.add_child(_haptics_btn)
 
 	_cycle_btn = Button.new()
-	_cycle_btn.custom_minimum_size = Vector2(0.0, 48.0)
+	_cycle_btn.custom_minimum_size = Vector2(0.0, 46.0)
 	_cycle_btn.pressed.connect(_on_cycle_pressed)
 	vbox.add_child(_cycle_btn)
 
 	_phase_btn = Button.new()
-	_phase_btn.custom_minimum_size = Vector2(0.0, 48.0)
+	_phase_btn.custom_minimum_size = Vector2(0.0, 46.0)
 	_phase_btn.pressed.connect(_on_phase_pressed)
 	vbox.add_child(_phase_btn)
 
+	# --- Percentage Resolution Scale Control ---
+	var res_box := PanelContainer.new()
+	res_box.add_theme_stylebox_override(
+		"panel",
+		UiTheme.make_glass_panel(14, Color(0.65, 0.85, 1.0, 0.28), Color(0.08, 0.14, 0.24, 0.80), 14.0, 10.0, 1)
+	)
+	vbox.add_child(res_box)
+
+	var res_vbox := VBoxContainer.new()
+	res_vbox.add_theme_constant_override("separation", 8)
+	res_box.add_child(res_vbox)
+
+	_res_label = Label.new()
+	_res_label.name = "ResolutionLabel"
+	_res_label.add_theme_font_size_override("font_size", 16)
+	_res_label.add_theme_color_override("font_color", UiTheme.COL_TEXT_PRIMARY)
+	res_vbox.add_child(_res_label)
+
+	var res_row := HBoxContainer.new()
+	res_row.add_theme_constant_override("separation", 10)
+	res_vbox.add_child(res_row)
+
+	var minus_btn := Button.new()
+	minus_btn.name = "ResolutionMinusButton"
+	minus_btn.text = "−"
+	minus_btn.custom_minimum_size = Vector2(42.0, 38.0)
+	UiTheme.style_button(minus_btn, "glass", 10, 18)
+	minus_btn.pressed.connect(func() -> void: _apply_resolution_pct(_resolution_pct - RES_STEP_PCT))
+	res_row.add_child(minus_btn)
+
+	_res_slider = HSlider.new()
+	_res_slider.name = "ResolutionSlider"
+	_res_slider.min_value = float(RES_MIN_PCT)
+	_res_slider.max_value = float(RES_MAX_PCT)
+	_res_slider.step = float(RES_STEP_PCT)
+	_res_slider.value = float(_resolution_pct)
+	_res_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_res_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_res_slider.value_changed.connect(_on_res_slider_changed)
+	res_row.add_child(_res_slider)
+
+	var plus_btn := Button.new()
+	plus_btn.name = "ResolutionPlusButton"
+	plus_btn.text = "+"
+	plus_btn.custom_minimum_size = Vector2(42.0, 38.0)
+	UiTheme.style_button(plus_btn, "glass", 10, 18)
+	plus_btn.pressed.connect(func() -> void: _apply_resolution_pct(_resolution_pct + RES_STEP_PCT))
+	res_row.add_child(plus_btn)
+
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0.0, 6.0)
+	spacer.custom_minimum_size = Vector2(0.0, 4.0)
 	vbox.add_child(spacer)
 
 	var reset_btn := Button.new()
 	reset_btn.name = "ResetProgressButton"
 	reset_btn.text = "Сбросить прогресс"
-	reset_btn.custom_minimum_size = Vector2(0.0, 48.0)
+	reset_btn.custom_minimum_size = Vector2(0.0, 46.0)
 	UiTheme.style_button(reset_btn, "danger", 14, 17)
 	reset_btn.pressed.connect(_on_reset_requested)
 	vbox.add_child(reset_btn)
@@ -192,6 +263,37 @@ func _sync_toggle_buttons() -> void:
 	if _phase_btn != null:
 		_phase_btn.text = "✦ Время суток: %s (сменить)" % _phase_label
 		UiTheme.style_button(_phase_btn, "glass", 14, 17)
+	_sync_resolution_ui()
+
+
+func _sync_resolution_ui() -> void:
+	if _res_slider != null:
+		_suppress_slider_signal = true
+		_res_slider.value = float(_resolution_pct)
+		_suppress_slider_signal = false
+	if _res_label != null:
+		var win_sz: Vector2i = DisplayServer.window_get_size()
+		if win_sz.x <= 0 or win_sz.y <= 0:
+			win_sz = Vector2i(1280, 720)
+		var eff_w: int = maxi(int(round(float(win_sz.x) * float(_resolution_pct) / 100.0)), 320)
+		var eff_h: int = maxi(int(round(float(win_sz.y) * float(_resolution_pct) / 100.0)), 180)
+		_res_label.text = "Разрешение 3D: %d%% (%dx%d)" % [_resolution_pct, eff_w, eff_h]
+
+
+func _apply_resolution_pct(new_pct: int) -> void:
+	var clamped: int = clampi(new_pct, RES_MIN_PCT, RES_MAX_PCT)
+	if clamped == _resolution_pct:
+		_sync_resolution_ui()
+		return
+	_resolution_pct = clamped
+	_sync_resolution_ui()
+	resolution_scale_changed.emit(_resolution_pct)
+
+
+func _on_res_slider_changed(val: float) -> void:
+	if _suppress_slider_signal:
+		return
+	_apply_resolution_pct(int(round(val)))
 
 
 func _on_sound_pressed() -> void:

@@ -22,56 +22,36 @@ float vnoise(vec2 p) {
 	);
 }
 
-uniform float psx_color_levels = 10.0;
-uniform float psx_dither_strength : hint_range(0.0, 1.0) = 1.0;
-
-float bayer4x4(vec2 frag_xy) {
-	vec2 bp = floor(frag_xy * 0.5);
-	int x = int(mod(bp.x, 4.0));
-	int y = int(mod(bp.y, 4.0));
-	int idx = y * 4 + x;
-	const float m[16] = float[16](
-		0.0/16.0,  8.0/16.0,  2.0/16.0, 10.0/16.0,
-		12.0/16.0, 4.0/16.0, 14.0/16.0,  6.0/16.0,
-		3.0/16.0, 11.0/16.0,  1.0/16.0,  9.0/16.0,
-		15.0/16.0, 7.0/16.0, 13.0/16.0,  5.0/16.0
-	);
-	return m[idx] - 0.5;
-}
-
-vec3 psx_quantize_dither(vec3 col, vec2 frag_xy) {
-	float b = bayer4x4(frag_xy) * (psx_dither_strength / max(psx_color_levels, 4.0));
-	return clamp(floor((col + b) * psx_color_levels + 0.5) / psx_color_levels, 0.0, 1.0);
-}
-
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
 	float cam_dist = length(CAMERA_POSITION_WORLD - v_world_pos);
-	float gdens = mix(8.0, 3.2, smoothstep(4.5, 22.0, cam_dist));
-	vec2 pxz = (floor(v_world_pos.xz * gdens) + 0.5) / gdens;
-	float n1 = vnoise(pxz * 0.9);
-	float n2 = vnoise(pxz * 3.8);
-	float n3 = vnoise(pxz * 12.0);
-	float frost = smoothstep(0.58, 0.86, n1 * 0.6 + n2 * 0.4);
+	float gdens = mix(14.0, 5.0, smoothstep(4.5, 24.0, cam_dist));
+	vec2 wp = (floor(v_world_pos.xz * gdens) + 0.5) / gdens;
+	float n1 = vnoise(wp * 0.45);
+	float n2 = vnoise(wp * 1.9);
+	float n3 = vnoise(wp * 6.5);
+	float frost = smoothstep(0.56, 0.84, n1 * 0.62 + n2 * 0.38);
 
-	vec3 stone_dark = mix(vec3(0.20, 0.24, 0.30), vec3(0.11, 0.15, 0.21), dusk_factor);
-	vec3 stone_light = mix(vec3(0.31, 0.36, 0.44), vec3(0.18, 0.23, 0.31), dusk_factor);
-	vec3 frost_col = mix(vec3(0.62, 0.72, 0.84), vec3(0.38, 0.50, 0.66), dusk_factor);
+	// Subtle stylized cobblestone / winter slate pavement with frost veins
+	vec3 stone_dark = mix(vec3(0.22, 0.26, 0.33), vec3(0.12, 0.16, 0.24), dusk_factor);
+	vec3 stone_light = mix(vec3(0.32, 0.38, 0.46), vec3(0.19, 0.24, 0.34), dusk_factor);
+	vec3 frost_col = mix(vec3(0.64, 0.74, 0.86), vec3(0.38, 0.50, 0.68), dusk_factor);
 
 	vec3 col = mix(stone_dark, stone_light, n2 * 0.65 + n3 * 0.35);
-	col = mix(col, frost_col, frost * 0.42);
+	col = mix(col, frost_col, frost * 0.38);
 
-	ALBEDO = psx_quantize_dither(col, FRAGCOORD.xy);
-	ROUGHNESS = mix(0.88, 0.52, frost);
+	ALBEDO = col;
+	ROUGHNESS = mix(0.86, 0.48, frost);
 	METALLIC = 0.0;
-	SPECULAR = mix(0.18, 0.45, frost);
+	SPECULAR = mix(0.18, 0.42, frost);
+	EMISSION = col * mix(vec3(0.06, 0.08, 0.12), vec3(0.10, 0.13, 0.20), dusk_factor);
 }
 
 void light() {
 	float ndl = max(dot(NORMAL, LIGHT), 0.0);
-	vec3 lit = ALBEDO * LIGHT_COLOR * (ndl * ATTENUATION / PI);
-	DIFFUSE_LIGHT += psx_quantize_dither(lit * 1.9, FRAGCOORD.xy) / 1.9;
+	float wrap = clamp((ndl + 0.25) / 1.25, 0.0, 1.0);
+	DIFFUSE_LIGHT += ALBEDO * LIGHT_COLOR * (wrap * ATTENUATION / PI);
 }
