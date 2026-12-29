@@ -1,0 +1,39 @@
+{
+  "asset": "merchant_house_balcony",
+  "objects": [
+    "merchant_house_balcony-col"
+  ],
+  "triangles": 97048,
+  "ngons": 0,
+  "non_manifold_edges": 0,
+  "loose_verts": 0,
+  "loose_edges": 0,
+  "degenerate_faces": 0,
+  "out_of_bounds_uv_faces": 0,
+  "zero_area_uv_faces": 0,
+  "material_slots": 1,
+  "materials": [
+    "Mat_MerchantHouseBalcony_Baked"
+  ],
+  "dimensions_m": [
+    9.5236,
+    8.6426,
+    12.0754
+  ],
+  "min_xyz_m": [
+    -4.6826,
+    -4.3926,
+    -0.359
+  ],
+  "max_xyz_m": [
+    4.841,
+    4.25,
+    11.7164
+  ],
+  "glb_size_bytes": 11435548,
+  "textures": {
+    "albedo": "2048x2048 sRGB (hand-painted mottling, baked soft AO, vertical Z grounding gradient)",
+    "emissive": "1024x1024 sRGB (warm honey-amber 360-deg windows, arched balcony door, diamond dormer, wall & corner lanterns)",
+    "roughness_metallic": "1024x1024 Non-Color (glTF packed ORM)"
+  }
+}
