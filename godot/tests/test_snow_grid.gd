@@ -13,6 +13,7 @@ static func run_all(t: TestFramework, host: Node) -> void:
 	_test_clump_and_particle_pools(t, host)
 	_test_partial_dirty_rect_budget_and_chunk_search(t, host)
 	_test_extensible_snow_brushes_and_seamless_window(t, host)
+	_test_toroidal_large_map_scrolling(t, host)
 
 
 static func _test_grid_initialization_and_dirty_rect(t: TestFramework) -> void:
@@ -250,4 +251,39 @@ static func _test_extensible_snow_brushes_and_seamless_window(t: TestFramework, 
 	host.add_child(renderer)
 	renderer.build(grid)
 	t.assert_ne(renderer.get_node_or_null("ActiveSnowSheet"), null, "SnowBlanketRenderer mounts single seamless ActiveSnowSheet")
+	renderer.queue_free()
+
+
+static func _test_toroidal_large_map_scrolling(t: TestFramework, host: Node) -> void:
+	var cfg := SnowConfig.new()
+	cfg.cell_size = 0.25
+	var grid := SnowGridData.new()
+	# Large 512x512 grid (128x128 m) exceeds the 256x256 active clipmap window
+	grid.setup(512, 512, cfg)
+	grid.populate_test_field(0.15)
+
+	var renderer := SnowBlanketRenderer.new()
+	host.add_child(renderer)
+	renderer.build(grid, true, Vector3.ZERO)
+
+	t.assert_eq(renderer.get_active_window_size(), Vector2i(256, 256), "Large map allocates constant 256x256 clipmap window")
+	t.assert_ne(renderer.get_node_or_null("DistantSnowHorizon"), null, "Large map mounts DistantSnowHorizon for outer world")
+
+	# Move 2.0m (+8 cells on X): toroidal ring-buffer updates ONLY 8x256 = 2,048 border texels (32x less than 65,536)
+	renderer.update_streaming_focus(Vector3(2.0, 0.0, 0.0))
+	t.assert_eq(renderer.get_last_stream_texels_written(), 2048, "2m X-scroll writes only 2,048 toroidal border texels")
+
+	# Move another 2.0m on Z (+8 cells on Z): again only 2,048 border texels
+	renderer.update_streaming_focus(Vector3(2.0, 0.0, 2.0))
+	t.assert_eq(renderer.get_last_stream_texels_written(), 2048, "2m Z-scroll writes only 2,048 toroidal border texels")
+
+	# Sub-snap jitter (< 2m) writes 0 texels
+	renderer.update_streaming_focus(Vector3(2.5, 0.0, 2.4))
+	t.assert_eq(renderer.get_last_stream_texels_written(), 0, "Sub-snap player movement writes 0 streaming texels")
+
+	# Carving after toroidal wrap still syncs cleanly without errors
+	grid.clear_radius(Vector3(2.5, 0.0, 2.4), 1.5, 3.0, true)
+	t.assert_true(renderer.sync_dirty(4, Vector3(2.5, 0.0, 2.4)), "Carving after toroidal scroll syncs cleanly")
+	t.assert_true(not grid.is_dirty(), "Grid dirty state clears cleanly after toroidal carve sync")
+
 	renderer.queue_free()
