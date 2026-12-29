@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode cull_back, ambient_light_disabled, specular_disabled;
 
 uniform vec4 albedo_color : source_color = vec4(1.0);
-uniform sampler2D albedo_tex : source_color, filter_nearest, repeat_enable;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform bool use_albedo_tex = false;
 uniform bool use_alpha_scissor = false;
 uniform float alpha_scissor_threshold : hint_range(0.0, 1.0) = 0.35;
@@ -21,7 +21,7 @@ uniform float rim_strength : hint_range(0.0, 1.5) = 0.68;
 uniform float spec_strength : hint_range(0.0, 1.0) = 0.38;
 uniform float ink_rim_strength : hint_range(0.0, 0.6) = 0.24;
 
-// Clean adaptive per-object pixelation ONLY (zero vertex jitter, zero affine warp)
+// Legacy uniforms preserved for compatibility
 uniform float psx_texel_res = 64.0;
 uniform float psx_close_boost = 1.45;
 uniform vec2 psx_vertex_snap = vec2(0.0, 0.0);
@@ -29,19 +29,9 @@ uniform float psx_affine_blend : hint_range(0.0, 1.0) = 0.0;
 uniform float psx_color_levels = 0.0;
 uniform float psx_dither_strength : hint_range(0.0, 1.0) = 0.0;
 
-varying vec3 v_world_pos;
-
-void vertex() {
-	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-
 void fragment() {
-	float cam_dist = length(CAMERA_POSITION_WORLD - v_world_pos);
-	float close_factor = mix(psx_close_boost, 0.62, smoothstep(2.4, 16.0, cam_dist));
-	float eff_res = max(psx_texel_res * close_factor, 28.0);
-	vec2 snapped_uv = (floor(UV * eff_res) + 0.5) / eff_res;
-
-	vec4 tex = use_albedo_tex ? texture(albedo_tex, snapped_uv) : vec4(1.0);
+	// Sample UV-atlas textures cleanly at exact UV (prevents black UV-island edge bleeding)
+	vec4 tex = use_albedo_tex ? texture(albedo_tex, UV) : vec4(1.0);
 	if (use_alpha_scissor && tex.a < alpha_scissor_threshold) {
 		discard;
 	}
