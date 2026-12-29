@@ -1,0 +1,46 @@
+{
+  "asset": "winter_bakery",
+  "object_name": "winter_bakery-col",
+  "collision_tag": "-col",
+  "pivot": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "blender_version": "5.3.1",
+  "material": "Mat_WinterBakery_Baked",
+  "draw_calls": 1,
+  "textures": {
+    "albedo": "2048x2048 sRGB (with Cycles AO)",
+    "emissive": "1024x1024 sRGB",
+    "roughness": "1024x1024 Non-Color",
+    "metallic": "1024x1024 Non-Color"
+  },
+  "geometry": {
+    "triangles": 109812,
+    "vertices": 60412,
+    "polygons": 74724,
+    "ngons": 0,
+    "oob_uv_loops": 0
+  },
+  "bounds_m": {
+    "x": [
+      -6.7,
+      6.8
+    ],
+    "y": [
+      -5.1,
+      4.605
+    ],
+    "z": [
+      -0.38,
+      11.07
+    ],
+    "size_xyz": [
+      13.5,
+      9.705,
+      11.45
+    ]
+  },
+  "glb_size_bytes": 10783324
+}
