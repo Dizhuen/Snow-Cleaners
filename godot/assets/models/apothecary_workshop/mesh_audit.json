@@ -1,0 +1,193 @@
+{
+  "schema_version": "1.0.0",
+  "blender_version": "5.3.1",
+  "asset": "apothecary_workshop",
+  "timestamp_utc": "2026-12-29T16:33:23Z",
+  "overall_status": "FAIL",
+  "summary": {
+    "pass": 14,
+    "warn": 1,
+    "fail": 1
+  },
+  "metrics": {
+    "geometry": {
+      "object_count": 1,
+      "vertices": 72288,
+      "edges": 95866,
+      "faces": 40650,
+      "triangles": 40650,
+      "face_types": {
+        "quads": 0,
+        "tris": 40650,
+        "ngons": 0,
+        "quad_ratio": 0.0
+      }
+    },
+    "integrity": {
+      "non_manifold_edges": 0,
+      "boundary_edges": 69782,
+      "loose_vertices": 0,
+      "loose_edges": 0,
+      "interior_faces": 0,
+      "degenerate_zero_area_faces": 0,
+      "inverted_normal_objects": []
+    },
+    "transforms": {
+      "unapplied_scale_objects": [],
+      "unapplied_rotation_objects": [],
+      "negative_scale_objects": []
+    },
+    "spatial": {
+      "world_bbox_min_m": [
+        -6.2602,
+        -5.871,
+        -0.35
+      ],
+      "world_bbox_max_m": [
+        6.0565,
+        3.545,
+        11.61
+      ],
+      "dimensions_m": [
+        12.3167,
+        9.416,
+        11.96
+      ],
+      "bottom_center_m": [
+        -0.1018,
+        -1.163,
+        -0.35
+      ],
+      "ground_z_error_m": 0.35
+    },
+    "uvs": {
+      "objects_missing_uv": [],
+      "out_of_bounds_uv_faces": 0,
+      "zero_area_uv_faces": 2076
+    },
+    "materials": {
+      "slot_count": 1,
+      "names": [
+        "apothecary_workshop_baked"
+      ],
+      "empty_material_slots": [],
+      "unassigned_mesh_objects": [],
+      "missing_image_textures": []
+    },
+    "rigging": {
+      "is_rigged": false,
+      "armature_count": 0,
+      "bone_count": 0,
+      "unweighted_vertices": 0,
+      "orphan_armature_modifiers": []
+    }
+  },
+  "checks": [
+    {
+      "id": "mesh_objects_present",
+      "status": "PASS",
+      "value": 1,
+      "threshold": "> 0"
+    },
+    {
+      "id": "triangles",
+      "status": "PASS",
+      "value": 40650,
+      "threshold": "<= 2000000"
+    },
+    {
+      "id": "non_manifold_edges",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "boundary_edges",
+      "status": "WARN",
+      "value": 69782,
+      "threshold": "== 0 (closed)"
+    },
+    {
+      "id": "loose_vertices",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "loose_edges",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "interior_faces",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "degenerate_zero_area_faces",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0"
+    },
+    {
+      "id": "inverted_normal_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "negative_scale_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "unapplied_scale_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "ground_z_error_m",
+      "status": "FAIL",
+      "value": 0.35,
+      "threshold": "<= 0.005 m"
+    },
+    {
+      "id": "objects_missing_uv",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "out_of_bounds_uv_faces",
+      "status": "PASS",
+      "value": 0,
+      "threshold": "== 0 (in [0, 1])"
+    },
+    {
+      "id": "unassigned_mesh_objects",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    },
+    {
+      "id": "missing_image_textures",
+      "status": "PASS",
+      "value": [],
+      "threshold": "[]"
+    }
+  ],
+  "glb_size_mb": 4.97,
+  "critic_verdict": "PASS",
+  "godot_4_8_gl_compat_verified": true,
+  "underground_skirt_note": "ground_z_error_m=0.35 reflects intentional -0.35 m underground plinth skirt per spec.json",
+  "baked_textures": {
+    "albedo": "2048x2048 (sRGB, Cycles DIFFUSE COLOR)",
+    "emissive": "1024x1024 (sRGB, calibrated strength=1.05 for Godot 4.8 ACES)",
+    "roughness": "1024x1024 (Non-Color)",
+    "metallic": "1024x1024 (Non-Color, capped 0.52-0.56 for Godot 4.8 GL Compat without heavy IBL)"
+  }
+}
