@@ -1,24 +1,22 @@
 class_name SnowBlanketRenderer
 extends Node3D
-## Large-Map O(1) Toroidal Ring-Buffer Rolling Clipmap Snow Renderer (Snow Engine v2.1):
-## - Constant 2 draw calls regardless of map size (224m, 1024m, or 4096m+).
-## - Zero chunk seams, zero T-junctions: ONE continuous 64x64 m ActiveSnowSheet + ONE DistantSnowHorizon.
-## - Toroidal ring-buffer texture (256x256 RGBA8 = 256 KB): moving across the map updates ONLY the newly
-##   entered 8-cell border strip (~2,048 texels instead of 65,536 — 32x faster CPU, zero frame-time spikes!).
-## - Fixed-budget O(1) macro-horizon sampling and 4-channel state (R=loose, G=crust, B=berm, A=modifier).
+## Primitive zero-shader snow renderer (pure StandardMaterial3D + 2-triangle PlaneMesh):
+## - NO custom shaders, NO detail textures, NO procedural noise, NO vertex displacement.
+## - Constant 2 draw calls / 4 triangles total regardless of map size.
+## - Preserves O(1) toroidal ring-buffer border-strip scrolling (~2,048 texels per 2m move).
 
-const SHADER_PATH: String = "res://src/snow/snow_blanket.gdshader"
-const DISTANT_SHADER_PATH: String = "res://src/snow/distant_snow.gdshader"
 const ACTIVE_WINDOW_CELLS: int = 256
 const WINDOW_SNAP_CELLS: int = 8
-const ACTIVE_MESH_SUBDIV: int = 80
-const DETAIL_TEX_SIZE: int = 128
-
-static var _shared_detail_texture: ImageTexture = null
 const MACRO_TEX_SIZE: int = 112
 
+# Primitive flat snow palette (sRGB bytes)
+const COL_GROUND := Color8(56, 69, 90, 255)
+const COL_LOOSE := Color8(232, 240, 250, 255)
+const COL_CRUST := Color8(146, 206, 236, 255)
+const COL_BERM := Color8(245, 249, 255, 255)
+const COL_HIGHLIGHT := Color(1.0, 0.88, 0.42, 1.0)
+
 var _grid: SnowGridData = null
-var _shader: Shader = null
 
 var _win_w: int = 0
 var _win_h: int = 0
@@ -30,13 +28,13 @@ var _win_center_xz: Vector2 = Vector2.ZERO
 var _covers_full_grid: bool = false
 
 var _active_mesh: MeshInstance3D = null
-var _active_material: ShaderMaterial = null
+var _active_material: StandardMaterial3D = null
 var _active_image: Image = null
 var _active_texture: ImageTexture = null
 var _active_bytes: PackedByteArray = PackedByteArray()
 
 var _distant_mesh: MeshInstance3D = null
-var _distant_material: ShaderMaterial = null
+var _distant_material: StandardMaterial3D = null
 var _macro_image: Image = null
 var _macro_texture: ImageTexture = null
 var _macro_bytes: PackedByteArray = PackedByteArray()
@@ -62,7 +60,6 @@ func build(
 	if _grid == null:
 		return
 
-	_shader = load(SHADER_PATH) as Shader
 	var cell_sz: float = maxf(_grid.config.cell_size, 0.01)
 
 	_win_w = mini(_grid.width, ACTIVE_WINDOW_CELLS)
@@ -83,48 +80,31 @@ func build(
 
 	_highlight_active = _grid.is_last_five_active()
 
-	var mat := ShaderMaterial.new()
-	mat.shader = _shader
-	mat.set_shader_parameter("snow_map", _active_texture)
-	mat.set_shader_parameter("detail_tex", _get_or_build_detail_texture())
-	mat.set_shader_parameter("texel_size", Vector2(1.0 / float(_win_w), 1.0 / float(_win_h)))
-	mat.set_shader_parameter("grid_world_origin", _grid.get_origin_offset())
-	mat.set_shader_parameter("window_world_size", _win_world_size)
-	mat.set_shader_parameter("window_center_xz", _win_center_xz)
-	var half_span: float = minf(_win_world_size.x, _win_world_size.y) * 0.5
-	var fade_outer: float = maxf(half_span - cell_sz * 3.0, 2.0)
-	var fade_inner: float = maxf(fade_outer - 6.5, 1.0)
-	mat.set_shader_parameter("window_fade_inner", fade_inner)
-	mat.set_shader_parameter("window_fade_outer", fade_outer)
-	mat.set_shader_parameter("use_radial_fade", 0.0 if _covers_full_grid else 1.0)
-	mat.set_shader_parameter("use_toroidal_wrap", 0.0 if _covers_full_grid else 1.0)
-	mat.set_shader_parameter("max_snow_height", _grid.config.max_height)
-	mat.set_shader_parameter("berm_height", _grid.config.berm_max_height)
-	mat.set_shader_parameter("highlight_active", 1.0 if _highlight_active else 0.0)
-	mat.set_shader_parameter("dusk_factor", _dusk_factor)
-	mat.set_shader_parameter("loose_color", _grid.config.loose_color)
-	mat.set_shader_parameter("shadow_color", _grid.config.shadow_color)
-	mat.set_shader_parameter("crust_color", _grid.config.crust_color)
-	mat.set_shader_parameter("highlight_color", _grid.config.highlight_color)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = _active_texture
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	mat.roughness = 0.90
+	mat.metallic = 0.0
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	mat.albedo_color = _compute_tint_color()
+	_apply_toroidal_uv_offset(mat)
 	_active_material = mat
 
 	var plane := PlaneMesh.new()
 	plane.size = _win_world_size
-	var subdiv_x: int = clampi(int(round(float(_win_w) * 0.375)), 16, ACTIVE_MESH_SUBDIV)
-	var subdiv_z: int = clampi(int(round(float(_win_h) * 0.375)), 16, ACTIVE_MESH_SUBDIV)
-	plane.subdivide_width = subdiv_x
-	plane.subdivide_depth = subdiv_z
+	plane.subdivide_width = 0
+	plane.subdivide_depth = 0
 
 	_active_mesh = MeshInstance3D.new()
 	_active_mesh.name = "ActiveSnowSheet"
 	_active_mesh.mesh = plane
 	_active_mesh.material_override = _active_material
 	_active_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_active_mesh.position = Vector3(_win_center_xz.x, 0.006, _win_center_xz.y)
+	_active_mesh.position = Vector3(_win_center_xz.x, 0.015, _win_center_xz.y)
 	add_child(_active_mesh)
 
 	if not _covers_full_grid:
-		_build_distant_horizon(fade_inner)
+		_build_distant_horizon()
 
 	_grid.clear_dirty()
 	_sync_count = 1
@@ -138,8 +118,7 @@ func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool
 	var should_highlight: bool = _grid.is_last_five_active()
 	if should_highlight != _highlight_active:
 		_highlight_active = should_highlight
-		if _active_material != null:
-			_active_material.set_shader_parameter("highlight_active", 1.0 if _highlight_active else 0.0)
+		_refresh_material_tint()
 
 	if not _grid.is_dirty():
 		_last_updated_chunks = 0
@@ -213,7 +192,6 @@ func sync_dirty(max_chunks: int = -1, focus_pos: Vector3 = Vector3.ZERO) -> bool
 
 
 func update_streaming_focus(focus_pos: Vector3, _active_radius: float = 48.0, _lod_radius: float = 24.0) -> void:
-	## O(N) Toroidal border-strip scroll: updates ONLY the newly entered 8-cell edge strip (~2K texels vs 65K).
 	if _grid == null or _covers_full_grid or _active_mesh == null:
 		return
 	var desired: Vector2i = _compute_snapped_window_origin(focus_pos)
@@ -236,12 +214,10 @@ func update_streaming_focus(focus_pos: Vector3, _active_radius: float = 48.0, _l
 	if absi(dx) >= _win_w or absi(dz) >= _win_h:
 		written = _write_toroidal_rect(new_ox, new_oz, new_ox + _win_w - 1, new_oz + _win_h - 1)
 	else:
-		# Horizontal newly entered strip
 		if dx > 0:
 			written += _write_toroidal_rect(old_ox + _win_w, new_oz, new_ox + _win_w - 1, new_oz + _win_h - 1)
 		elif dx < 0:
 			written += _write_toroidal_rect(new_ox, new_oz, old_ox - 1, new_oz + _win_h - 1)
-		# Vertical newly entered strip (skip corner overlap already filled above)
 		var vx0: int = new_ox
 		var vx1: int = new_ox + _win_w - 1
 		if dx > 0:
@@ -259,11 +235,8 @@ func update_streaming_focus(focus_pos: Vector3, _active_radius: float = 48.0, _l
 		_active_image.set_data(_win_w, _win_h, false, Image.FORMAT_RGBA8, _active_bytes)
 		_active_texture.update(_active_image)
 
-	_active_mesh.position = Vector3(_win_center_xz.x, 0.006, _win_center_xz.y)
-	if _active_material != null:
-		_active_material.set_shader_parameter("window_center_xz", _win_center_xz)
-	if _distant_material != null:
-		_distant_material.set_shader_parameter("window_center_xz", _win_center_xz)
+	_active_mesh.position = Vector3(_win_center_xz.x, 0.015, _win_center_xz.y)
+	_apply_toroidal_uv_offset(_active_material)
 
 
 func set_dusk_factor(dusk: float) -> void:
@@ -271,10 +244,34 @@ func set_dusk_factor(dusk: float) -> void:
 	if absf(_dusk_factor - d) < 0.005:
 		return
 	_dusk_factor = d
+	_refresh_material_tint()
+
+
+func _compute_tint_color() -> Color:
+	var base := Color.WHITE.lerp(Color(0.42, 0.54, 0.78, 1.0), _dusk_factor)
+	if _highlight_active:
+		return base.lerp(COL_HIGHLIGHT, 0.45)
+	return base
+
+
+func _refresh_material_tint() -> void:
+	var tint: Color = _compute_tint_color()
 	if _active_material != null:
-		_active_material.set_shader_parameter("dusk_factor", d)
+		_active_material.albedo_color = tint
 	if _distant_material != null:
-		_distant_material.set_shader_parameter("dusk_factor", d)
+		_distant_material.albedo_color = Color.WHITE.lerp(Color(0.42, 0.54, 0.78, 1.0), _dusk_factor)
+
+
+func _apply_toroidal_uv_offset(mat: StandardMaterial3D) -> void:
+	if mat == null or _grid == null:
+		return
+	if _covers_full_grid:
+		mat.uv1_offset = Vector3.ZERO
+		return
+	var orig: Vector2 = _grid.get_origin_offset()
+	var uv_x: float = (_win_world_origin.x - orig.x) / maxf(_win_world_size.x, 0.001)
+	var uv_z: float = (_win_world_origin.y - orig.y) / maxf(_win_world_size.y, 0.001)
+	mat.uv1_offset = Vector3(uv_x, uv_z, 0.0)
 
 
 func get_sync_count() -> int:
@@ -363,8 +360,6 @@ func _write_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 	var types: PackedByteArray = _grid.types
 	var heights: PackedFloat32Array = _grid.heights
 	var berms: PackedFloat32Array = _grid.berms
-	var mods: PackedFloat32Array = _grid.modifiers
-	var has_mods: bool = mods.size() == heights.size()
 	var bytes: PackedByteArray = _active_bytes
 	var ww: int = _win_w
 	var wh: int = _win_h
@@ -378,30 +373,38 @@ func _write_toroidal_rect(gx0: int, gz0: int, gx1: int, gz1: int) -> int:
 		for gx in range(ix0, ix1 + 1):
 			var g_idx: int = g_row + gx
 			var ctype: int = types[g_idx]
-			var cell_h: float = heights[g_idx]
-			var r_byte: int = 0
-			var g_byte: int = 0
-			if ctype == SnowGridData.CELL_LOOSE:
-				r_byte = int(clampf(cell_h * 170.0, 0.0, 255.0))
-			elif ctype == SnowGridData.CELL_CRUST:
-				g_byte = int(clampf(cell_h * 255.0, 0.0, 255.0))
-			var b_byte: int = int(clampf(berms[g_idx] * 255.0, 0.0, 255.0))
-			var a_byte: int = int(clampf(mods[g_idx] * 255.0, 0.0, 255.0)) if has_mods else 0
+			var h: float = heights[g_idx]
+			var b: float = berms[g_idx]
+
+			var r: int = COL_GROUND.r8
+			var g: int = COL_GROUND.g8
+			var bl: int = COL_GROUND.b8
+			if ctype == SnowGridData.CELL_CRUST and h > 0.01:
+				var f: float = clampf(0.70 + 0.30 * h, 0.70, 1.0)
+				r = int(COL_CRUST.r8 * f)
+				g = int(COL_CRUST.g8 * f)
+				bl = int(COL_CRUST.b8 * f)
+			elif ctype == SnowGridData.CELL_LOOSE and h > 0.01:
+				var f: float = clampf(0.76 + 0.24 * h, 0.76, 1.0)
+				r = int(COL_LOOSE.r8 * f)
+				g = int(COL_LOOSE.g8 * f)
+				bl = int(COL_LOOSE.b8 * f)
+			elif b > 0.02:
+				r = COL_BERM.r8
+				g = COL_BERM.g8
+				bl = COL_BERM.b8
+
 			var tx: int = (gx % ww) if use_wrap else gx
 			var p_off: int = (w_row + tx) * 4
-			bytes[p_off] = r_byte
-			bytes[p_off + 1] = g_byte
-			bytes[p_off + 2] = b_byte
-			bytes[p_off + 3] = a_byte
+			bytes[p_off] = r
+			bytes[p_off + 1] = g
+			bytes[p_off + 2] = bl
+			bytes[p_off + 3] = 255
 			count += 1
 	return count
 
 
-func _build_distant_horizon(fade_inner: float) -> void:
-	var d_shader: Shader = load(DISTANT_SHADER_PATH) as Shader
-	if d_shader == null:
-		return
-
+func _build_distant_horizon() -> void:
 	_macro_bytes = PackedByteArray()
 	_macro_bytes.resize(MACRO_TEX_SIZE * MACRO_TEX_SIZE * 3)
 	_rebuild_macro_snow_map()
@@ -412,31 +415,26 @@ func _build_distant_horizon(fade_inner: float) -> void:
 	var worig: Vector2 = _grid.get_origin_offset()
 	var wcenter: Vector2 = worig + wsize * 0.5
 
-	var mat := ShaderMaterial.new()
-	mat.shader = d_shader
-	mat.set_shader_parameter("macro_snow_map", _macro_texture)
-	mat.set_shader_parameter("detail_tex", _get_or_build_detail_texture())
-	mat.set_shader_parameter("world_origin", worig)
-	mat.set_shader_parameter("world_size", wsize)
-	mat.set_shader_parameter("window_center_xz", _win_center_xz)
-	mat.set_shader_parameter("window_fade_inner", fade_inner)
-	mat.set_shader_parameter("max_snow_height", _grid.config.max_height)
-	mat.set_shader_parameter("dusk_factor", _dusk_factor)
-	mat.set_shader_parameter("loose_color", _grid.config.loose_color)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = _macro_texture
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	mat.roughness = 0.90
+	mat.metallic = 0.0
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	mat.albedo_color = Color.WHITE.lerp(Color(0.42, 0.54, 0.78, 1.0), _dusk_factor)
 	_distant_material = mat
 
 	var plane := PlaneMesh.new()
-	var horizon_span: float = maxf(maxf(wsize.x, wsize.y) + 180.0, 380.0)
-	plane.size = Vector2(horizon_span, horizon_span)
-	plane.subdivide_width = 32
-	plane.subdivide_depth = 32
+	plane.size = wsize
+	plane.subdivide_width = 0
+	plane.subdivide_depth = 0
 
 	var mi := MeshInstance3D.new()
 	mi.name = "DistantSnowHorizon"
 	mi.mesh = plane
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.position = Vector3(wcenter.x, 0.002, wcenter.y)
+	mi.position = Vector3(wcenter.x, 0.004, wcenter.y)
 	add_child(mi)
 	_distant_mesh = mi
 
@@ -449,7 +447,6 @@ func _rebuild_macro_snow_map() -> void:
 
 
 func _update_macro_region(start_x: int, start_z: int, cells_w: int, cells_h: int) -> void:
-	## Fixed O(1) sample budget per macro texel (max 2x2 taps) so even 4096x4096 maps stay instant!
 	if _grid == null or _macro_bytes.is_empty():
 		return
 	var gw: int = _grid.width
@@ -479,18 +476,21 @@ func _update_macro_region(start_x: int, start_z: int, cells_w: int, cells_h: int
 				while gx < gx1:
 					var idx: int = row_off + gx
 					var t: int = types[idx]
-					if t == SnowGridData.CELL_LOOSE:
-						loose_sum += clampf(heights[idx] / 1.45, 0.0, 1.0)
-					elif t == SnowGridData.CELL_CRUST:
-						crust_sum += clampf(heights[idx], 0.0, 1.0)
+					if t == SnowGridData.CELL_LOOSE and heights[idx] > 0.01:
+						loose_sum += 1.0
+					elif t == SnowGridData.CELL_CRUST and heights[idx] > 0.01:
+						crust_sum += 1.0
 					samples += 1
 					gx += step_x
 				gz += step_z
 			var inv_s: float = 1.0 / float(maxi(samples, 1))
+			var l_f: float = loose_sum * inv_s
+			var c_f: float = crust_sum * inv_s
+			var g_f: float = maxf(1.0 - l_f - c_f, 0.0)
 			var off: int = (mz * MACRO_TEX_SIZE + mx) * 3
-			_macro_bytes[off] = int(clampf(loose_sum * inv_s * 255.0, 0.0, 255.0))
-			_macro_bytes[off + 1] = int(clampf(crust_sum * inv_s * 255.0, 0.0, 255.0))
-			_macro_bytes[off + 2] = 0
+			_macro_bytes[off] = int(clampf(COL_GROUND.r8 * g_f + COL_LOOSE.r8 * l_f + COL_CRUST.r8 * c_f, 0.0, 255.0))
+			_macro_bytes[off + 1] = int(clampf(COL_GROUND.g8 * g_f + COL_LOOSE.g8 * l_f + COL_CRUST.g8 * c_f, 0.0, 255.0))
+			_macro_bytes[off + 2] = int(clampf(COL_GROUND.b8 * g_f + COL_LOOSE.b8 * l_f + COL_CRUST.b8 * c_f, 0.0, 255.0))
 	_macro_dirty = true
 
 
@@ -510,102 +510,6 @@ func _clear_all() -> void:
 	_macro_texture = null
 	_macro_bytes = PackedByteArray()
 	_macro_dirty = false
-
-
-static func _get_or_build_detail_texture() -> ImageTexture:
-	if _shared_detail_texture != null:
-		return _shared_detail_texture
-	var sz: int = DETAIL_TEX_SIZE
-	var bytes := PackedByteArray()
-	bytes.resize(sz * sz * 4)
-
-	# Precompute periodic Voronoi jitter points on a 6x6 torus grid
-	const V_CELLS: int = 6
-	var vx := PackedFloat32Array()
-	var vy := PackedFloat32Array()
-	vx.resize(V_CELLS * V_CELLS)
-	vy.resize(V_CELLS * V_CELLS)
-	for cy in range(V_CELLS):
-		for cx in range(V_CELLS):
-			var idx: int = cy * V_CELLS + cx
-			vx[idx] = _tile_hash(cx, cy, 11)
-			vy[idx] = _tile_hash(cx, cy, 37)
-
-	var inv_sz: float = 1.0 / float(sz)
-	for y in range(sz):
-		var fy: float = float(y) * inv_sz
-		var row_off: int = y * sz
-		for x in range(sz):
-			var fx: float = float(x) * inv_sz
-			# R: 3-octave periodic organic FBM wind-blown snowdrifts (C2 quintic smoothstep, zero seams)
-			var n1: float = _periodic_vnoise(fx, fy, 4, 3)
-			var n2: float = _periodic_vnoise(fx, fy, 8, 17)
-			var n3: float = _periodic_vnoise(fx, fy, 16, 43)
-			var fbm: float = n1 * 0.56 + n2 * 0.30 + n3 * 0.14
-
-			# G: Fine powdery snow micro-grain
-			var grain: float = _periodic_vnoise(fx, fy, 32, 71)
-
-			# B & A: Periodic Voronoi ice crust facets & crisp crack lines
-			var px: float = fx * float(V_CELLS)
-			var py: float = fy * float(V_CELLS)
-			var ix: int = int(floor(px))
-			var iy: int = int(floor(py))
-			var lx: float = px - float(ix)
-			var ly: float = py - float(iy)
-			var md1: float = 8.0
-			var md2: float = 8.0
-			for oy in range(-1, 2):
-				var ny: int = (iy + oy + V_CELLS) % V_CELLS
-				var ny_row: int = ny * V_CELLS
-				for ox in range(-1, 2):
-					var nx: int = (ix + ox + V_CELLS) % V_CELLS
-					var ci: int = ny_row + nx
-					var dx: float = float(ox) + vx[ci] - lx
-					var dy: float = float(oy) + vy[ci] - ly
-					var d: float = dx * dx + dy * dy
-					if d < md1:
-						md2 = md1
-						md1 = d
-					elif d < md2:
-						md2 = d
-			var d1: float = sqrt(md1)
-			var edge: float = sqrt(md2) - d1
-			var facet: float = clampf(d1 * 1.15, 0.0, 1.0)
-			var crack: float = 1.0 - clampf((edge - 0.02) / 0.09, 0.0, 1.0)
-
-			var off: int = (row_off + x) * 4
-			bytes[off] = int(clampf(fbm * 255.0, 0.0, 255.0))
-			bytes[off + 1] = int(clampf(grain * 255.0, 0.0, 255.0))
-			bytes[off + 2] = int(clampf(facet * 255.0, 0.0, 255.0))
-			bytes[off + 3] = int(clampf(crack * 255.0, 0.0, 255.0))
-
-	var img := Image.create_from_data(sz, sz, false, Image.FORMAT_RGBA8, bytes)
-	img.generate_mipmaps()
-	_shared_detail_texture = ImageTexture.create_from_image(img)
-	return _shared_detail_texture
-
-
-static func _tile_hash(ix: int, iy: int, seed_val: int) -> float:
-	var n: int = (ix * 374761393 + iy * 668265263 + seed_val * 1442695041) & 0x7fffffff
-	n = ((n ^ (n >> 13)) * 1274126177) & 0x7fffffff
-	return float((n ^ (n >> 16)) & 0xffff) / 65535.0
-
-
-static func _periodic_vnoise(fx: float, fy: float, period: int, seed_val: int) -> float:
-	var px: float = fx * float(period)
-	var py: float = fy * float(period)
-	var x0: int = int(floor(px)) % period
-	var y0: int = int(floor(py)) % period
-	var x1: int = (x0 + 1) % period
-	var y1: int = (y0 + 1) % period
-	var tx: float = px - floor(px)
-	var ty: float = py - floor(py)
-	# C2 quintic smoothstep -> zero derivative discontinuities on cell edges
-	var ux: float = tx * tx * tx * (tx * (tx * 6.0 - 15.0) + 10.0)
-	var uy: float = ty * ty * ty * (ty * (ty * 6.0 - 15.0) + 10.0)
-	var a: float = _tile_hash(x0, y0, seed_val)
-	var b: float = _tile_hash(x1, y0, seed_val)
-	var c: float = _tile_hash(x0, y1, seed_val)
-	var d: float = _tile_hash(x1, y1, seed_val)
-	return lerpf(lerpf(a, b, ux), lerpf(c, d, ux), uy)
+	_sync_count = 0
+	_last_updated_chunks = 0
+	_last_stream_texels_written = 0

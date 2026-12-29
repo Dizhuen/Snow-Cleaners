@@ -71,7 +71,7 @@ func _run() -> void:
 			t.assert_true(roverlay.visible, "ReportOverlay.open_overlay() makes report UI visible")
 			var cat: Dictionary = roverlay.scan_active_scene(inst)
 			t.assert_true((cat.get("objects", []) as Array).size() >= 4, "ReportOverlay scans active 3D scene objects")
-			t.assert_true((cat.get("shaders", []) as Array).size() >= 4, "ReportOverlay scans active .gdshader materials")
+			t.assert_true((cat.get("shaders", []) as Array).size() >= 2, "ReportOverlay scans active .gdshader materials")
 			t.assert_true((cat.get("effects", []) as Array).size() >= 4, "ReportOverlay scans active VFX & world systems")
 			t.assert_true((cat.get("ui", []) as Array).size() >= 5, "ReportOverlay scans active HUD elements")
 			var sample_sh: Dictionary = (cat.get("shaders", []) as Array)[0] as Dictionary
